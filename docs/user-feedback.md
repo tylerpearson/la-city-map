@@ -1,6 +1,6 @@
 # User feedback pass: Same Street, Different Bill
 
-Site: https://tylerpearson.github.io/la-city-map/. Walked on 2026-11-29 with five simulated first-time visitors who know little about Prop 13.
+Site: https://tylerpearson.github.io/prop13-map/. Walked on 2026-11-29 with five simulated first-time visitors who know little about Prop 13.
 
 - **Widths:** desktop at 1440×900. The news reader and the renter were also walked at phone size (390×844).
 - **What was tried:**

@@ -41,11 +41,20 @@ export function createSearch(input, list, entriesFor, onPick) {
   let matches = [];
   let latest = 0; // only the newest query's results are shown
 
+  // The input is a combobox over the list (index.html): screen readers follow the active
+  // option through aria-activedescendant while focus stays in the input.
+  const showList = (open) => {
+    list.hidden = !open;
+    input.setAttribute("aria-expanded", String(open));
+    if (open && active >= 0) input.setAttribute("aria-activedescendant", `${list.id}-${active}`);
+    else input.removeAttribute("aria-activedescendant");
+  };
+
   // Closing also drops any query still loading, so its results can't reopen the list.
   const close = () => {
     latest++;
-    list.hidden = true;
     active = -1;
+    showList(false);
   };
 
   const render = () => {
@@ -60,6 +69,9 @@ export function createSearch(input, list, entriesFor, onPick) {
           li.append(span);
         }
         li.className = i === active ? "active" : "";
+        li.id = `${list.id}-${i}`;
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", String(i === active));
         li.addEventListener("mousedown", (e) => {
           e.preventDefault();
           pick(i);
@@ -67,7 +79,7 @@ export function createSearch(input, list, entriesFor, onPick) {
         return li;
       })
     );
-    list.hidden = matches.length === 0;
+    showList(matches.length > 0);
   };
 
   const pick = (i) => {

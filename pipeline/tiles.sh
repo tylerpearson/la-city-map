@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tile the build output (pipeline/build.py) for the map:
-#   site/data/cells.pmtiles             z8-13 grid cells, layer "cells"
-#   site/data/parcels/<x>-<y>.pmtiles   z14-15 parcels, one archive per z10 region, layer "parcels"
+#   site/data/cells.pmtiles             z6-12 grid cells, layer "cells" (each cell carries its
+#                                       own zoom range: 4 km z6-7, 2 km z8, 1 km z9, 500 m z10, 250 m z11-12)
+#   site/data/parcels/<x>-<y>.pmtiles   z13-15 parcels, one archive per z10 region, layer "parcels"
 #   site/data/parcels/index.json        which regional archives exist
 # Nothing is dropped at any zoom. Needs tippecanoe and pmtiles on the path.
 # Usage: pipeline/tiles.sh
@@ -22,12 +23,12 @@ TIPPECANOE_OPTS=(--temporary-directory="$TMP" --drop-rate=1 --no-feature-limit -
 
 echo "cells.pmtiles" >&2
 tippecanoe --output="$OUT/cells.pmtiles" --force --quiet --read-parallel \
-  --layer=cells --minimum-zoom=8 --maximum-zoom=13 "${TIPPECANOE_OPTS[@]}" \
+  --layer=cells --minimum-zoom=6 --maximum-zoom=12 "${TIPPECANOE_OPTS[@]}" \
   "$BUILD/cells.ndjson"
 
 echo "parcels: tiling" >&2
 tippecanoe --output="$TMP/parcels.mbtiles" --force --quiet --read-parallel \
-  --layer=parcels --minimum-zoom=14 --maximum-zoom=15 "${TIPPECANOE_OPTS[@]}" --hilbert \
+  --layer=parcels --minimum-zoom=13 --maximum-zoom=15 "${TIPPECANOE_OPTS[@]}" --hilbert \
   "$BUILD/parcels.ndjson"
 
 echo "parcels: splitting by z10 region" >&2

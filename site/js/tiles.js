@@ -3,6 +3,10 @@
 //   pmtilesSource(url)          one archive, as a pmtiles:// source URL
 //   regionalSource(name, dir)   a set of archives split by z10 tile (dir/index.json lists them),
 //                               as one regional://<name> source URL
+//   warmRegion(name, bounds)    fetch the headers of a set's archives under a lon/lat box ahead of
+//                               its tiles
+// Every archive's header and root directory are fetched as soon as it is known to be needed, so a
+// tile read later costs one round trip, not two or three.
 const absolute = (url) => new URL(url, location.href).href;
 
 // A fresh buffer each time: MapLibre transfers (detaches) whatever a protocol returns.
@@ -36,7 +40,12 @@ class ArchiveSource {
   }
 }
 
-const openArchive = (url) => new pmtiles.PMTiles(new ArchiveSource(url));
+// Opens an archive and starts reading its header and root directory (pmtiles caches both).
+function openArchive(url) {
+  const archive = new pmtiles.PMTiles(new ArchiveSource(url));
+  archive.getHeader().catch(() => {}); // a failed warm-up just leaves the read to the first tile
+  return archive;
+}
 
 let pmtilesProtocol = null;
 
@@ -75,15 +84,39 @@ class RegionalSet {
     return { tilejson: "3.0.0", tiles: [`regional://${this.name}/{z}/{x}/{y}`], minzoom, maxzoom, bounds };
   }
 
+  archive(key) {
+    if (!this.archives.has(key)) this.archives.set(key, openArchive(new URL(`${key}.pmtiles`, this.dir).href));
+    return this.archives.get(key);
+  }
+
   async tile(z, x, y, signal) {
     const { zoom, minzoom, maxzoom, names } = await this.load();
     if (z < Math.max(zoom, minzoom) || z > maxzoom) return empty();
     const key = `${x >> (z - zoom)}-${y >> (z - zoom)}`;
     if (!names.has(key)) return empty();
-    if (!this.archives.has(key)) this.archives.set(key, openArchive(new URL(`${key}.pmtiles`, this.dir).href));
-    const res = await this.archives.get(key).getZxy(z, x, y, signal);
+    const res = await this.archive(key).getZxy(z, x, y, signal);
     return res ? { data: new Uint8Array(res.data) } : empty();
   }
+
+  // Opens (and so warms) every archive whose index.zoom tile overlaps [west, south, east, north].
+  async warm([west, south, east, north]) {
+    const { zoom, names } = await this.load();
+    const [x0, y0] = tileAt(west, north, zoom);
+    const [x1, y1] = tileAt(east, south, zoom);
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) if (names.has(`${x}-${y}`)) this.archive(`${x}-${y}`);
+    }
+  }
+}
+
+// XYZ tile containing a lon/lat at a zoom.
+function tileAt(lon, lat, z) {
+  const n = 2 ** z;
+  const rad = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);
+  const clamp = (v) => Math.max(0, Math.min(n - 1, v));
+  return [clamp(x), clamp(y)];
 }
 
 const regionalSets = new Map();
@@ -101,4 +134,8 @@ export function regionalSource(name, dir) {
   }
   if (!regionalSets.has(name)) regionalSets.set(name, new RegionalSet(name, dir));
   return `regional://${name}`;
+}
+
+export function warmRegion(name, bounds) {
+  regionalSets.get(name)?.warm(bounds).catch(() => {});
 }

@@ -36,11 +36,9 @@ const zipOf = (blockKey) => blockKey.slice(blockKey.lastIndexOf("-") + 1);
 const optional = (url) => getJSON(url).catch(() => null);
 
 export async function loadData({ dataDir = "data", contentDir = "content" } = {}) {
-  const [meta, searchIndex, history, states, revenue, fairness] = await Promise.all([
+  const [meta, searchIndex, revenue, fairness] = await Promise.all([
     getJSON(`${dataDir}/meta.json`),
     getJSON(`${dataDir}/search/index.json`),
-    optional(`${contentDir}/history.json`),
-    optional(`${contentDir}/states.json`),
     optional(`${contentDir}/revenue.json`),
     optional(`${dataDir}/fairness.json`),
   ]);
@@ -69,5 +67,5 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
     return (await searchEntries(b.street)).filter((e) => e[3] === key).map((e) => [e[1], e[2]]);
   };
 
-  return { meta, history, states, revenue, fairness, block, blockPoints, searchEntries };
+  return { meta, revenue, fairness, block, blockPoints, searchEntries };
 }

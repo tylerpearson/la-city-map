@@ -12,7 +12,8 @@ function niceTicks(max) {
   return out;
 }
 
-const tickLabel = (v, top) => (top >= 10000 ? `${v / 1000}K` : `$${v.toLocaleString("en-US")}`);
+// "$6k": short enough to sit inside the axis gutter.
+const tickLabel = (v, top) => (top >= 1000 ? `$${v / 1000}k` : `$${v}`);
 
 function columnPath(x, y, w, hgt) {
   const r = Math.min(4, w / 2, hgt);
@@ -33,7 +34,7 @@ export function columnChart({ title, data, selected = null, onHover, onSelect })
   const hi = Math.max(...data.values);
   const lo = Math.min(...data.values);
 
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": title });
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "group", "aria-label": title });
   const ticks = niceTicks(max);
   for (const v of ticks) {
     svg.append(

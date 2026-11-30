@@ -1,8 +1,10 @@
-// Map view: a warm OSM basemap (style/basemap.json), ~250 m grid cells summarizing parcels
-// below PARCEL_ZOOM, assessor parcels from regional PMTiles at and above it, and Census
-// tracts. `render(map, state)` is the only way the rest of the app changes what's drawn.
-import { MODES, colorExpression } from "./scales.js";
-import { pmtilesSource, regionalSource } from "./tiles.js";
+// Map view: a warm OSM basemap (style/basemap.json), grid cells summarizing parcels below
+// PARCEL_ZOOM (halving in size each zoom, from about 4 km at z7 to 250 m at z11-12; see
+// pipeline/grid.py), assessor parcels from regional
+// PMTiles at and above it, and Census tracts. `render(map, state)` is the only way the rest of
+// the app changes what's drawn; `syncLevel` reports which of cells or parcels is showing.
+import { MODES, colorExpression, scaleFor } from "./scales.js";
+import { pmtilesSource, regionalSource, warmRegion } from "./tiles.js";
 
 const BASEMAP = "style/basemap.json";
 const PARCELS = "parcels";
@@ -10,12 +12,13 @@ const LAYER = "parcels"; // tippecanoe --layer in pipeline/tiles.sh
 const CELLS = "cells";
 const CELL_LAYER = "cells";
 const TRACTS = "tracts";
-export const PARCEL_ZOOM = 14; // parcels draw from here; cells below
+export const PARCEL_ZOOM = 13; // parcels draw from here; cells below
 const INK = "#1f1d1a";
 
 // 3D "tax cliffs": parcels extruded by tax per sq ft, capped at the area's 98th percentile.
 const CLIFF_LAYERS = ["cliffs", "cliffs-block", "cliffs-market"];
-const PICKABLE = ["parcel-fill", "cliffs", "cliffs-block"]; // what the pointer hits, 2D or 3D
+const PARCEL_PICKABLE = ["parcel-fill", "cliffs", "cliffs-block"]; // parcels the pointer hits, 2D or 3D
+const PICKABLE = { parcel: PARCEL_PICKABLE, cell: ["cell-fill"], tract: ["tract-fill"] }; // tooltip type -> layers
 const GROW_MS = 1200;
 const GHOST_HEADROOM = 2;
 const GROW_STEP_MS = 80; // each step re-evaluates the height expressions, so keep them few
@@ -25,14 +28,58 @@ let cliffCap = Infinity;
 let growth = 1; // 0 -> 1 while the cliffs rise
 let drawn = null; // last state rendered, for animation frames
 let pin = null; // marker on a searched address outside any block
+const phone = matchMedia("(max-width: 820px)"); // app.css stacks the page into one column here
 
 export function createMap(container, { center, zoom }) {
   const map = new maplibregl.Map({
-    container, style: BASEMAP, center, zoom, minZoom: 8, maxZoom: 19,
-    attributionControl: { compact: true },
+    container, style: BASEMAP, center, zoom, minZoom: 6, maxZoom: 19,
+    attributionControl: { compact: true }, cooperativeGestures: phone.matches,
   });
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  // Compact attribution opens expanded; fold it to its (i) button as soon as it has content.
+  const foldAttribution = () => map.getContainer().querySelector(".maplibregl-ctrl-attrib")
+    ?.classList.remove("maplibregl-compact-show");
+  map.once("load", foldAttribution);
+  map.once("idle", foldAttribution);
+  fitToScreen(map);
+  phone.addEventListener("change", () => fitToScreen(map));
   return map;
+}
+
+// Phones pinch to zoom and pan with two fingers, so one finger scrolls the page past the map
+// and no zoom buttons are needed. Larger screens get the buttons at the top left.
+let zoomButtons = null; // made on first use, so importing this module never needs maplibregl
+function fitToScreen(map) {
+  zoomButtons ??= new maplibregl.NavigationControl({ showCompass: false });
+  if (phone.matches) {
+    map.cooperativeGestures.enable();
+    if (map.hasControl(zoomButtons)) map.removeControl(zoomButtons);
+  } else {
+    map.cooperativeGestures.disable();
+    if (!map.hasControl(zoomButtons)) map.addControl(zoomButtons, "top-left");
+  }
+}
+
+// What the map draws at a zoom: "cells" below PARCEL_ZOOM, "parcels" from it.
+export const levelAt = (zoom) => (zoom < PARCEL_ZOOM ? "cells" : "parcels");
+
+// Keeps the store's `level` in step with the map now and after every zoom.
+export function syncLevel(map, store) {
+  const sync = () => store.set({ level: levelAt(map.getZoom()) });
+  sync();
+  map.on("zoomend", sync);
+}
+
+// Two zooms before parcels draw, start reading the headers of the parcel archives in view, so
+// the first parcel tiles arrive in one round trip.
+const WARM_FROM = PARCEL_ZOOM - 2;
+function warmParcelsNear(map) {
+  const warm = () => {
+    if (map.getZoom() < WARM_FROM) return;
+    const b = map.getBounds();
+    warmRegion(PARCELS, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+  };
+  map.on("moveend", warm);
+  warm();
 }
 
 const firstSymbolLayer = (map) => map.getStyle().layers.find((l) => l.type === "symbol")?.id;
@@ -45,20 +92,21 @@ export function addLayers(map, { parcelsDir, cellsUrl, tractsUrl, tpsfCap }) {
     attribution: "Parcels: LA County Assessor",
   });
   map.addSource(CELLS, { type: "vector", url: pmtilesSource(cellsUrl) });
+  warmParcelsNear(map);
   map.addSource(TRACTS, { type: "geojson", data: tractsUrl, attribution: "ACS 2020–24, U.S. Census Bureau" });
 
   map.addLayer({ id: "cell-fill", type: "fill", source: CELLS, "source-layer": CELL_LAYER, maxzoom: PARCEL_ZOOM,
-    paint: { "fill-color": colorExpression("gap"), "fill-outline-color": "rgba(0, 0, 0, 0)" } }, before);
+    paint: { "fill-color": colorExpression("gap", "cells"), "fill-outline-color": "rgba(0, 0, 0, 0)" } }, before);
 
   const parcel = (layer) => map.addLayer({ source: PARCELS, "source-layer": LAYER, minzoom: PARCEL_ZOOM, ...layer }, before);
-  parcel({ id: "parcel-fill", type: "fill", paint: { "fill-color": colorExpression("gap") } });
+  parcel({ id: "parcel-fill", type: "fill", paint: { "fill-color": colorExpression("gap", "parcels") } });
   // Surface-colored seams between lots once they're big enough to read individually.
   parcel({
     id: "parcel-seam", type: "line",
-    paint: { "line-color": "#f7f4ee", "line-width": ["interpolate", ["linear"], ["zoom"], 14, 0.2, 17, 1.2] },
+    paint: { "line-color": "#f7f4ee", "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0, 14, 0.2, 17, 1.2] },
   });
   parcel({ id: "block-outline", type: "line", filter: ["==", ["get", "blk"], ""],
-    paint: { "line-color": INK, "line-width": ["interpolate", ["linear"], ["zoom"], 14, 1.5, 18, 3] } });
+    paint: { "line-color": INK, "line-width": ["interpolate", ["linear"], ["zoom"], 13, 1, 14, 1.5, 18, 3] } });
   parcel({ id: "parcel-hover", type: "line",
     paint: { "line-color": INK, "line-width": 2,
       "line-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 1, 0] } });
@@ -93,11 +141,11 @@ export function render(map, state) {
   if (tracts) {
     map.setPaintProperty("tract-fill", "fill-color", colorExpression(state.mode));
   } else {
-    // Cells carry the same props as parcels (medians), so the same expression colors them.
-    const color = colorExpression(state.mode);
-    map.setPaintProperty("parcel-fill", "fill-color", color);
+    map.setPaintProperty("parcel-fill", "fill-color", colorExpression(state.mode, "parcels"));
     map.setPaintProperty("parcel-fill", "fill-opacity", parcelOpacity(state));
-    map.setPaintProperty("cell-fill", "fill-color", color);
+    map.setPaintProperty("cell-fill", "fill-color", colorExpression(state.mode, "cells"));
+    // A cell with nothing to say in this mode (no houses for the break) is left out, not gray.
+    map.setFilter("cell-fill", ["has", scaleFor(state.mode, "cells").prop]);
     map.setPaintProperty("cell-fill", "fill-opacity", parcelOpacity(state, { kinds: false }));
   }
   map.setFilter("block-outline", ["==", ["get", "blk"], state.block || ""]);
@@ -145,7 +193,7 @@ function paintCliffs(map, state) {
   // Tax per sq ft at today's prices scales today's by (tax + gap) / tax.
   const atMarket = ["*", tpsf, ["/", ["+", ["get", "tax"], ["get", "gap"]], ["max", ["get", "tax"], 1]]];
   const block = ["==", ["get", "blk"], state.block || ""];
-  const color = colorExpression(state.mode);
+  const color = colorExpression(state.mode, "parcels");
   map.setFilter("cliffs", state.block ? ["!", block] : null);
   map.setFilter("cliffs-block", block);
   map.setFilter("cliffs-market", ["all", block, ["has", "gap"]]);
@@ -157,16 +205,16 @@ function paintCliffs(map, state) {
   map.setPaintProperty("cliffs-market", "fill-extrusion-height", cliffHeight(state, atMarket, cliffCap * GHOST_HEADROOM));
 }
 
-// Tilts the camera into (or out of) the 3D view and raises the cliffs from the ground.
-// `center` lands mid-way across the map above `covered` pixels of panel at its bottom.
+// Tilts the camera into (or out of) the 3D view at the current zoom and raises the cliffs from
+// the ground. Turning on, `center` lands mid-way across the part of the map that `covered`
+// ({ top, bottom } pixels under overlays) leaves clear; turning off untilts in place.
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const tilt = (on) => (on ? TILT : { pitch: 0, bearing: 0 });
 
-export function setCliffs(map, on, { center, covered = 0 } = {}) {
+export function setCliffs(map, on, { center, covered = { top: 0, bottom: 0 } } = {}) {
   const reduceMotion = reducedMotion();
-  map.easeTo({ ...tilt(on), ...(center && { center }),
-    offset: [0, -covered / 2],
-    zoom: on ? Math.min(Math.max(map.getZoom(), 15.4), 16.4) : map.getZoom(), duration: reduceMotion ? 0 : 1100 });
+  map.easeTo({ ...tilt(on), ...(on && center && { center, offset: [0, (covered.top - covered.bottom) / 2] }),
+    duration: reduceMotion ? 0 : 1100 });
   if (!on || reduceMotion) return;
   const start = performance.now();
   const step = () => {
@@ -179,32 +227,34 @@ export function setCliffs(map, on, { center, covered = 0 } = {}) {
   step();
 }
 
+// Calls handler({ type: "parcel" | "cell" | "tract", ...props }, point) as the pointer moves
+// over a feature, and handler(null) when it leaves. Hovered parcels get an outline.
 export function onFeatureHover(map, handler) {
   let hovered = null;
-  const set = (id, on) => id != null && map.setFeatureState({ source: PARCELS, sourceLayer: LAYER, id }, { hover: on });
-  map.on("mousemove", PICKABLE, (e) => {
-    const f = e.features[0];
-    if (f.id !== hovered) {
-      set(hovered, false);
-      hovered = f.id;
-      set(hovered, true);
-    }
-    map.getCanvas().style.cursor = "pointer";
-    handler({ type: "parcel", ...f.properties }, e.point);
-  });
-  map.on("mousemove", "tract-fill", (e) => handler({ type: "tract", ...e.features[0].properties }, e.point));
-  const leave = () => {
-    set(hovered, false);
-    hovered = null;
-    map.getCanvas().style.cursor = "";
-    handler(null);
+  const outline = (id, on) => id != null && map.setFeatureState({ source: PARCELS, sourceLayer: LAYER, id }, { hover: on });
+  const hover = (id) => {
+    if (id === hovered) return;
+    outline(hovered, false);
+    hovered = id;
+    outline(hovered, true);
   };
-  map.on("mouseleave", PICKABLE, leave);
-  map.on("mouseleave", "tract-fill", leave);
+  for (const [type, layers] of Object.entries(PICKABLE)) {
+    map.on("mousemove", layers, (e) => {
+      const f = e.features[0];
+      hover(type === "parcel" ? f.id : null);
+      if (type === "parcel") map.getCanvas().style.cursor = "pointer";
+      handler({ type, ...f.properties }, e.point);
+    });
+    map.on("mouseleave", layers, () => {
+      hover(null);
+      if (type === "parcel") map.getCanvas().style.cursor = "";
+      handler(null);
+    });
+  }
 }
 
 export function onParcelClick(map, handler) {
-  map.on("click", PICKABLE, (e) => handler(e.features[0].properties));
+  map.on("click", PARCEL_PICKABLE, (e) => handler(e.features[0].properties));
 }
 
 export function onCellClick(map, handler) {
@@ -213,9 +263,13 @@ export function onCellClick(map, handler) {
   map.on("mouseleave", "cell-fill", () => { map.getCanvas().style.cursor = ""; });
 }
 
-// Frames a block above `covered` pixels of panel at the map's bottom, at the 3D tilt if on.
-export function fitBlock(map, coords, covered, cliffs) {
+// Frames a block in the part of the map that `covered` ({ top, bottom } pixels under the legend
+// and panel) leaves clear, at the 3D tilt if on. `animate: false` jumps there (for the first view).
+export function fitBlock(map, coords, covered, cliffs, { animate = true } = {}) {
   const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-  map.fitBounds(bounds, { padding: { top: 80, left: 60, right: 60, bottom: covered + 40 }, maxZoom: 17.5,
-    duration: 900, ...tilt(cliffs) });
+  map.resize(); // on phones the map just shrank for the panel, before its resize observer ran
+  const margin = phone.matches ? 16 : 40;
+  map.fitBounds(bounds, { padding: { top: covered.top + margin, left: margin, right: margin,
+    bottom: covered.bottom + margin }, maxZoom: 17.5,
+    duration: animate && !reducedMotion() ? 900 : 0, ...tilt(cliffs) });
 }

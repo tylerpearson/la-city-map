@@ -21,7 +21,7 @@
   <p>All of Los Angeles County: every parcel on the Assessor's 2026 roll, about 2.4 million, across the 88 cities and the unincorporated county. A parcel's city is the one its tax rate area belongs to. Search shows each address with the city the roll gives for it.</p>
 
   <h2>Zoomed out</h2>
-  <p>Below street level the map shows squares about 250 m across instead of parcels. Each square takes the median of the parcels inside it: the tax break over single-family houses, the year tax was set over non-exempt parcels, and tax per square foot over parcels with a building.</p>
+  <p>Below street level the map shows squares instead of parcels: about 1 km across for the whole county, about 250 m closer in, and parcels from neighborhood zoom on. Each square takes the median of the parcels inside it: the tax break over single-family houses and tax per square foot over parcels with a building. For year tax set, a square shows the share of its non-exempt parcels whose tax was set before 1990, since a median year flattens every square into the 1990s and 2000s.</p>
 
   <h2>Tax</h2>
   <p>Net taxable value from the LA County Assessor's 2026 roll, times the 2026–27 rate for the parcel's tax rate area from the Auditor-Controller: the 1% Prop 13 levy plus voter-approved debt, which varies by area (1.185825% for most of the City of Los Angeles). Flat per-parcel charges such as sewer, lighting and parcel taxes are not included, so real bills run a few hundred dollars higher.</p>
@@ -36,13 +36,13 @@
   <p>A house's new buyer's tax minus its current bill. The county total adds it up over every single-family house with an estimate. There is no estimate for apartments or commercial parcels.</p>
 
   <h2>N×</h2>
-  <p>The number between a block's two receipts. The receipts are the houses with the lowest and highest tax per square foot on that side of the block, and N× is how many times more the second pays per square foot. Comparing per square foot keeps a big house from being set against a small one on size alone. Each receipt shows its size and tax per square foot so the figure can be checked.</p>
+  <p>The number between a block's two receipts. The receipts are the houses with the lowest and highest tax per square foot on that side of the block, and N× is how many times more the second pays per square foot. Comparing per square foot keeps a big house from being set against a small one on size alone. Each receipt divides the yearly tax by the house's size, so the figure can be checked.</p>
 
   <h2>Owner lives here</h2>
   <p>Yes when the 2026 roll gives the house a homeowner's exemption, which an owner claims on the home they live in. Some owners who live in their house never claim it, so "No" can be wrong.</p>
 
   <h2>3D height</h2>
-  <p>In 3D, each parcel's height is its tax per square foot of building, capped at the area's 98th percentile so a few outliers don't flatten the rest. Color still follows the map's mode. On the open block, a faint outline shows each house's height at a new buyer's tax.</p>
+  <p>In 3D, each parcel's height is its tax per square foot of building, capped at the area's 98th percentile so a few outliers don't flatten the rest. Turning 3D on switches the color to the tax break, so height and color show different things. On the open block, a faint outline shows each house's height at a new buyer's tax.</p>
 
   <h2>Which houses are compared</h2>
   <p>Single-family houses only (Assessor use codes 0100 and 0101), on one side of one hundred-block, in address order. Condos, exempt properties and lots without a building are left out of the block view.</p>
@@ -50,8 +50,6 @@
   <h2>Houses, apartments, commercial</h2>
   <p>Houses are the single-family parcels above. Apartments are the Assessor's residential-income use type, commercial its commercial and industrial type. Exempt parcels are left out. Tax per square foot uses each parcel's main building area.</p>
 
-  <h2>Who gets the break</h2>
-  <p>The county's summed tax break split by the house's ownership: houses without a homeowner's exemption (the owner doesn't live there, or never claimed it), as a share of the break over every house with an estimate. The public roll can't show which houses were inherited: its recording date also moves on refinances, not just transfers.</p>
 
   <h2>Where the money would go</h2>
   <p>The part of the county's tax break that comes from the 1% Prop 13 levy (voter-approved debt rates left out), split the way the LA County Auditor-Controller allocated the 1% levy county-wide in 2025–26. Each tax rate area splits it differently, so this is a county-wide approximation, never a figure for one place.</p>
@@ -59,10 +57,8 @@
   <h2>Neighborhoods</h2>
   <p>Census tracts from the American Community Survey 2020–2024 five-year estimates: renters as a share of occupied homes (table B25003), owners who moved in before 1990 as a share of owner-occupied homes (B25038), owner householders 65 and over as a share of owner-occupied homes (B25007), and median household income (B19013). "Break per house by neighborhood" groups tracts with at least 20 houses into five equal-size groups and shows each group's median break per house. A tract is gray when its margin of error is too wide to trust (coefficient of variation above 30%) or it has fewer than 50 households. Tract figures describe an area, never a particular house.</p>
 
-  <h2>Other states' rates</h2>
-  <p>Each house's estimated market value times a state's average effective property tax rate on owner-occupied homes, from the Tax Foundation's 2026 property tax tables (2024 Census data). These are statewide averages, and each state funds schools and services differently, so they illustrate scale rather than predict a bill. California's own average already reflects Prop 13.</p>
 
   <h2>Sources</h2>
-  <p>LA County Assessor parcel data and parcel boundaries (County of Los Angeles eGIS). Tax rates: LA County Auditor-Controller, TRA rates 2026–27. U.S. Census Bureau, American Community Survey 2020–2024, via Census Reporter; tract boundaries from TIGERweb. Tax Foundation, Property Taxes by State and County, 2026. Basemap © OpenStreetMap contributors, OpenFreeMap. Owner names are not used.</p>
+  <p>LA County Assessor parcel data and parcel boundaries (County of Los Angeles eGIS). Tax rates: LA County Auditor-Controller, TRA rates 2026–27. U.S. Census Bureau, American Community Survey 2020–2024, via Census Reporter; tract boundaries from TIGERweb. Basemap © OpenStreetMap contributors, OpenFreeMap. Owner names are not used.</p>
 </body>
 </html>

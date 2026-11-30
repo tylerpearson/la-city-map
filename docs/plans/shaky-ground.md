@@ -19,11 +19,11 @@ is implying that an "unevaluated" area is safe.
 
 ## Prior work to reuse
 
-The sibling project `~/projects/la-city-map` (Same Street, Different Bill) already solved most
+The sibling project `~/projects/prop13-map` (Same Street, Different Bill) already solved most
 of the plumbing. Read its `README.md` and `docs/county-architecture.md` first. Copy and adapt;
 don't import across repos.
 
-| Need | Reuse from la-city-map |
+| Need | Reuse from prop13-map |
 |---|---|
 | Paging a 3M-row ArcGIS FeatureServer into a resumable store | `pipeline/fetch.py` (striped OBJECTID keyset paging, SQLite of zlib JSON, disk guard) |
 | County-scale vector tiles under GitHub's limits | `pipeline/tiles.sh` + `pipeline/split_tiles.py` (z10-split regional PMTiles), `site/js/tiles.js` (`regional://` protocol) |
@@ -45,7 +45,7 @@ the research.
 | Layer | Source | Notes |
 |---|---|---|
 | Building footprints + height | LA County Building Outlines 2020 (`Countywide_Building_Outlines_(2020)/FeatureServer` on the county ArcGIS hub) | 3M+ polygons with `HEIGHT`, `ELEV`, `AREA`. The 2023 version is for LARIAC members only, so don't use it. |
-| Year built, use, units | LA County Assessor roll 2026 (already in la-city-map's store, or the same FeatureServer) | Join footprints to parcels by point-in-polygon (footprint centroid in parcel). A parcel can have several buildings; give them all the parcel's year built, and note this in Method. |
+| Year built, use, units | LA County Assessor roll 2026 (already in prop13-map's store, or the same FeatureServer) | Join footprints to parcels by point-in-polygon (footprint centroid in parcel). A parcel can have several buildings; give them all the parcel's year built, and note this in Method. |
 | Liquefaction, landslide, Alquist-Priolo fault zones | CGS Earthquake Zones of Required Investigation, data.ca.gov, CC-BY [S] | Updated about Dec 2025. Areas CGS hasn't evaluated must read as "not evaluated", never as safe. |
 | Fault traces | USGS Quaternary Fault and Fold Database, public domain [S] | The site timed out during research; try the GIS zip again. |
 | Earthquakes | USGS ComCat FDSN (`earthquake.usgs.gov/fdsnws/event/1/`), no key, 20k events per query | Query by year or month windows in a bbox around the county, M ≥ 2.0 (check the count; drop to 2.5 if too dense). |
@@ -74,9 +74,9 @@ ordinal, so use a single-hue sequential ramp, not categorical colors.
 ## Pipeline (Python, stdlib + tippecanoe + pmtiles)
 
 1. `fetch_buildings.py`: page the 2020 outlines into `data/raw/buildings.sqlite`, the same
-   pattern as la-city-map's `fetch.py`. Keep only footprints inside the county; round geometry
+   pattern as prop13-map's `fetch.py`. Keep only footprints inside the county; round geometry
    to 6 decimals.
-2. `join.py`: footprint centroid → parcel (from la-city-map's store) → `yb`, `use`, `units`,
+2. `join.py`: footprint centroid → parcel (from prop13-map's store) → `yb`, `use`, `units`,
    `addr`.
    - Hazard flags per footprint: `liq`, `slide`, `ap` (in an Alquist-Priolo zone), plus
      `noeval` where CGS hasn't evaluated.
@@ -89,13 +89,13 @@ ordinal, so use a single-hue sequential ramp, not categorical colors.
 5. `grid.py`: cells with building counts by era and the share in each hazard zone, for zooms
    below 14.
 6. `blocks.py` / `search_index.py`: per-ZIP block files, here buildings on one side of a
-   hundred-block, and sharded address search, as in la-city-map.
+   hundred-block, and sharded address search, as in prop13-map.
 7. `tiles.sh`: building tiles z14–16 split by z10, cells z8–13, zones z8–16. Every archive must
    be under 90 MB and the whole site under 1 GB.
 
 ## Site
 
-- **Map:** basemap and terrain as in la-city-map (OpenFreeMap + AWS terrarium).
+- **Map:** basemap and terrain as in prop13-map (OpenFreeMap + AWS terrarium).
   - Buildings are a fill-extrusion with height = `HEIGHT`, colored by era.
   - Hazard zones are translucent ground fills, with a toggle per zone type.
   - Fault traces are thin dark lines.
@@ -138,7 +138,7 @@ ordinal, so use a single-hue sequential ramp, not categorical colors.
    labels, then a design review and an adversarial accuracy review of every number and
    claim.
 6. **Deploy:** a public GitHub repo with Pages from Actions, data on an orphan branch, as in
-   la-city-map. Ask the owner before making anything public.
+   prop13-map. Ask the owner before making anything public.
 
 ## Risks
 

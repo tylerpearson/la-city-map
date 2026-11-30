@@ -2,8 +2,8 @@
 // and inside views call store.set.
 import { loadData } from "./data.js";
 import { createStore, changed } from "./state.js";
-import { DEFAULT_MODE, reconcileKind, houseMode } from "./scales.js";
-import { createMap, addLayers, render, onFeatureHover, onParcelClick, onCellClick, fitBlock, setCliffs,
+import { DEFAULT_MODE, reconcile, houseMode, isTractMode } from "./scales.js";
+import { createMap, addLayers, render, syncLevel, onFeatureHover, onParcelClick, onCellClick, fitBlock, setCliffs,
   PARCEL_ZOOM } from "./map.js";
 import { renderBlock } from "./block.js";
 import { renderParcel } from "./parcelcard.js";
@@ -13,43 +13,79 @@ import { create3dToggle } from "./toggle3d.js";
 import { createSearch } from "./search.js";
 import { tipContent } from "./maptip.js";
 
-const FEATURED_BLOCK = "addison-way-2300-even-90041";
 const PLACE_ZOOM = 17.5;
+const BLOCK_ZOOM = 17; // a shared block starts here until it is fitted
+const MAINLAND_SOUTH = 33.7; // latitude; the islands lie south of it
 
 const $ = (sel) => document.querySelector(sel);
 const panel = $("#block");
 const mapTip = $("#map-tip");
-const phone = matchMedia("(max-width: 820px)"); // app.css stacks the map below the rail here
+const phone = matchMedia("(max-width: 820px)"); // app.css stacks the page into one column here
 
 const data = await loadData();
-const store = createStore({ mode: DEFAULT_MODE, block: null, focus: null, place: null,
-  range: null, pinned: null, kind: null, cliffs: false }, reconcileKind);
+const store = createStore({ mode: DEFAULT_MODE, level: "cells", block: null, focus: null, place: null,
+  range: null, pinned: null, kind: null, cliffs: false }, reconcile);
 
-const map = createMap("map", data.meta.area);
-createRail($("#rail-body"), { meta: data.meta, history: data.history, states: data.states,
-  revenue: data.revenue, fairness: data.fairness, store });
-createLegend($("#legend"), store, { tpsfCap: data.meta.tpsfCap });
-create3dToggle($("#toggle3d"), store);
+// The rail renders first and on its own: a map that fails (no WebGL, a bad style) leaves it whole.
+createRail($("#rail-body"), { meta: data.meta, revenue: data.revenue, fairness: data.fairness, store });
+
+// The page opens on the whole county; a shared link opens on its block instead.
+const sharedBlock = (await data.block(blockFromHash())) ? blockFromHash() : null;
+const map = sharedBlock ? startMap({ center: (await blockCenter(sharedBlock)) ?? data.meta.area.center, zoom: BLOCK_ZOOM })
+  : startMap(data.meta.area, await countyBounds());
+
+// The mainland county: every parcel archive's extent (data/parcels/index.json) cut off south
+// of Point Fermin (MAINLAND_SOUTH), so Catalina and San Clemente don't shrink the county to
+// fit them. Null when the index won't load.
+function countyBounds() {
+  return fetch("data/parcels/index.json").then((r) => r.json())
+    .then(({ bounds: b }) => (b ? [b[0], Math.max(b[1], MAINLAND_SOUTH), b[2], b[3]] : null), () => null);
+}
+
+// The camera starts at `view`, fitted to `bounds` when given so the county fills any screen.
+function startMap(view, bounds) {
+  try {
+    const map = createMap("map", view);
+    createLegend($("#legend"), store, { tpsfCap: data.meta.tpsfCap });
+    create3dToggle($("#toggle3d"), store);
+    if (bounds) map.fitBounds(bounds, { padding: countyPadding(map), animate: false });
+    return map;
+  } catch (err) {
+    console.error(err);
+    document.body.classList.add("no-map");
+    return null;
+  }
+}
+
+// Keeps the county clear of the legend.
+function countyPadding(map) {
+  const { top, bottom } = mapCover(map);
+  return { top: top + 12, bottom: bottom + 12, left: 12, right: 12 };
+}
 
 // ---------- state -> views ----------
 
+let panelDrawn = Promise.resolve(); // settles once the panel shows the current block or place
+
 store.subscribe((state, prev) => {
-  render(map, state);
+  if (map) render(map, state);
+  // The map legend keys the row's colors only while it shows the same parcel scale.
+  panel.classList.toggle("needs-key", isTractMode(state.mode) || state.level === "cells");
   if (changed(state, prev, "block", "focus", "place") || houseMode(state.mode) !== houseMode(prev.mode)) {
-    drawPanel(state);
+    panelDrawn = drawPanel(state);
   }
-  if (changed(state, prev, "cliffs")) {
+  if (map && changed(state, prev, "cliffs")) {
     blockCenter(state.block).then((center) => {
-      if (store.get().cliffs === state.cliffs) setCliffs(map, state.cliffs, { center, covered: panelOverMap() });
+      if (store.get().cliffs === state.cliffs) setCliffs(map, state.cliffs, { center, covered: mapCover(map) });
     });
   }
   history.replaceState(null, "", state.block ? `#${state.block}` : location.pathname + location.search);
 });
 
 // The panel shows the open block, or the searched parcel on no block, or nothing.
-function drawPanel(state) {
+async function drawPanel(state) {
   if (state.place) showPanel(() => renderParcel(panel, state.place, { onClose: () => store.set({ place: null }) }));
-  else drawBlock(state);
+  else await drawBlock(state);
 }
 
 function showPanel(draw) {
@@ -64,19 +100,30 @@ async function drawBlock({ block: key, focus }) {
   const now = store.get();
   if (now.block !== key || now.focus !== focus || now.place) return; // superseded meanwhile
   showPanel(block && (() => renderBlock(panel, block, {
-    onClose: () => store.set({ block: null, focus: null }), focus, mode: houseMode(now.mode),
-    compare: data.states?.states.filter((st) => ["TX", "FL"].includes(st.code)) ?? [] })));
+    onClose: () => store.set({ block: null, focus: null }), focus, mode: houseMode(now.mode) })));
 }
 
-async function flyToBlock(key) {
-  const coords = await data.blockPoints(key);
-  if (coords.length && store.get().block === key) fitBlock(map, coords, panelOverMap(), store.get().cliffs);
+// Frames the open block once the panel is up, so the fit clears the part of the map it covers.
+async function fitToBlock(key, { animate }) {
+  const [coords] = await Promise.all([data.blockPoints(key), panelDrawn]);
+  if (map && coords.length && store.get().block === key) {
+    fitBlock(map, coords, mapCover(map), store.get().cliffs, { animate });
+  }
 }
 
-// Pixels of the map's bottom edge the block panel covers (none on phones, where it sits below).
-function panelOverMap() {
-  if (panel.hidden) return 0;
-  return Math.max(0, map.getContainer().getBoundingClientRect().bottom - panel.getBoundingClientRect().top);
+// Pixels along the map's top and bottom edges that overlays cover: the legend (at the top on
+// desktop, the bottom on phones) and the block panel (over the bottom on desktop, above the
+// map on phones).
+function mapCover(map) {
+  const box = map.getContainer().getBoundingClientRect();
+  const cover = { top: 0, bottom: 0 };
+  for (const el of [$("#legend"), panel]) {
+    const r = el.getBoundingClientRect(); // all zero for the panel on phones (display: contents)
+    if (el.hidden || !r.height || r.bottom <= box.top || r.top >= box.bottom) continue;
+    if (r.top + r.bottom < box.top + box.bottom) cover.top = Math.max(cover.top, r.bottom - box.top);
+    else cover.bottom = Math.max(cover.bottom, box.bottom - r.top);
+  }
+  return cover;
 }
 
 async function blockCenter(key) {
@@ -88,30 +135,29 @@ async function blockCenter(key) {
 
 // ---------- map events ----------
 
-map.on("load", () => {
+map?.on("load", () => {
   addLayers(map, { parcelsDir: "data/parcels", cellsUrl: "data/cells.pmtiles", tractsUrl: "data/tracts.geojson",
     tpsfCap: data.meta.tpsfCap });
   render(map, store.get());
+  syncLevel(map, store);
   onFeatureHover(map, showMapTip);
-  onParcelClick(map, (p) => p.blk && openBlock(p.blk, { fly: true }));
-  onCellClick(map, (center) => map.easeTo({ center, zoom: PARCEL_ZOOM + 0.5 }));
-  if (store.get().block || opening) return; // a search opened a block while the map loaded
-  const shared = blockFromHash();
-  if (shared) openBlock(shared, { fly: true });
-  else openBlock(FEATURED_BLOCK, { fly: false });
+  map.on("movestart", () => showMapTip(null)); // a pan or zoom under a still pointer leaves no stale tip
+  onParcelClick(map, (p) => p.blk && openBlock(p.blk));
+  // A cell zooms in two levels (two finer grids, or parcels), never past the first parcel zoom.
+  onCellClick(map, (center) => map.easeTo({ center, zoom: Math.min(map.getZoom() + 2, PARCEL_ZOOM + 0.5) }));
 });
 
 // ---------- inputs ----------
 
 createSearch($("#q"), $("#q-list"), data.searchEntries, (entry) => {
-  if (entry.block) openBlock(entry.block, { fly: true, focus: entry.addr });
+  if (entry.block) openBlock(entry.block, { focus: entry.addr });
   else showPlace(entry);
   if (phone.matches) $(".stage").scrollIntoView({ behavior: "smooth" });
 });
 
 window.addEventListener("hashchange", () => {
   const key = blockFromHash();
-  if (key && key !== store.get().block) openBlock(key, { fly: true });
+  if (key && key !== store.get().block) openBlock(key);
 });
 
 // Share links are #<block-key>; older links used #b=<block-key>.
@@ -120,20 +166,20 @@ function blockFromHash() {
   return hash.startsWith("b=") ? hash.slice(2) : hash || null;
 }
 
-// Opens a block once its ZIP file has loaded; a later call wins over one still loading.
+// Opens a block once its ZIP file has loaded and frames it; a later call wins over one still loading.
 let opening = 0;
-async function openBlock(key, { fly, focus = null }) {
+async function openBlock(key, { focus = null, animate = true } = {}) {
   const ticket = ++opening;
   if (!(await data.block(key)) || ticket !== opening) return;
   store.set({ block: key, focus, place: null });
-  if (fly) flyToBlock(key);
+  fitToBlock(key, { animate });
 }
 
 // A searched address outside any block: close the open block and pin the address.
 function showPlace(place) {
   opening++; // supersedes a block still loading
   store.set({ block: null, focus: null, place });
-  map.flyTo({ center: [place.lon, place.lat], zoom: PLACE_ZOOM });
+  map?.flyTo({ center: [place.lon, place.lat], zoom: PLACE_ZOOM });
 }
 
 function showMapTip(f, point) {
@@ -145,3 +191,5 @@ function showMapTip(f, point) {
   mapTip.style.transform = `translate(${point.x + 14}px, ${point.y + 14}px)`;
   mapTip.hidden = false;
 }
+
+if (sharedBlock) openBlock(sharedBlock, { animate: false });

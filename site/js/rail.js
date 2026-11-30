@@ -1,29 +1,23 @@
-// Side rail: the area-wide headline, who gets the break, the break by neighborhood, where the
-// money would go, bill-by-year chart, property-kind meters, other states and history. Each
-// section is left out when its data is missing.
+// Side rail: the county-wide headline, the break by neighborhood, where the money would go, and
+// the bill-by-year chart. Each section is left out when its data is missing.
 import { h } from "./dom.js";
 import { columnChart } from "./chart.js";
 import { compactMoney, count } from "./format.js";
 import { changed } from "./state.js";
 
-export function createRail(root, { meta, history, states, revenue, fairness, store }) {
+export function createRail(root, { meta, revenue, fairness, store }) {
   const chart = h("div", {});
-  const kinds = h("div", { class: "meters" });
   root.append(...[
-    headline(meta),
-    section("Who gets the break", whoGetsBreak(meta.breakdown)),
+    headline(meta.totals),
     neighborhoods(fairness),
     section("Where the money would go", moneySplit(meta.totals.gapLevy, revenue)),
     section("Typical house tax, by year the tax was set", chart),
-    section("Tax set before 1990", kinds),
-    section("These houses' yearly tax at other states' rates", otherStates(meta.totals, states)),
-    section("How Prop 13 got here", history?.length ? timeline(history) : null),
   ].filter(Boolean));
 
-  const { billByYear, byKind } = meta;
+  const { billByYear } = meta;
   const drawChart = (state) => chart.replaceChildren(columnChart({
     title: "Median yearly tax for single-family houses, by assessment base year",
-    data: { labels: billByYear.labels, values: billByYear.median,
+    data: { labels: billByYear.labels.map(shortYears), values: billByYear.median,
       notes: billByYear.count.map((n) => `${count(n)} houses`) },
     selected: state.pinned ? billByYear.ranges.findIndex((r) => r[0] === state.pinned[0]) : null,
     onHover: (i) => store.set({ range: i == null ? store.get().pinned ?? null : billByYear.ranges[i] }),
@@ -31,41 +25,20 @@ export function createRail(root, { meta, history, states, revenue, fairness, sto
       range: i == null ? null : billByYear.ranges[i] }),
   }));
 
-  const drawKinds = (state) => kinds.replaceChildren(...Object.entries(byKind).map(([key, k]) =>
-    h("button", { class: `meter${state.kind === key ? " sel" : ""}`, "aria-pressed": String(state.kind === key),
-      onclick: () => store.set({ kind: state.kind === key ? null : key }) },
-      h("span", { class: "meter-name" }, k.label),
-      h("span", { class: "meter-track" }, h("span", { class: "meter-fill", style: `width:${k.pre1990Pct}%` })),
-      h("span", { class: "meter-value" }, `${k.pre1990Pct}%`))));
-
   store.subscribe((state, prev) => {
     if (changed(state, prev, "pinned")) drawChart(state);
-    if (changed(state, prev, "kind")) drawKinds(state);
   });
   drawChart(store.get());
-  drawKinds(store.get());
 }
 
-// The whole area's yearly gap. It stays area-wide; the block panel carries local totals.
-function headline({ totals, area }) {
+// "≤1975" -> "≤’75", "1976–79" -> "’76–79": seven labels fit at 11px; decades stay whole.
+const shortYears = (label) => label.replace(/^(≤?)19(\d\d)(?=–|$)/, "$1’$2");
+
+// The county's yearly gap. It stays county-wide; the block panel carries local totals.
+function headline(totals) {
   return h("div", { class: "stat" },
     h("div", { class: "stat-value" }, compactMoney(totals.gap)),
-    h("div", { class: "stat-label" },
-      `less tax a year under Prop 13 than new buyers would pay · ${count(totals.houses)} houses · ${area.name}`));
-}
-
-const pct = (part, whole) => Math.round((part / whole) * 100);
-
-// Share of the summed break going to houses the owner doesn't live in (meta.breakdown).
-function whoGetsBreak(breakdown) {
-  const { ownerOccupied, notOwnerOccupied } = breakdown ?? {};
-  if (!ownerOccupied || !notOwnerOccupied) return null;
-  const whole = ownerOccupied.gap + notOwnerOccupied.gap;
-  if (!(whole > 0)) return null;
-  const row = (name, part) => ({ name, value: `${pct(part, whole)}%`, fill: pct(part, whole) });
-  return meterList([
-    row("Owner doesn't live there", notOwnerOccupied.gap),
-  ].filter(Boolean));
+    h("div", { class: "stat-label" }, "less tax a year than new buyers would pay"));
 }
 
 // The 1% levy part of the county-wide break (meta.totals.gapLevy; voter-approved debt rates
@@ -86,7 +59,7 @@ function moneySplit(total, revenue) {
 const thousands = (v) => Math.round(v / 1000);
 const VIEWS = [
   { key: "byIncome", tab: "Income", title: "Break per house by neighborhood income",
-    label: (g) => `$${thousands(g.from)}–${thousands(g.to)}k` },
+    label: (g) => `${thousands(g.from)}–${thousands(g.to)}k` }, // no "$", so five fit at 11px
   { key: "byOwnerAge", tab: "Owners 65+", title: "Break per house by share of owners 65+",
     label: (g) => `${Math.round(g.from)}–${Math.round(g.to)}%` },
 ];
@@ -112,28 +85,9 @@ function neighborhoods(fairness) {
   return h("section", { class: "rail-section" }, heading, tabs, body);
 }
 
-// Area houses' actual Prop 13 bill against their estimated market value times each other
-// state's average effective rate (statewide averages, so an illustration rather than a bill).
-// California's own average already reflects Prop 13, so it is left out.
-function otherStates(totals, data) {
-  if (!data?.states?.length) return null;
-  const { states, source } = data;
-  const rows = [{ name: "Paid now (Prop 13)", value: totals.paid, actual: true },
-    ...states.filter((st) => st.code !== "CA")
-      .map((st) => ({ name: `${st.name} ${st.ratePct.toFixed(2)}%`, value: totals.marketValue * st.ratePct / 100, cap: st.cap }))]
-    .sort((a, b) => b.value - a.value);
-  const max = rows[0].value;
-  return h("div", { class: "bars" },
-    rows.map((r) => h("div", { class: `bar-row${r.actual ? " actual" : ""}`, title: r.cap ?? "" },
-      h("span", { class: "bar-name" }, r.name),
-      h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: `width:${(r.value / max) * 100}%` })),
-      h("span", { class: "bar-value" }, compactMoney(r.value)))),
-    h("a", { class: "rail-source", href: source.url }, `Average effective rates: ${source.name.split(",")[0]}, ${source.year}`));
-}
-
 // Read-only meter rows: name, bar, value. `fill` is the bar's width in percent.
 function meterList(rows) {
-  return h("div", { class: "meters static" }, rows.map((r) =>
+  return h("div", { class: "meters" }, rows.map((r) =>
     h("div", { class: "meter" },
       h("span", { class: "meter-name" }, r.name),
       h("span", { class: "meter-track" }, h("span", { class: "meter-fill", style: `width:${r.fill}%` })),
@@ -142,11 +96,4 @@ function meterList(rows) {
 
 function section(title, body) {
   return body ? h("section", { class: "rail-section" }, h("h3", {}, title), body) : null;
-}
-
-function timeline(items) {
-  return h("ol", { class: "timeline" }, items.map((it) =>
-    h("li", {},
-      h("span", { class: "tl-year" }, String(it.year)),
-      h("div", {}, h("strong", {}, it.title), h("p", {}, it.text)))));
 }

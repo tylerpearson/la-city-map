@@ -25,21 +25,24 @@
         </nav>
       </div>
       <div class="search">
-        <input id="q" type="search" placeholder="Your address" autocomplete="off" aria-label="Search address" />
-        <ul id="q-list" hidden></ul>
+        <input id="q" type="search" placeholder="Your address" autocomplete="off" aria-label="Search address"
+          role="combobox" aria-autocomplete="list" aria-controls="q-list" aria-expanded="false" />
+        <ul id="q-list" role="listbox" aria-label="Addresses" hidden></ul>
       </div>
     </header>
     <div id="rail-body" class="rail-body"></div>
   </aside>
 
   <main class="stage">
-    <div id="map"></div>
-    <div id="legend" class="legend"></div>
-    <div class="map-tools">
-      <div id="toggle3d"></div>
+    <div class="map-frame">
+      <div id="map"></div>
+      <div id="legend" class="legend"></div>
+      <div class="map-tools">
+        <div id="toggle3d"></div>
+      </div>
+      <div id="map-tip" class="map-tip" hidden></div>
     </div>
     <section id="block" class="block" hidden></section>
-    <div id="map-tip" class="map-tip" hidden></div>
   </main>
 
   <script type="module" src="js/main.js"></script>

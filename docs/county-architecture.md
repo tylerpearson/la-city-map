@@ -44,12 +44,26 @@ last `-`-separated part, so the site finds a block's file from its key alone.
 - The site derives the shard from the typed query the same way: strip a leading number,
   then an optional single-letter direction, and take the next two letters.
 
-**Grid cells (`cells.ndjson`).**
-- Geometry: about 250 m squares, aligned to a fixed grid of `0.0025°` lon × `0.00225°` lat.
-- Only cells containing at least one parcel are written.
+**Grid cells (`cells.ndjson`, `pipeline/grid.py`).**
+- Five resolutions (`grid.GRIDS`), each half the last, so every zoom step refines the map
+  instead of only enlarging it. Each feature carries `"tippecanoe": {"minzoom", "maxzoom"}` for
+  the zooms it draws at:
+
+  | Cell | Grid (lon × lat) | Zooms |
+  |---|---|---|
+  | about 4 km | `0.04°` × `0.036°` | z6–7 (the county view on a phone needs zooms below 8) |
+  | about 2 km | `0.02°` × `0.018°` | z8 |
+  | about 1 km | `0.01°` × `0.009°` | z9 |
+  | about 500 m | `0.005°` × `0.0045°` | z10 |
+  | about 250 m | `0.0025°` × `0.00225°` | z11–12 |
+- A parcel falls in the cell holding its center. Only cells containing at least one parcel
+  are written.
 - Properties, matching the parcel mode props so the same color expressions work:
   - `gap`: median gap of houses that have one;
   - `by`: median base year of non-exempt parcels;
+  - `pre`: share (0–100, rounded) of those non-exempt parcels whose base year is before 1990.
+    The map colors Year tax set by `pre` on cells, because a cell's median year regresses
+    to the 1990s–2000s everywhere;
   - `tpsf`: median tax per sq ft;
   - `houses`: number of houses that have a gap;
   - `gapSum`: summed gap of those houses;
@@ -60,9 +74,9 @@ last `-`-separated part, so the site finds a block's file from its key alone.
 
 | Archive | Zooms | Notes |
 |---|---|---|
-| `site/data/cells.pmtiles` | z8–13 | layer `cells`, from `cells.ndjson`; no feature drops |
-| `site/data/parcels/<z10x>-<z10y>.pmtiles` | z14–15 | layer `parcels`; split by each tile's z10 ancestor |
-| `site/data/parcels/index.json` | – | `{ "zoom": 10, "minzoom": 14, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …] }` |
+| `site/data/cells.pmtiles` | z6–12 | layer `cells`, from `cells.ndjson`; each cell only at its own zooms; no feature drops |
+| `site/data/parcels/<z10x>-<z10y>.pmtiles` | z13–15 | layer `parcels`; split by each tile's z10 ancestor |
+| `site/data/parcels/index.json` | – | `{ "zoom": 10, "minzoom": 13, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …] }` |
 
 To build the parcel archives:
 1. Run tippecanoe once over `parcels.ndjson` into a temporary `.mbtiles`.
@@ -80,7 +94,9 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
   ancestor. It reads `data/parcels/index.json` first. A tile outside every archive returns
   empty.
 - **Cells** are a second vector source (`pmtiles://…/data/cells.pmtiles`). Cell layers draw
-  below z14 and parcel layers from z14. Both are colored by the same `colorExpression(mode)`.
+  below z13 (`PARCEL_ZOOM`) and parcel layers from z13. Each is colored by
+  `colorExpression(mode, level)` for its level, `"cells"` or `"parcels"`; the map keeps the
+  store's `level` in step with its zoom (`syncLevel` in `site/js/map.js`).
 - **Blocks** load with `data.block(key)`, which becomes `async`. It fetches
   `data/blocks/<zip>.json` once per ZIP and caches it.
 - **Search** loads `search/index.json` up front. Each shard file is fetched on first need and
@@ -125,7 +141,8 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
 **New files.**
 - `site/data/fairness.json` (`pipeline/fairness.py`):
   `{ byIncome: [{from, to, tracts, houses, breakMed}×5], byOwnerAge: [...], minHouses }`.
-- `site/content/` is hand-built and tracked: `history.json`, `states.json` and `revenue.json`.
+- `site/content/` is hand-built and tracked: `revenue.json`, plus `history.json` and
+  `states.json`, which the site no longer loads (kept as sourced reference data).
   - `revenue.json`: `{ fiscalYear, levy, shares: [{key, label, pct}], note, source: {name, url} }`.
   - The site loads these from `content/`, not `data/`.
 

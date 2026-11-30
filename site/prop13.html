@@ -14,10 +14,14 @@
       --ink: #1f1d1a;
       --ink-2: #57534c;
       --rule: #e6e3dc;
-      --a1: #dfa03a;
       --a2: #dc7b3b;
       --a3: #a2355f;
       --a4: #3a1f5c;
+      /* the map's tax ramp: darker = more Prop 13 advantage */
+      --ramp-0: #dfa03a;
+      --ramp-2: #c95148;
+      --ramp-4: #6f286c;
+      --ramp-5: #3a1f5c;
       color-scheme: light;
     }
     * { box-sizing: border-box; }
@@ -52,8 +56,8 @@
     .pair > div { background: #fff; padding: 18px 20px; }
     .pair .k { font-size: 14px; color: var(--ink-2); }
     .pair .v { font-family: "Young Serif", Georgia, serif; font-size: 36px; line-height: 1.15; margin-top: 4px; }
-    .pair .lo .v { color: var(--a2); }
-    .pair .hi .v { color: var(--a4); }
+    .pair .lo { box-shadow: inset 0 6px var(--ramp-5); }
+    .pair .hi { box-shadow: inset 0 6px var(--ramp-0); }
 
     /* Bill by base year */
     figure { margin: 28px 0; }
@@ -121,13 +125,13 @@
     <figcaption>Median house bill in LA County, by the year the assessment was set</figcaption>
     <div class="bars">
       <span class="lab">1975 or earlier</span>
-      <div class="track"><div class="bar" style="width:7.0%;background:var(--a1)"></div><span class="amt" style="left:7.0%">$1,014</span></div>
+      <div class="track"><div class="bar" style="width:7.0%;background:var(--ramp-5)"></div><span class="amt" style="left:7.0%">$1,014</span></div>
       <span class="lab">1980s</span>
-      <div class="track"><div class="bar" style="width:21.9%;background:var(--a2)"></div><span class="amt" style="left:21.9%">$3,175</span></div>
+      <div class="track"><div class="bar" style="width:21.9%;background:var(--ramp-4)"></div><span class="amt" style="left:21.9%">$3,175</span></div>
       <span class="lab">2000s</span>
-      <div class="track"><div class="bar" style="width:41.1%;background:var(--a3)"></div><span class="amt" style="left:41.1%">$5,971</span></div>
+      <div class="track"><div class="bar" style="width:41.1%;background:var(--ramp-2)"></div><span class="amt" style="left:41.1%">$5,971</span></div>
       <span class="lab">2020s</span>
-      <div class="track"><div class="bar" style="width:70.0%;background:var(--a4)"></div><span class="amt" style="left:70.0%">$10,169</span></div>
+      <div class="track"><div class="bar" style="width:70.0%;background:var(--ramp-0)"></div><span class="amt" style="left:70.0%">$10,169</span></div>
     </div>
   </figure>
 

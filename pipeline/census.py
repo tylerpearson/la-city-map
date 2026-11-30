@@ -58,7 +58,7 @@ Z90 = 1.645
 PAGE = 500
 DECIMALS = 5        # ~1 m
 TOLERANCE = 0.00005  # degrees, ~5 m: below what a tract fill shows
-UA = {"User-Agent": "la-city-map-census/1.0"}
+UA = {"User-Agent": "prop13-map-census/1.0"}
 
 
 # ---------- download ----------
