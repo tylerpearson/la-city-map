@@ -3,7 +3,7 @@
 //   level  what the map draws at its zoom: "cells" or "parcels" (set by map.syncLevel)
 //   block  open block key, or null
 //   focus  searched address inside the open block, or null
-//   place  searched address outside any block (a search.parseEntry result), or null
+//   place  searched address outside any block (an entry.parseEntry result), or null
 //   range  [lo, hi] base-year range highlighted on the map (chart hover or pin), or null
 //   pinned [lo, hi] base-year range the reader clicked in the chart, or null
 //   kind   property kind to isolate: "h" | "a" | "c", or null

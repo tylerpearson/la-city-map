@@ -1,4 +1,4 @@
-"""fire: the band-indexed perimeter test and the burned-lot rule."""
+"""fire: the band-indexed region test (shapes.Region) and the burned-lot rule."""
 import json
 import tempfile
 import unittest
@@ -7,6 +7,7 @@ from pathlib import Path
 from tests import _path  # noqa: F401
 import fetch
 import fire
+import shapes
 
 # Two unit squares, side by side with a gap: (0..1, 0..1) and (2..3, 0..1).
 TWO_PARTS = {"type": "MultiPolygon", "coordinates": [
@@ -26,29 +27,29 @@ INSIDE, OUTSIDE = (0.5, 0.5), (1.5, 0.5)
 
 
 def perimeters():
-    return fire.Perimeters([fire.Perimeter("Eaton", TWO_PARTS)])
+    return fire.Perimeters([shapes.Region("Eaton", TWO_PARTS)])
 
 
 class Contains(unittest.TestCase):
     def test_both_parts_of_a_multipolygon(self):
-        p = fire.Perimeter("Eaton", TWO_PARTS)
+        p = shapes.Region("Eaton", TWO_PARTS)
         self.assertTrue(p.contains((0.5, 0.5)))
         self.assertTrue(p.contains((2.5, 0.5)))
         self.assertFalse(p.contains((1.5, 0.5)))  # between the parts, inside the bbox
 
     def test_point_on_a_band_boundary(self):
-        p = fire.Perimeter("Eaton", TWO_PARTS)
-        self.assertTrue(p.contains((0.5, 100 * fire.BAND)))
+        p = shapes.Region("Eaton", TWO_PARTS)
+        self.assertTrue(p.contains((0.5, 100 * shapes.BAND)))
 
     def test_outside_the_bbox(self):
-        p = fire.Perimeter("Eaton", TWO_PARTS)
+        p = shapes.Region("Eaton", TWO_PARTS)
         self.assertFalse(p.contains((0.5, 1.5)))
         self.assertFalse(p.contains((-0.5, 0.5)))
 
     def test_hole(self):
         donut = {"type": "Polygon", "coordinates": [
             [[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]], [[1, 1], [3, 1], [3, 3], [1, 3], [1, 1]]]}
-        p = fire.Perimeter("Eaton", donut)
+        p = shapes.Region("Eaton", donut)
         self.assertTrue(p.contains((0.5, 2)))
         self.assertFalse(p.contains((2, 2)))
 

@@ -1,13 +1,15 @@
 """Download the assessor roll and parcel shapes for config.AREA into one SQLite store, the fire
-perimeters (config.FIRES) into config.FIRE_FILE and the fires' damage inspections
-(config.DINS_LAYERS) into config.DINS_FILE.
+perimeters (config.FIRES) into config.FIRE_FILE, the fires' damage inspections
+(config.DINS_LAYERS) into config.DINS_FILE and the county's statistical areas into
+config.AREAS_FILE.
 
 Both LA County services are paged by OBJECTID in parallel stripes. Progress is saved with
 every page, so an interrupted run picks up where it stopped. Rows and shapes are stored
 zlib-compressed JSON keyed by AIN. The fire perimeters are one request, fetched only with
---only fires; the damage inspections are fetched only with --only dins.
+--only fires; the damage inspections are fetched only with --only dins, and the areas only with
+--only areas.
 
-Usage: python3 -I pipeline/fetch.py [--workers N] [--only roll|shapes|fires|dins]
+Usage: python3 -I pipeline/fetch.py [--workers N] [--only roll|shapes|fires|dins|areas]
 """
 import json
 import shutil
@@ -50,6 +52,11 @@ FIRE_URL = (
 )
 # CAL FIRE damage inspections (DINS), one layer per fire.
 DINS_URL = "https://services1.arcgis.com/jUJYIo9tSA7EHvfZ/arcgis/rest/services/{layer}/FeatureServer/0/query"
+# LA County Countywide Statistical Areas (CSA): every city, LA and Long Beach community and
+# unincorporated area. Layer 23; fetch_areas checks its name, in case the layers are renumbered.
+CSA_LAYER = ("https://public.gis.lacounty.gov/public/rest/services/"
+             "LACounty_Dynamic/Political_Boundaries/MapServer/23")
+CSA_NAME = "Community Boundaries (CSA)"
 PAGE = 1000
 MIN_FREE_BYTES = 4e9  # stop before the disk fills
 
@@ -203,11 +210,32 @@ def fetch_dins():
     print(f"dins: {path.relative_to(ROOT)}", file=sys.stderr)
 
 
+def fetch_areas():
+    """Write every CSA polygon to config.AREAS_FILE in one request, after checking the layer is the
+    CSA layer and that every feature came back."""
+    name = get_json(CSA_LAYER, {"f": "json"})["name"]
+    if name != CSA_NAME:
+        raise SystemExit(f"areas: layer {CSA_LAYER} is {name!r}, not {CSA_NAME!r}; find the layer again")
+    url = f"{CSA_LAYER}/query"
+    want = get_json(url, {"where": "1=1", "returnCountOnly": "true", "f": "json"})["count"]
+    data = get_json(url, {"where": "1=1", "outFields": "CSA_ID,CITY_TYPE,LCITY,COMMUNITY,LABEL,Feat_Type",
+                          "outSR": 4326, "geometryPrecision": 6, "f": "geojson"})
+    # f=geojson puts the flag under "properties"; the count check catches truncation either way.
+    truncated = data.get("exceededTransferLimit") or (data.get("properties") or {}).get("exceededTransferLimit")
+    if truncated or len(data["features"]) != want:
+        raise SystemExit(f"areas: expected {want:,} features in one request, got {len(data['features']):,}")
+    path = ROOT / config.AREAS_FILE
+    write_atomic(path, data)
+    print(f"areas: {want:,} statistical areas in {path.relative_to(ROOT)}", file=sys.stderr)
+
+
 def main(workers=6, only=None):
     if only == "fires":
         return fetch_fires()
     if only == "dins":
         return fetch_dins()
+    if only == "areas":
+        return fetch_areas()
     names = [only] if only else list(SOURCES)
     db = open_store()
     lock = threading.Lock()

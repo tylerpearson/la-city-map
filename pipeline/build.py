@@ -7,7 +7,7 @@ Writes (see docs/county-architecture.md):
   data/build/cells.ndjson        grid cells for low zooms, 4 km to 125 m by zoom (grid.GRIDS)
   site/data/blocks/<zip>.json    block faces, one file per ZIP
   site/data/search/<shard>.json  address index, one file per street-name prefix
-  site/data/search/index.json    the shard list
+  site/data/search/index.json    the shard list and the area names search entries cite
   site/data/meta.json            build manifest, area, roll year, county-wide summaries
   data/build/build.json          the build manifest alone, read by split_tiles.py and fairness.py
 
@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import areas as area_names  # noqa: E402
 import blocks as block_files  # noqa: E402
 import config  # noqa: E402
 import fire  # noqa: E402
@@ -52,6 +53,13 @@ def load_perimeters():
     if not path.is_file():
         raise SystemExit(f"{config.FIRE_FILE} is missing: run python3 -I pipeline/fetch.py --only fires")
     return fire.Perimeters.load(path)
+
+
+def load_areas():
+    path = ROOT / config.AREAS_FILE
+    if not path.is_file():
+        raise SystemExit(f"{config.AREAS_FILE} is missing: run python3 -I pipeline/fetch.py --only areas")
+    return area_names.Areas.load(path)
 
 
 def load_parcels(store, rates, bbox, perimeters=None):
@@ -179,6 +187,7 @@ def main(argv=None):
     start = time.monotonic()
     rates = tra.load_rates(ROOT / config.TRA_FILE)
     perimeters = load_perimeters()
+    areas = load_areas()
     store = Store(args.store)
 
     by_ain, unplaced = load_parcels(store, rates, args.limit_bbox, perimeters)
@@ -188,6 +197,9 @@ def main(argv=None):
     del unplaced
     by_ain = {ain: p for ain, p in by_ain.items() if ain in keys}  # only parcels with a shape
     log(start, f"shapes: {len(by_ain):,} parcels have one")
+    for p in by_ain.values():
+        p.area = areas.at(p.center)
+    log(start, f"area: {sum(p.area is None for p in by_ain.values()):,} parcels outside every area")
     burned = Counter(p.props["burned"] for p in by_ain.values() if "burned" in p.props)
     log(start, "fire: burned lots " + ", ".join(f"{name} {burned[name]:,}" for name in config.FIRES.values()))
 
@@ -225,9 +237,10 @@ def main(argv=None):
     write_json_dir(SITE_DATA / "blocks", block_files.by_zip(faces))
     log(start, f"blocks: {len(faces):,} faces")
 
-    shards = search_index.shards(ordered)
+    names, area_ids = area_names.ids(Counter(p.area for p in ordered if p.area))
+    shards = search_index.shards(ordered, area_ids)
     write_json_dir(SITE_DATA / "search", shards)
-    (SITE_DATA / "search/index.json").write_text(json.dumps({"shards": sorted(shards)}, **COMPACT))
+    (SITE_DATA / "search/index.json").write_text(json.dumps({"shards": sorted(shards), "areas": names}, **COMPACT))
     log(start, f"search: {sum(map(len, shards.values())):,} addresses in {len(shards)} shards")
 
     records = [p.props for p in ordered]

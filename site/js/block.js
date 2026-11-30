@@ -39,11 +39,7 @@ export function renderBlock(root, block, { onClose, focus, mode, years }) {
   root.dataset.view = "block";
   root.replaceChildren(
     h("header", { class: "block-head" },
-      h("div", {},
-        h("h2", {}, blockTitle(block)),
-        burnedLine(houses),
-        blockGap(houses),
-        newcomerLine(block, years)),
+      h("div", {}, h("h2", {}, blockTitle(block)), headLines(block, houses, years)),
       h("div", { class: "seg view", role: "group", "aria-label": "Show houses as" }, tabs),
       h("button", { class: "close", "aria-label": "Close", onclick: onClose }, "×")),
     ...[yourHouse(houses, focus)].filter(Boolean),
@@ -51,6 +47,17 @@ export function renderBlock(root, block, { onClose, focus, mode, years }) {
   );
   root.classList.toggle("has-focus", houses.some((x) => x.addr === focus));
   show("Row");
+}
+
+// The lines under the block's title: where it is (its area, pipeline/areas.py), then its figures.
+// Lines a block has nothing for are left out.
+export function headLines(block, houses, years) {
+  return [
+    block.area ? h("p", { class: "area" }, block.area) : null,
+    burnedLine(houses),
+    blockGap(houses),
+    newcomerLine(block, years),
+  ].filter(Boolean);
 }
 
 // "9 of 12 burned in the Eaton fire", on a block with burned lots.

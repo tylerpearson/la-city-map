@@ -1,6 +1,10 @@
-"""Parcel geometry helpers: stacked-condo detection and a fallback centroid."""
+"""Geometry helpers: stacked-condo detection, a fallback centroid, and point-in-polygon tests for
+named regions (fire perimeters, statistical areas)."""
 import hashlib
 import json
+from collections import defaultdict
+
+BAND = 0.002  # degrees of latitude per edge bucket in a Region
 
 
 def round_coords(obj, nd):
@@ -37,3 +41,51 @@ def even_odd(pt, edges):
         if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
             hit = not hit
     return hit
+
+
+class Region:
+    """A named (Multi)Polygon, with its edges bucketed by latitude band, so a point is tested
+    against its band's edges only (a fire perimeter can have about 10,500 edges)."""
+
+    def __init__(self, name, geometry):
+        self.name = name
+        polys = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
+        rings = [ring for poly in polys for ring in poly]
+        xs = [x for ring in rings for x, _ in ring]
+        ys = [y for ring in rings for _, y in ring]
+        self.bbox = (min(xs), min(ys), max(xs), max(ys))
+        self.bands = defaultdict(list)
+        for ring in rings:
+            for edge in ring_edges(ring):
+                y1, y2 = edge[1], edge[3]
+                if y1 == y2:  # a horizontal edge never crosses a ray
+                    continue
+                for band in range(int(min(y1, y2) // BAND), int(max(y1, y2) // BAND) + 1):
+                    self.bands[band].append(edge)
+
+    def contains(self, pt):
+        x, y = pt
+        w, s, e, n = self.bbox
+        if not (w <= x <= e and s <= y <= n):
+            return False
+        return even_odd(pt, self.bands.get(int(y // BAND), ()))
+
+
+class RegionIndex:
+    """Many regions behind a grid of `cell`-degree squares: each square lists the regions whose
+    bbox touches it, so a point is tested against those only."""
+
+    def __init__(self, regions, cell=0.01):
+        self.cell = cell
+        self.grid = defaultdict(list)
+        for r in regions:
+            w, s, e, n = r.bbox
+            for i in range(int(w // cell), int(e // cell) + 1):
+                for j in range(int(s // cell), int(n // cell) + 1):
+                    self.grid[(i, j)].append(r)
+
+    def find(self, pt):
+        """The name of the first region holding pt, or None."""
+        x, y = pt
+        cands = self.grid.get((int(x // self.cell), int(y // self.cell)), ())
+        return next((r.name for r in cands if r.contains(pt)), None)

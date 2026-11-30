@@ -44,3 +44,7 @@ DINS_LAYERS = {
     "Eaton": "DINS_2025_Eaton_Public_View",
     "Palisades": "DINS_2025_Palisades_Public_View",
 }
+
+# LA County Countywide Statistical Areas (CSA): city, LA/Long Beach community or unincorporated area
+# (pipeline/fetch.py --only areas). pipeline/areas.py turns them into display names.
+AREAS_FILE = "data/raw/areas/csa.geojson"

@@ -5,8 +5,8 @@
 import { money, newBuyerTax, taxYear, kindLabel } from "./format.js";
 import { h } from "./dom.js";
 
-// `parcel` is what search.js hands its pick callback: { addr, city, kind, tax, by, mktTax, units, nq, burned },
-// where every field but addr may be missing.
+// `parcel` is what search.js hands its pick callback (entry.parseEntry): { addr, city, area, kind, tax, by,
+// mktTax, units, nq, burned }, where every field but addr may be missing.
 export function renderParcel(root, parcel, { onClose }) {
   const fig = (label, value) => h("div", { class: "fig" }, h("span", {}, label), h("strong", {}, value));
   const known = parcel.kind != null;
@@ -24,8 +24,14 @@ export function renderParcel(root, parcel, { onClose }) {
     h("header", { class: "block-head" },
       h("div", {},
         h("h2", {}, parcel.addr),
-        parcel.city ? h("p", { class: "range" }, h("span", {}, parcel.city)) : null),
+        placeLine(parcel)),
       h("button", { class: "close", "aria-label": "Close", onclick: onClose }, "×")),
     ...(figs.length ? [h("div", { class: "parcel-figs" }, figs)] : [])
   );
+}
+
+// The line under the address: its area, or its city outside every area; none when it has neither.
+export function placeLine(parcel) {
+  const place = parcel.area ?? parcel.city;
+  return place ? h("p", { class: "area" }, place) : null;
 }

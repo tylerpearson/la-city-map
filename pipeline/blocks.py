@@ -1,6 +1,6 @@
 """Block faces: comparable houses on one side of one hundred-block, in address order."""
 import statistics
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import config
 
@@ -30,9 +30,19 @@ def premium(parcels):
     return {"new": round(statistics.median(new), 2), "old": round(statistics.median(old), 2)}
 
 
+def face_area(parcels):
+    """The most common area (Parcel.area) among a face's parcels, which are in address order; on a
+    tie, the tied area whose house comes first. None when none has one."""
+    counts = Counter(p.area for p in parcels if p.area)
+    if not counts:
+        return None
+    top = max(counts.values())
+    return next(p.area for p in parcels if p.area and counts[p.area] == top)
+
+
 def block_faces(parcels):
     """{blockKey: block} for every side of a block with at least MIN_HOUSES comparable houses.
-    `premium` is set only on faces that have one."""
+    `premium` and `area` are set only on faces that have one."""
     groups = defaultdict(list)
     for p in parcels:
         if "blk" in p.props:
@@ -50,6 +60,9 @@ def block_faces(parcels):
         medians = premium(faces)
         if medians is not None:
             out[key]["premium"] = medians
+        area = face_area(faces)
+        if area is not None:
+            out[key]["area"] = area
     return out
 
 
