@@ -27,22 +27,33 @@ All paths are relative to the repo root. `site/data/` is generated and git-ignor
 | `site/data/meta.json` | Same keys as today (`area`, `rollYear`, `fiscalYear`, `recentSaleFrom`, `comps`, `parcels`, `blocks`, `totals`, `billByYear`, `byKind`, `housesByYear`, `tpsfCap`), now county-wide. |
 | `site/data/blocks/<zip>.json` | `{ "<blockKey>": block }` for every block face whose key ends in that ZIP. The block shape is unchanged from today's `blocks.json`. |
 | `site/data/search/<shard>.json` | An array of `[label, lon, lat, blockKey, kind, tax, by, mktTax, units]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `blockKey` is set only when that block face has a file. |
-| `site/data/search/index.json` | `{ "shards": ["ab", "ac", …] }`, listing the shard files that exist. |
+| `site/data/search/index.json` | `{ "shards": ["ab", "car", "avenuej", …] }`, listing the shard files that exist. Names are 2 to 8 characters (1 only for a one-character street); see Search label. |
 
 **Tile properties.** These are today's `TILE_PROPS`, unchanged: `kind, addr, by, tax, tpsf, gap,
 blk, ex, units`.
 
-**Block key.** Unchanged: `{street-slug}-{hundred}-{even|odd}-{zip5}`. The ZIP is always the
-last `-`-separated part, so the site finds a block's file from its key alone.
+**Block key.** `{dir-}{street-slug}-{hundred}-{even|odd}-{zip5}`, where `dir` is the street's
+lower-case N/S/E/W prefix and is left out (with its dash) when the roll has none. The ZIP is
+always the last `-`-separated part, so the site finds a block's file from its key alone.
+A key with no block, such as a link shared before keys carried the direction, opens the
+`n-`/`s-`/`e-`/`w-` key in the same ZIP file when exactly one exists (`findBlock` in `site/js/data.js`).
 
 **Search label.**
 - Format: `"{address}, {City}"`. For example, `"4817 Lockhaven Ave, Los Angeles"`, where
   `City` is `SitusCity` in title case.
-- Shard: the first two characters, `[a-z0-9]`, of the normalized street name. To normalize,
-  lower-case the name and drop any leading directional token (`n`, `s`, `e`, `w`) and the
-  house number and fraction. For example, `"1234 N Figueroa St"` → `"fi"`.
-- The site derives the shard from the typed query the same way: strip a leading number,
-  then an optional single-letter direction, and take the next two letters.
+- Street chars: the address with its house number and fraction and then a leading
+  single-letter direction (`n`, `s`, `e`, `w`, when more follows) dropped, lower-cased, keeping
+  only `[a-z0-9]`. For example, `"1234 N Figueroa St"` → `"figueroast"`.
+- Shard: a prefix of the street chars. Shards start as 2-character prefixes; one with more than
+  `MAX_SHARD` (10,000) entries is split by one more character, up to `MAX_PREFIX` (8) characters
+  (`"avenuej"` for the Antelope Valley's "W Avenue J"). An entry whose street chars equal the
+  prefix stays in a shard named by the prefix. `search_index.py` builds them.
+- Lookup: a text's shard is the longest name in `index.json` that is a prefix of its street
+  chars (at least 2 characters, unless the street chars are shorter), or none. The site applies
+  it to the typed query (`searchShard` in `site/js/data.js`), and `find_shard` in
+  `search_index.py` is the same rule; `tests/fixtures/shard_cases.json` keeps them identical.
+  For a split prefix, results start once the query reaches the split: `"123 ca"` finds nothing
+  county-wide, `"123 carm"` finds Carmona Ave.
 
 **Grid cells (`cells.ndjson`, `pipeline/grid.py`).**
 - Five resolutions (`grid.GRIDS`), each half the last, so every zoom step refines the map
@@ -76,7 +87,7 @@ last `-`-separated part, so the site finds a block's file from its key alone.
 |---|---|---|
 | `site/data/cells.pmtiles` | z6–12 | layer `cells`, from `cells.ndjson`; each cell only at its own zooms; no feature drops |
 | `site/data/parcels/<z10x>-<z10y>.pmtiles` | z13–15 | layer `parcels`; split by each tile's z10 ancestor |
-| `site/data/parcels/index.json` | – | `{ "zoom": 10, "minzoom": 13, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …] }` |
+| `site/data/parcels/index.json` | – | `{ "zoom": 10, "minzoom": 13, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …], "build": "<id>" }` |
 
 To build the parcel archives:
 1. Run tippecanoe once over `parcels.ndjson` into a temporary `.mbtiles`.
@@ -115,6 +126,34 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
   commit and force-pushes it.
 - `.github/workflows/pages.yml` checks out `main` and `site-data` (into `site/data`), then
   uploads `site/` to Pages.
+
+## Build manifest
+
+`build.py` stamps every build with one manifest, written to `meta.json` as `"build"` and to
+`data/build/build.json`:
+
+- `id`: the build time as `YYYYMMDDTHHMMSSZ` (UTC); the build's identity.
+- `dataVersion`: the integer in `DATA_VERSION` at the repo root.
+- `source`: `git rev-parse --short HEAD`; `dirty`: true when `pipeline/` or `DATA_VERSION`
+  had uncommitted changes.
+- `builtAt`: ISO 8601 UTC time; `bbox`: the `--limit-bbox` list, or `null` for a full build.
+
+`split_tiles.py` (via `tiles.sh`) and `fairness.py` copy `id` from `data/build/build.json` into
+`parcels/index.json` and `fairness.json` as `"build"` (`null` when there is no manifest).
+
+`DATA_VERSION` is the data contract between the site code and the data: bump it in the commit
+that changes file shapes, tile zooms, layer names or props, and publish matching data before
+merging that commit to `main`.
+
+Two gates:
+- `tools/publish_data.sh` refuses unless `meta.build` exists, `bbox` is `null`, `dataVersion`
+  equals `DATA_VERSION` at `HEAD`, `parcels/index.json` and `fairness.json` carry the same
+  build id, `cells.pmtiles` and `tracts.geojson` are newer than `meta.json`, and
+  `tracts.geojson` is no newer than `fairness.json` (a `census.py` run after `fairness.py` drops
+  the tracts' fairness fields). A dirty build only warns. The checks live in
+  `tools/check_build.py`. The commit message names the build and the commit it was built from.
+- `.github/workflows/pages.yml` fails the deploy unless `site/data/meta.json`'s
+  `build.dataVersion` equals the checked-out `DATA_VERSION`; the previous deploy stays live.
 
 ## Additions (round 2)
 

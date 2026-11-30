@@ -8,16 +8,19 @@ Writes (see docs/county-architecture.md):
   site/data/blocks/<zip>.json    block faces, one file per ZIP
   site/data/search/<shard>.json  address index, one file per street-name prefix
   site/data/search/index.json    the shard list
-  site/data/meta.json            area, roll year, county-wide summaries
+  site/data/meta.json            build manifest, area, roll year, county-wide summaries
+  data/build/build.json          the build manifest alone, read by split_tiles.py and fairness.py
 
 --limit-bbox keeps only parcels whose roll center falls inside the box, for quick dev runs
 (write it with "=", since the box starts with a minus sign: --limit-bbox=-118.24,34.12,-118.18,34.15).
 """
 import argparse
 import json
+import subprocess
 import sys
 import time
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -43,13 +46,21 @@ def log(start, msg):
 # ---------- passes over the store ----------
 
 def load_parcels(store, rates, bbox):
-    """Pass over the roll: one Parcel per row (inside bbox, when given), keyed by AIN."""
+    """Pass over the roll: one Parcel per row (inside bbox, when given), keyed by AIN. Every row,
+    inside the bbox or not, must be from config.ROLL_YEAR."""
+    year, other, example = str(config.ROLL_YEAR), 0, None
     out = {}
     for row in store.roll():
+        if str(row.get("RollYear")) != year:  # a missing RollYear is "None", a mismatch
+            other += 1
+            example = example or f"AIN {row.get('AIN')} RollYear {row.get('RollYear')!r}"
         p = parcel_records.from_row(row, rates)
         if bbox and not (p.center and bbox[0] <= p.center[0] <= bbox[2] and bbox[1] <= p.center[1] <= bbox[3]):
             continue
         out[p.ain] = p
+    if other:
+        raise SystemExit(f"{other:,} roll rows are from another roll year than config.ROLL_YEAR={config.ROLL_YEAR}"
+                         f" (e.g. {example}); refetch the store")
     return out
 
 
@@ -116,6 +127,24 @@ def write_json_dir(directory, files):
         (directory / f"{name}.json").write_text(json.dumps(data, **COMPACT))
 
 
+def manifest(bbox):
+    """Who built this data, from what, and for what area (docs/county-architecture.md)."""
+    now = datetime.now(timezone.utc)
+
+    def git(*args):
+        try:
+            return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True).stdout.strip()
+        except OSError:  # no git, e.g. a stripped container
+            return ""
+
+    return {"id": now.strftime("%Y%m%dT%H%M%SZ"),
+            "dataVersion": int((ROOT / "DATA_VERSION").read_text()),
+            "source": git("rev-parse", "--short", "HEAD") or None,
+            "dirty": bool(git("status", "--porcelain", "--", "pipeline", "DATA_VERSION")),
+            "builtAt": now.isoformat(timespec="seconds"),
+            "bbox": list(bbox) if bbox else None}
+
+
 # ---------- main ----------
 
 def parse_args(argv):
@@ -131,6 +160,7 @@ def parse_args(argv):
 
 def main(argv=None):
     args = parse_args(argv)
+    build_info = manifest(args.limit_bbox)
     start = time.monotonic()
     rates = tra.load_rates(ROOT / config.TRA_FILE)
     store = Store(args.store)
@@ -160,6 +190,7 @@ def main(argv=None):
             p.props.pop("blk", None)
 
     BUILD.mkdir(parents=True, exist_ok=True)
+    (BUILD / "build.json").write_text(json.dumps(build_info, indent=1))
     SITE_DATA.mkdir(parents=True, exist_ok=True)
     tpsf = write_parcel_features(store, BUILD / "parcels.ndjson", ids, by_ain, drawn)
     store.close()
@@ -179,7 +210,8 @@ def main(argv=None):
     records = [p.props for p in ordered]
     house_parcels = [p for p in ordered if p.props["kind"] == "h"]
     houses = [p.props for p in house_parcels]
-    meta = {"area": {k: config.AREA[k] for k in ("name", "center", "zoom")},
+    meta = {"build": build_info,
+            "area": {k: config.AREA[k] for k in ("name", "center", "zoom")},
             "rollYear": config.ROLL_YEAR, "fiscalYear": config.FISCAL_YEAR,
             "recentSaleFrom": config.RECENT_SALE_FROM, "comps": market.count,
             "parcels": len(drawn), "blocks": len(faces),

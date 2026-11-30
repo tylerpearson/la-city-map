@@ -9,14 +9,22 @@ const getJSON = (url) => fetch(url).then((r) => {
 });
 
 // The search shard for an address, street name or typed query, as pipeline/search_index.py
-// assigns it: drop the house number (and fraction), then a single-letter direction when more
-// follows, and take the next two letters or digits.
+// (find_shard) assigns it. Street chars: drop the house number (and fraction), then a
+// single-letter direction when more follows, and keep the letters and digits. The shard is the
+// longest name in `shards` (a Set of 2 to MAX_PREFIX characters, shorter only for a street that
+// short) that is a prefix of the street chars, or null.
 const DIRECTIONS = new Set(["n", "s", "e", "w"]);
-export function searchShard(text) {
+const MIN_PREFIX = 2;
+const MAX_PREFIX = 8;
+export function searchShard(text, shards) {
   const words = text.split("#")[0].toLowerCase().split(/\s+/).filter(Boolean);
   while (words.length && /^[0-9/]+$/.test(words[0])) words.shift();
   if (words.length > 1 && DIRECTIONS.has(words[0])) words.shift();
-  return words.join("").replace(/[^a-z0-9]/g, "").slice(0, 2) || null;
+  const chars = words.join("").replace(/[^a-z0-9]/g, "");
+  for (let n = Math.min(chars.length, MAX_PREFIX); n >= Math.min(chars.length, MIN_PREFIX) && n > 0; n--) {
+    if (shards.has(chars.slice(0, n))) return chars.slice(0, n);
+  }
+  return null;
 }
 
 // Memoizes an async loader by key; a failed load is forgotten so it can be retried.
@@ -32,6 +40,15 @@ function cached(load) {
 }
 
 const zipOf = (blockKey) => blockKey.slice(blockKey.lastIndexOf("-") + 1);
+
+// The block `key` names in one ZIP file's blocks, as { key, ...block }, or null. Keys carry the
+// street's direction (n-dianthus-st-...); a key without one, from a link shared before they did,
+// opens the one direction that has that face, and nothing when none or several do.
+export function findBlock(blocks, key) {
+  if (blocks[key]) return { key, ...blocks[key] };
+  const found = [...DIRECTIONS].map((d) => `${d}-${key}`).filter((k) => blocks[k]);
+  return found.length === 1 ? { key: found[0], ...blocks[found[0]] } : null;
+}
 
 const optional = (url) => getJSON(url).catch(() => null);
 
@@ -49,22 +66,22 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
 
   // [label, lon, lat, blockKey] entries that could match `text`, or [] when no shard does.
   const searchEntries = (text) => {
-    const shard = searchShard(text);
-    return shard && shards.has(shard) ? shardEntries(shard) : Promise.resolve([]);
+    const shard = searchShard(text, shards);
+    return shard ? shardEntries(shard) : Promise.resolve([]);
   };
 
   // One side of one hundred-block, or null when the key names none (or its ZIP won't load).
+  // The block's own `key` can differ from the one asked for (findBlock).
   const block = async (key) => {
     if (!key) return null;
-    const found = await zipBlocks(zipOf(key)).then((blocks) => blocks[key], () => null);
-    return found ? { key, ...found } : null;
+    return zipBlocks(zipOf(key)).then((blocks) => findBlock(blocks, key), () => null);
   };
 
   // [lon, lat] of each house on a block, from the search entries that point at it.
   const blockPoints = async (key) => {
     const b = await block(key);
     if (!b) return [];
-    return (await searchEntries(b.street)).filter((e) => e[3] === key).map((e) => [e[1], e[2]]);
+    return (await searchEntries(b.street)).filter((e) => e[3] === b.key).map((e) => [e[1], e[2]]);
   };
 
   return { meta, revenue, fairness, block, blockPoints, searchEntries };

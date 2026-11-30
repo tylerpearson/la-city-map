@@ -18,6 +18,7 @@
 - **Depends on**: `docs/improve/001-pipeline-test-baseline.md` (its expected-failure test becomes a passing test here)
 - **Category**: bug
 - **Planned at**: commit `764ee2d`, 2026-11-29
+- **Status**: DONE. Manhattan Beach bbox build: 669 faces, 0 mixed (63 direction-prefixed keys). Takes effect on the site after a full rebuild, tiles.sh and publish_data.sh.
 
 ## Why this matters
 

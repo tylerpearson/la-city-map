@@ -41,6 +41,14 @@ for w in missing[:20]:
 sys.exit(1 if missing else 0)
 PY
 
+# Every file must come from one full county build that matches the code at HEAD
+# (the build manifest, docs/county-architecture.md).
+want_version=$(git show HEAD:DATA_VERSION 2>/dev/null) || die "no DATA_VERSION at HEAD"
+python3 -I "$ROOT/tools/check_build.py" "$DATA" "$want_version" \
+  || die "site/data is not one full build matching HEAD; nothing published"
+build_json=$(python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["build"]))' "$DATA/meta.json")
+read -r build_id build_version build_source < <(python3 -I -c 'import json, sys; b = json.loads(sys.argv[1]); print(b["id"], b["dataVersion"], b["source"] or "unknown")' "$build_json")
+
 big=$(find "$DATA" -type f -size +"$MAX_FILE_MB"M)
 [ -z "$big" ] || die "files over ${MAX_FILE_MB} MB (GitHub limit):"$'\n'"$big"
 site_mb=$(du -sm "$ROOT/site" | cut -f1)
@@ -63,8 +71,7 @@ done
 tree=$(git write-tree)
 unset GIT_INDEX_FILE
 
-source_rev=$(git rev-parse --short HEAD)
-commit=$(git commit-tree "$tree" -m "Site data built from $source_rev on $(date -u +%Y-%m-%dT%H:%MZ)")
+commit=$(git commit-tree "$tree" -m "Site data build $build_id (dataVersion $build_version) from $build_source" -m "$build_json")
 files=$(git ls-tree -r --name-only "$tree" | wc -l | tr -d ' ')
 
 # ---------- publish ----------

@@ -21,6 +21,8 @@
 - **Depends on**: none
 - **Category**: tests
 - **Planned at**: commit `764ee2d`, 2026-11-29
+- **Status**: DONE. Node 24 treats `node --test tests/js/` as a file path, so the JS command
+  is `node --test "tests/js/*.test.mjs"` (README uses it).
 
 ## Why this matters
 

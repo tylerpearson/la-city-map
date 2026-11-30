@@ -33,6 +33,13 @@ jobs:
           ref: site-data
           path: site/data
           persist-credentials: false
+      # Code and data deploy together only when they speak the same data contract.
+      - name: Check data version
+        run: |
+          want=$(cat DATA_VERSION)
+          have=$(python3 -c "import json; print((json.load(open('site/data/meta.json')).get('build') or {}).get('dataVersion'))")
+          echo "code wants dataVersion $want; site-data has $have"
+          [ "$want" = "$have" ] || { echo "::error::site-data has dataVersion $have, main needs $want. Publish matching data (tools/publish_data.sh) before deploying."; exit 1; }
       # Pages publishes at most 1 GB; fail here with a clear message instead.
       - name: Check site size
         run: |

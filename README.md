@@ -20,6 +20,19 @@ describes every output file.
 
 The store is 1–2 GB and the tile build streams through it, so leave a few GB of disk free.
 
+### New roll year
+
+Set `ROLL_YEAR`, `FISCAL_YEAR`, `TRA_FILE` and `RECENT_SALE_FROM` in `pipeline/config.py`, move
+`data/raw/county.sqlite` aside, then fetch again. `fetch.py` refuses a store from another year
+and `build.py` refuses rows from another year.
+
+## Test
+
+```bash
+python3 -m unittest discover -s tests
+node --test "tests/js/*.test.mjs"
+```
+
 ## Run the site
 
 ```bash
@@ -40,6 +53,11 @@ gh workflow run pages.yml         # deploy main + site-data to GitHub Pages
 `publish_data.sh` refuses to run when `site/data/` is missing a required file or a file over
 GitHub's 100 MB limit, or when `site/` is over the 1 GB Pages limit. Pushes to `main` deploy on
 their own with the last published data. Pages must be set to deploy from GitHub Actions.
+
+Code and data must agree on `DATA_VERSION`. `publish_data.sh` publishes only a full build
+stamped with the `DATA_VERSION` at `HEAD`, and the Pages deploy fails if the published data's
+version differs from `main`'s. So when a change bumps `DATA_VERSION`, publish its data first,
+then push the code (see "Build manifest" in docs/county-architecture.md).
 
 ## Sources
 

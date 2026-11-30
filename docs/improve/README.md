@@ -13,11 +13,11 @@ are not duplicated: a 500 m middle cell layer, and tile-loading latency (pmtiles
 
 | Plan | Title | Priority | Effort | Depends on | Status |
 |------|-------|----------|--------|------------|--------|
-| [001](001-pipeline-test-baseline.md) | Stdlib pipeline tests + Python/JS shard parity | P1 | S | — | TODO |
-| [002](002-block-key-street-direction.md) | Keep N/S halves of a street on separate block faces | P1 | S | 001 | TODO |
-| [003](003-build-manifest-and-deploy-gate.md) | Build manifest; gate publish and deploy on matching data | P1 | M | — | TODO |
-| [004](004-adaptive-search-shards.md) | Split oversized search shards (6.7 MB → ≤10k entries) | P2 | M | 001 (003 if landed) | TODO |
-| [005](005-roll-year-refresh-guard.md) | Roll-year refresh fails loudly instead of mixing years | P2 | S | — | TODO |
+| [001](001-pipeline-test-baseline.md) | Stdlib pipeline tests + Python/JS shard parity | P1 | S | — | DONE |
+| [002](002-block-key-street-direction.md) | Keep N/S halves of a street on separate block faces | P1 | S | 001 | DONE |
+| [003](003-build-manifest-and-deploy-gate.md) | Build manifest; gate publish and deploy on matching data | P1 | M | — | DONE |
+| [004](004-adaptive-search-shards.md) | Split oversized search shards (6.7 MB → ≤10k entries) | P2 | M | 001 (003 if landed) | DONE (owner raised the prefix cap from 4 to 8 characters; largest shard county-wide 9,975 entries) |
+| [005](005-roll-year-refresh-guard.md) | Roll-year refresh fails loudly instead of mixing years | P2 | S | — | DONE |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (reason) | REJECTED (reason)
 

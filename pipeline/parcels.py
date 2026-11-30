@@ -76,12 +76,15 @@ def zip5(row):
 
 
 def block_key(row):
-    """{street-slug}-{hundred}-{even|odd}-{zip5}; the ZIP is always the last part."""
+    """{dir-}{street-slug}-{hundred}-{even|odd}-{zip5}; dir is the street's N/S/E/W prefix when it
+    has one. The ZIP is always the last part."""
     n, street, z = row["SitusHouseNo"], (row["SitusStreet"] or "").strip(), zip5(row)
     if not n or not street or not z:
         return None
+    direction = (row["SitusDirection"] or "").strip().lower()
+    slug = "-".join(p for p in (direction, street.lower().replace(" ", "-")) if p)
     side = "even" if n % 2 == 0 else "odd"
-    return f"{street.lower().replace(' ', '-')}-{(n // 100) * 100}-{side}-{z}"
+    return f"{slug}-{(n // 100) * 100}-{side}-{z}"
 
 
 # ---------- records ----------

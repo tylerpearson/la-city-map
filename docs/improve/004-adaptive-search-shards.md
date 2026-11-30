@@ -18,6 +18,12 @@
 - **Depends on**: `001-pipeline-test-baseline.md` (shard parity fixture). Coordinate with `003` if it has landed (bump `DATA_VERSION`).
 - **Category**: perf
 - **Planned at**: commit `764ee2d`, 2026-11-29
+- **Status**: DONE. The first attempt stopped on the STOP condition: with a 4-character
+  maximum, `aven` kept 32,441 entries county-wide (the Antelope Valley lettered streets
+  "W Avenue J", "E Avenue K" and so on). The owner raised the maximum to 8 characters
+  (`MAX_PREFIX`, enough for `avenuej`), keeping every other design decision. County-wide count
+  with the final rule (roll read-only, every addressed parcel, no shape filter): 1,934 shards,
+  largest `gran` 9,975 entries (~0.9 MB), none over `MAX_SHARD`; longest name 7 characters.
 
 ## Why this matters
 
@@ -72,8 +78,10 @@ character caps every file at ~10k entries without changing the many small shards
 - `MAX_SHARD = 10_000` entries. Build shards recursively: start from 2-character prefixes; a
   bucket with more than `MAX_SHARD` entries is split by one more character. Entries whose
   `street_chars` equals the prefix exactly (nothing left to split on) stay in a shard named by
-  the prefix itself. Stop at 4 characters even if still over the cap.
-- `index.json` stays `{"shards": [...]}`; names now have length 2–4.
+  the prefix itself. Stop at `MAX_PREFIX = 8` characters even if still over the cap (owner
+  decision, replacing the original 4: `aven` alone held 32,441 entries, and `avenuej` needs 7).
+- `index.json` stays `{"shards": [...]}`; names now have length 2–8 (1 only for a
+  one-character street, as today).
 - **Lookup rule (both languages)**: a text's shard is the *longest* name in the shard set that
   is a prefix of its `street_chars`. None → no results.
 - The site keeps a JS `searchShard(text, shards)`; with the old index (all names length 2) the
@@ -113,7 +121,7 @@ Plain imperative commit messages. Do not push or publish data.
 
 In `search_index.py`: add `street_chars(addr)` (today's body, returning `chars`), keep
 `shard_of(addr)` as `chars[:2] or None` for compatibility, and add
-`find_shard(addr, names)` implementing the longest-prefix rule (try lengths 4, 3, 2).
+`find_shard(addr, names)` implementing the longest-prefix rule (try lengths 8 down to 2).
 
 **Verify**: `python3 -m unittest tests.test_search_index -v` → existing cases still pass.
 
@@ -130,7 +138,7 @@ built with `types.SimpleNamespace(props={"addr": ..., "kind": "h", "tax": 1, "by
 - a bucket over the cap is split into 3-char names and no 2-char name remains unless an
   entry's `street_chars` is exactly the prefix;
 - every input parcel appears in exactly one shard and `find_shard(addr, names)` returns that shard;
-- splitting stops at 4 characters.
+- splitting stops at `MAX_PREFIX` (8) characters, and an Avenue shard needs more than 4.
 
 **Verify**: `python3 -m unittest discover -s tests -v` → `OK`.
 
@@ -138,14 +146,15 @@ built with `types.SimpleNamespace(props={"addr": ..., "kind": "h", "tax": 1, "by
 
 In `site/js/data.js`, change `searchShard(text)` to `searchShard(text, shards)` where
 `shards` is a `Set`; compute the street chars exactly as today, then return the longest of
-`chars.slice(0, 4)`, `slice(0, 3)`, `slice(0, 2)` that `shards.has()`, else `null`. Update
+`chars.slice(0, 8)` … `slice(0, 2)` that `shards.has()`, else `null`. Update
 `searchEntries` to `const shard = searchShard(text, shards); return shard ? shardEntries(shard) : Promise.resolve([]);`.
 Update the comment above it to state the rule. `grep -rn "searchShard" site/js` must show no
 other caller; if one exists, STOP.
 
 Extend `tests/fixtures/shard_cases.json` to `[input, shardNames, expected]` triples (keep old
 2-char cases by passing a names list of all their 2-char answers), add split cases
-(`["123 Carmona Ave", ["ca","car","cas"], "car"]`, `["1 Ca", ["car"], null]`), and update
+(`["123 Carmona Ave", ["ca","car","cas"], "car"]`, `["1 Ca", ["car"], null]`) and Avenue cases
+(`"43210 W Avenue J, Lancaster"` and the typed query `"avenue j"` → `avenuej`), and update
 both the Python and JS tests to use `find_shard` / `searchShard(text, new Set(names))`.
 
 **Verify**: `node --test tests/js/` → `# fail 0`; Python tests → `OK`.
@@ -154,7 +163,7 @@ both the Python and JS tests to use `find_shard` / `searchShard(text, new Set(na
 
 Small build (table). Then
 `python3 -I -c "import json,glob,os; s=[(len(json.load(open(f))),f) for f in glob.glob('site/data/search/*.json') if not f.endswith('index.json')]; print(max(s))"`
-→ max entry count ≤ 10,000 (or a 4-char shard; report it). Serve the worktree site, type
+→ max entry count ≤ 10,000 (or an 8-char shard; report it). Serve the worktree site, type
 `123 Ca` then `123 Carm` in the search box (or, without a browser, check in Node that
 `searchShard("123 Carmona Ave", names)` resolves to a file that exists) and confirm a result
 list appears for the 4+ character query.
@@ -162,7 +171,7 @@ list appears for the 4+ character query.
 ### Step 5: Contract + version
 
 Update the "Search label" shard bullets in `docs/county-architecture.md` to the Design's
-rule (names 2–4 chars, `MAX_SHARD`, longest-prefix lookup). If `DATA_VERSION` exists, bump it.
+rule (names 2–8 chars, `MAX_SHARD`, `MAX_PREFIX`, longest-prefix lookup). If `DATA_VERSION` exists, bump it.
 
 **Verify**: `grep -n "longest" docs/county-architecture.md` → ≥ 1 match.
 
@@ -176,7 +185,7 @@ rule (names 2–4 chars, `MAX_SHARD`, longest-prefix lookup). If `DATA_VERSION` 
 ## STOP conditions
 
 - `site/js/data.js` or `site/js/search.js` has uncommitted edits in the main checkout or differs from the excerpts.
-- A full-county count shows a 4-char shard still > 30,000 entries (would need a different scheme).
+- A full-county count shows an 8-char shard still > 30,000 entries (would need a different scheme).
 - The change seems to need edits to `search.js` ranking or UI.
 
 ## Maintenance notes

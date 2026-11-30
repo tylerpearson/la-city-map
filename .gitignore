@@ -1,5 +1,6 @@
 # Raw downloads and intermediate build output (regenerate with pipeline/)
 data/raw/
+data/raw
 data/build/
 # Generated site data; published to the site-data branch (tools/publish_data.sh)
 site/data/

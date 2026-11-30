@@ -26,7 +26,7 @@ STORE = ROOT / config.STORE
 
 ROLL_URL = (
     "https://services.arcgis.com/RmCCgQtiZLDCtblq/arcgis/rest/services/"
-    "Assessor%20Parcel%20Data%20Roll%202026/FeatureServer/0/query"
+    f"Assessor%20Parcel%20Data%20Roll%20{config.ROLL_YEAR}/FeatureServer/0/query"
 )
 PARCEL_URL = (
     "https://public.gis.lacounty.gov/public/rest/services/"
@@ -81,6 +81,18 @@ def open_store():
     db.execute("CREATE TABLE IF NOT EXISTS shapes (ain TEXT PRIMARY KEY, oid INTEGER, data BLOB)")
     db.execute("CREATE TABLE IF NOT EXISTS progress (source TEXT, stripe INTEGER, hi INTEGER, last INTEGER,"
                " done INTEGER DEFAULT 0, PRIMARY KEY (source, stripe))")
+    db.execute("CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY, value TEXT)")
+    found = db.execute("SELECT value FROM store_meta WHERE key='roll_year'").fetchone()
+    if found is None:
+        # A store fetched before stamping: stamp the year its rows carry, not the configured one.
+        first = db.execute("SELECT data FROM roll LIMIT 1").fetchone()
+        year = str(json.loads(zlib.decompress(first[0])).get("RollYear")) if first else str(config.ROLL_YEAR)
+        db.execute("INSERT INTO store_meta (key, value) VALUES ('roll_year', ?)", (year,))
+        found = (year,)
+    if found[0] != str(config.ROLL_YEAR):
+        db.close()
+        raise SystemExit(f"{STORE} holds the {found[0]} roll but config.ROLL_YEAR is {config.ROLL_YEAR}. "
+                         "Move the old store aside (or delete it) and fetch again.")
     return db
 
 
