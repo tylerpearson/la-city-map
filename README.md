@@ -20,6 +20,13 @@ describes every output file.
 
 The store is 1–2 GB and the tile build streams through it, so leave a few GB of disk free.
 
+## Test
+
+```bash
+python3 -m unittest discover -s tests
+node --test "tests/js/*.test.mjs"
+```
+
 ## Run the site
 
 ```bash

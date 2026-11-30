@@ -1,0 +1,19 @@
+[
+  ["1234 N Figueroa St", "fi"],
+  ["1234 1/2 N Figueroa St #5", "fi"],
+  ["12 W 5th St", "5t"],
+  ["N", "n"],
+  ["123", null],
+  ["", null],
+  ["4817 Lockhaven Ave, Los Angeles", "lo"],
+  ["O'Neil Ave", "on"],
+  ["  E  Colorado Blvd ", "co"],
+  ["St Andrews Pl", "st"],
+  ["100 S Dianthus St", "di"],
+  ["5 E", "e"],
+  ["1/2 Main St", "ma"],
+  ["12 W", "w"],
+  ["\t2120\tW  Ave 33", "av"],
+  ["Via Del Mar #12", "vi"],
+  ["1234 #5", null]
+]
