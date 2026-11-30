@@ -30,7 +30,7 @@ const store = createStore({ mode: DEFAULT_MODE, level: "cells", block: null, foc
 createRail($("#rail-body"), { meta: data.meta, revenue: data.revenue, fairness: data.fairness, store });
 
 // The page opens on the whole county; a shared link opens on its block instead.
-const sharedBlock = (await data.block(blockFromHash())) ? blockFromHash() : null;
+const sharedBlock = (await data.block(blockFromHash()))?.key ?? null;
 const map = sharedBlock ? startMap({ center: (await blockCenter(sharedBlock)) ?? data.meta.area.center, zoom: BLOCK_ZOOM })
   : startMap(data.meta.area, await countyBounds());
 
@@ -170,9 +170,10 @@ function blockFromHash() {
 let opening = 0;
 async function openBlock(key, { focus = null, animate = true } = {}) {
   const ticket = ++opening;
-  if (!(await data.block(key)) || ticket !== opening) return;
-  store.set({ block: key, focus, place: null });
-  fitToBlock(key, { animate });
+  const block = await data.block(key);
+  if (!block || ticket !== opening) return;
+  store.set({ block: block.key, focus, place: null });
+  fitToBlock(block.key, { animate });
 }
 
 // A searched address outside any block: close the open block and pin the address.

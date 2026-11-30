@@ -130,7 +130,13 @@ def write_json_dir(directory, files):
 def manifest(bbox):
     """Who built this data, from what, and for what area (docs/county-architecture.md)."""
     now = datetime.now(timezone.utc)
-    git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True).stdout.strip()
+
+    def git(*args):
+        try:
+            return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True).stdout.strip()
+        except OSError:  # no git, e.g. a stripped container
+            return ""
+
     return {"id": now.strftime("%Y%m%dT%H%M%SZ"),
             "dataVersion": int((ROOT / "DATA_VERSION").read_text()),
             "source": git("rev-parse", "--short", "HEAD") or None,

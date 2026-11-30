@@ -33,6 +33,15 @@ function cached(load) {
 
 const zipOf = (blockKey) => blockKey.slice(blockKey.lastIndexOf("-") + 1);
 
+// The block `key` names in one ZIP file's blocks, as { key, ...block }, or null. Keys carry the
+// street's direction (n-dianthus-st-...); a key without one, from a link shared before they did,
+// opens the one direction that has that face, and nothing when none or several do.
+export function findBlock(blocks, key) {
+  if (blocks[key]) return { key, ...blocks[key] };
+  const found = [...DIRECTIONS].map((d) => `${d}-${key}`).filter((k) => blocks[k]);
+  return found.length === 1 ? { key: found[0], ...blocks[found[0]] } : null;
+}
+
 const optional = (url) => getJSON(url).catch(() => null);
 
 export async function loadData({ dataDir = "data", contentDir = "content" } = {}) {
@@ -54,17 +63,17 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
   };
 
   // One side of one hundred-block, or null when the key names none (or its ZIP won't load).
+  // The block's own `key` can differ from the one asked for (findBlock).
   const block = async (key) => {
     if (!key) return null;
-    const found = await zipBlocks(zipOf(key)).then((blocks) => blocks[key], () => null);
-    return found ? { key, ...found } : null;
+    return zipBlocks(zipOf(key)).then((blocks) => findBlock(blocks, key), () => null);
   };
 
   // [lon, lat] of each house on a block, from the search entries that point at it.
   const blockPoints = async (key) => {
     const b = await block(key);
     if (!b) return [];
-    return (await searchEntries(b.street)).filter((e) => e[3] === key).map((e) => [e[1], e[2]]);
+    return (await searchEntries(b.street)).filter((e) => e[3] === b.key).map((e) => [e[1], e[2]]);
   };
 
   return { meta, revenue, fairness, block, blockPoints, searchEntries };

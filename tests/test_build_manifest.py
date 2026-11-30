@@ -1,6 +1,7 @@
 """build.manifest: the build stamp written to meta.json and data/build/build.json."""
 import re
 import unittest
+from unittest.mock import patch
 
 from tests import _path  # noqa: F401
 import build
@@ -24,6 +25,12 @@ class Manifest(unittest.TestCase):
     def test_id_and_built_at_are_the_same_instant(self):
         m = build.manifest(None)
         self.assertEqual(m["id"], re.sub(r"[-:]", "", m["builtAt"]).replace("+0000", "Z"))
+
+    def test_no_git_leaves_source_unknown(self):
+        with patch.object(build.subprocess, "run", side_effect=FileNotFoundError("git")):
+            m = build.manifest(None)
+        self.assertIsNone(m["source"])
+        self.assertFalse(m["dirty"])
 
 
 if __name__ == "__main__":

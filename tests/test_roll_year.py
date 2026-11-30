@@ -1,5 +1,7 @@
 """Roll-year guards: fetch.open_store stamps the store's year; build.load_parcels checks rows."""
+import json
 import tempfile
+import zlib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -20,6 +22,20 @@ class StoreYear(unittest.TestCase):
                 stamped = db.execute("SELECT value FROM store_meta WHERE key='roll_year'").fetchone()[0]
                 db.close()
                 self.assertEqual(stamped, str(config.ROLL_YEAR))
+                with patch.object(config, "ROLL_YEAR", config.ROLL_YEAR + 1):
+                    with self.assertRaises(SystemExit) as err:
+                        fetch.open_store()
+                self.assertIn(f"holds the {config.ROLL_YEAR} roll", str(err.exception))
+
+    def test_unstamped_store_is_stamped_with_its_rows_year(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "county.sqlite"
+            with patch.object(fetch, "STORE", store):
+                db = fetch.open_store()
+                db.execute("DELETE FROM store_meta")
+                body = zlib.compress(json.dumps({"AIN": "1", "RollYear": str(config.ROLL_YEAR)}).encode())
+                db.execute("INSERT INTO roll VALUES ('1', 1, ?)", (body,))
+                db.close()
                 with patch.object(config, "ROLL_YEAR", config.ROLL_YEAR + 1):
                     with self.assertRaises(SystemExit) as err:
                         fetch.open_store()

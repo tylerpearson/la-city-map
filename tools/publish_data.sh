@@ -44,41 +44,10 @@ PY
 # Every file must come from one full county build that matches the code at HEAD
 # (the build manifest, docs/county-architecture.md).
 want_version=$(git show HEAD:DATA_VERSION 2>/dev/null) || die "no DATA_VERSION at HEAD"
-python3 -I - "$DATA" "$want_version" <<'PY' || die "site/data is not one full build matching HEAD; nothing published"
-import json, sys
-from pathlib import Path
-data, want = Path(sys.argv[1]), int(sys.argv[2])
-errors = []
-meta_path = data / "meta.json"
-build = json.loads(meta_path.read_text()).get("build")
-if not build:
-    errors.append("meta.json has no build manifest; rerun pipeline/build.py")
-else:
-    bid = build["id"]
-    if build.get("bbox") is not None:
-        errors.append(f"meta.json was built with --limit-bbox {build['bbox']}; run a full build")
-    if build.get("dataVersion") != want:
-        errors.append(f"dataVersion {build.get('dataVersion')} in meta.json but DATA_VERSION at HEAD is {want}")
-    parcels = json.loads((data / "parcels/index.json").read_text()).get("build")
-    if parcels != bid:
-        errors.append(f"parcels/index.json is from build {parcels}, meta.json from build {bid}; rerun pipeline/tiles.sh")
-    fairness = data / "fairness.json"
-    got = json.loads(fairness.read_text()).get("build") if fairness.is_file() else "none (file missing)"
-    if got != bid:
-        errors.append(f"fairness.json is from build {got}, meta.json from build {bid}; rerun pipeline/fairness.py")
-    built = meta_path.stat().st_mtime
-    for name, fix in (("cells.pmtiles", "pipeline/tiles.sh"), ("tracts.geojson", "census.py and fairness.py")):
-        if (data / name).stat().st_mtime <= built:
-            errors.append(f"{name} is older than meta.json; rerun {fix}")
-    if build.get("dirty"):
-        print(f"publish_data: warning: build {bid} was made with uncommitted pipeline changes on {build.get('source')}",
-              file=sys.stderr)
-for e in errors:
-    print(e, file=sys.stderr)
-sys.exit(1 if errors else 0)
-PY
+python3 -I "$ROOT/tools/check_build.py" "$DATA" "$want_version" \
+  || die "site/data is not one full build matching HEAD; nothing published"
 build_json=$(python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["build"]))' "$DATA/meta.json")
-read -r build_id build_version < <(python3 -I -c 'import json, sys; b = json.loads(sys.argv[1]); print(b["id"], b["dataVersion"])' "$build_json")
+read -r build_id build_version build_source < <(python3 -I -c 'import json, sys; b = json.loads(sys.argv[1]); print(b["id"], b["dataVersion"], b["source"] or "unknown")' "$build_json")
 
 big=$(find "$DATA" -type f -size +"$MAX_FILE_MB"M)
 [ -z "$big" ] || die "files over ${MAX_FILE_MB} MB (GitHub limit):"$'\n'"$big"
@@ -102,8 +71,7 @@ done
 tree=$(git write-tree)
 unset GIT_INDEX_FILE
 
-source_rev=$(git rev-parse --short HEAD)
-commit=$(git commit-tree "$tree" -m "Site data build $build_id (dataVersion $build_version) from $source_rev" -m "$build_json")
+commit=$(git commit-tree "$tree" -m "Site data build $build_id (dataVersion $build_version) from $build_source" -m "$build_json")
 files=$(git ls-tree -r --name-only "$tree" | wc -l | tr -d ' ')
 
 # ---------- publish ----------

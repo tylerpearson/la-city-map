@@ -1,0 +1,62 @@
+"""Check that site/data/ is one full county build matching the code at HEAD.
+
+Usage: python3 -I tools/check_build.py <site/data dir> <DATA_VERSION at HEAD>
+
+Prints each problem and exits 1 when there is one; a dirty build only warns. publish_data.sh
+runs this before it publishes ("Build manifest" in docs/county-architecture.md).
+"""
+import json
+import sys
+from pathlib import Path
+
+
+def read_build(path):
+    """The `build` field of a JSON file (None when it has none)."""
+    return json.loads(path.read_text()).get("build")
+
+
+def check(data, want):
+    """(errors, warnings) for the site/data directory `data` against DATA_VERSION `want`."""
+    errors, warnings = [], []
+    meta_path = data / "meta.json"
+    build = read_build(meta_path)
+    if not build:
+        return ["meta.json has no build manifest; rerun pipeline/build.py"], warnings
+    bid = build["id"]
+    if build.get("bbox") is not None:
+        errors.append(f"meta.json was built with --limit-bbox {build['bbox']}; run a full build")
+    if build.get("dataVersion") != want:
+        errors.append(f"dataVersion {build.get('dataVersion')} in meta.json but DATA_VERSION at HEAD is {want}")
+    parcels = read_build(data / "parcels/index.json")
+    if parcels != bid:
+        errors.append(f"parcels/index.json is from build {parcels}, meta.json from build {bid}; rerun pipeline/tiles.sh")
+    fairness = data / "fairness.json"
+    got = read_build(fairness) if fairness.is_file() else "none (file missing)"
+    if got != bid:
+        errors.append(f"fairness.json is from build {got}, meta.json from build {bid}; rerun pipeline/fairness.py")
+    built = meta_path.stat().st_mtime
+    mtime = lambda name: (data / name).stat().st_mtime
+    for name, fix in (("cells.pmtiles", "pipeline/tiles.sh"), ("tracts.geojson", "pipeline/fairness.py")):
+        if mtime(name) <= built:
+            errors.append(f"{name} is older than meta.json; rerun {fix}")
+    # fairness.py writes tracts.geojson and then fairness.json; a later census.py run drops
+    # the tracts' fairness fields.
+    if fairness.is_file() and mtime("tracts.geojson") > mtime("fairness.json"):
+        errors.append("tracts.geojson is newer than fairness.json (census.py ran after fairness.py); "
+                      "rerun pipeline/fairness.py")
+    if build.get("dirty"):
+        warnings.append(f"build {bid} was made with uncommitted pipeline changes on {build.get('source')}")
+    return errors, warnings
+
+
+def main(argv):
+    errors, warnings = check(Path(argv[1]), int(argv[2]))
+    for w in warnings:
+        print(f"publish_data: warning: {w}", file=sys.stderr)
+    for e in errors:
+        print(e, file=sys.stderr)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

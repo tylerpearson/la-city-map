@@ -35,6 +35,8 @@ blk, ex, units`.
 **Block key.** `{dir-}{street-slug}-{hundred}-{even|odd}-{zip5}`, where `dir` is the street's
 lower-case N/S/E/W prefix and is left out (with its dash) when the roll has none. The ZIP is
 always the last `-`-separated part, so the site finds a block's file from its key alone.
+A key with no block, such as a link shared before keys carried the direction, opens the
+`n-`/`s-`/`e-`/`w-` key in the same ZIP file when exactly one exists (`findBlock` in `site/js/data.js`).
 
 **Search label.**
 - Format: `"{address}, {City}"`. For example, `"4817 Lockhaven Ave, Los Angeles"`, where
@@ -138,8 +140,10 @@ merging that commit to `main`.
 Two gates:
 - `tools/publish_data.sh` refuses unless `meta.build` exists, `bbox` is `null`, `dataVersion`
   equals `DATA_VERSION` at `HEAD`, `parcels/index.json` and `fairness.json` carry the same
-  build id, and `cells.pmtiles` and `tracts.geojson` are newer than `meta.json`. A dirty build
-  only warns. The commit message names the build.
+  build id, `cells.pmtiles` and `tracts.geojson` are newer than `meta.json`, and
+  `tracts.geojson` is no newer than `fairness.json` (a `census.py` run after `fairness.py` drops
+  the tracts' fairness fields). A dirty build only warns. The checks live in
+  `tools/check_build.py`. The commit message names the build and the commit it was built from.
 - `.github/workflows/pages.yml` fails the deploy unless `site/data/meta.json`'s
   `build.dataVersion` equals the checked-out `DATA_VERSION`; the previous deploy stays live.
 

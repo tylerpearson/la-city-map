@@ -84,8 +84,12 @@ def open_store():
     db.execute("CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY, value TEXT)")
     found = db.execute("SELECT value FROM store_meta WHERE key='roll_year'").fetchone()
     if found is None:
-        db.execute("INSERT INTO store_meta (key, value) VALUES ('roll_year', ?)", (str(config.ROLL_YEAR),))
-    elif found[0] != str(config.ROLL_YEAR):
+        # A store fetched before stamping: stamp the year its rows carry, not the configured one.
+        first = db.execute("SELECT data FROM roll LIMIT 1").fetchone()
+        year = str(json.loads(zlib.decompress(first[0])).get("RollYear")) if first else str(config.ROLL_YEAR)
+        db.execute("INSERT INTO store_meta (key, value) VALUES ('roll_year', ?)", (year,))
+        found = (year,)
+    if found[0] != str(config.ROLL_YEAR):
         db.close()
         raise SystemExit(f"{STORE} holds the {found[0]} roll but config.ROLL_YEAR is {config.ROLL_YEAR}. "
                          "Move the old store aside (or delete it) and fetch again.")
