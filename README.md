@@ -45,16 +45,25 @@ Then open http://localhost:5174. The basemap, glyphs and terrain load from OpenF
 
 ## Deploy
 
-`site/data/` is generated and not tracked on `main`. It lives on the orphan branch `site-data`:
+The site runs on Cloudflare at https://prop13.typearson.dev, as a static-assets Worker
+(`wrangler.jsonc`) serving `site/` with its generated data:
+
+```bash
+tools/deploy.sh                   # checks the build and Cloudflare's limits, then wrangler deploy
+```
+
+It needs `npx wrangler login` once. Cloudflare serves files up to 25 MiB, which is why parcels
+are split by z11 region. A copy also runs on GitHub Pages, which publishes from `main` and the
+`site-data` branch (`site/data/` is generated and not tracked on `main`):
 
 ```bash
 tools/publish_data.sh             # one commit of site/data/, force-pushed to origin site-data
 gh workflow run pages.yml         # deploy main + site-data to GitHub Pages
 ```
 
-`publish_data.sh` refuses to run when `site/data/` is missing a required file or a file over
-GitHub's 100 MB limit, or when `site/` is over the 1 GB Pages limit. Pushes to `main` deploy on
-their own with the last published data. Pages must be set to deploy from GitHub Actions.
+Both scripts refuse to run when `site/data/` is incomplete (`tools/check_build.py`).
+`publish_data.sh` also refuses a file over GitHub's 100 MB limit, or a `site/` over the 1 GB
+Pages limit. Pushes to `main` deploy to Pages on their own with the last published data. Pages must be set to deploy from GitHub Actions.
 
 Code and data must agree on `DATA_VERSION`. `publish_data.sh` publishes only a full build
 stamped with the `DATA_VERSION` at `HEAD`, and the Pages deploy fails if the published data's

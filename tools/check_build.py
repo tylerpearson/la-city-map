@@ -1,13 +1,28 @@
-"""Check that site/data/ is one full county build matching the code at HEAD, and that the tour (site/content/tour.json) names only blocks in it.
+"""Check that site/data/ is complete, is one full county build matching the code at HEAD, and that
+the tour (site/content/tour.json) names only blocks in it.
 
 Usage: python3 -I tools/check_build.py <site/data dir> <DATA_VERSION at HEAD>
 
 Prints each problem and exits 1 when there is one; a dirty build only warns. publish_data.sh
-runs this before it publishes ("Build manifest" in docs/county-architecture.md).
+and deploy.sh run this before they publish ("Build manifest" in docs/county-architecture.md).
 """
 import json
 import sys
 from pathlib import Path
+
+
+# fairness.json is checked below, with its build id.
+REQUIRED = ("meta.json", "cells.pmtiles", "parcels/index.json", "search/index.json", "tracts.geojson")
+
+
+def missing_files(data):
+    """Required files, and every archive and search shard the indexes name, that are absent."""
+    gone = [f for f in REQUIRED if not (data / f).is_file() or not (data / f).stat().st_size]
+    if gone:
+        return gone
+    want = [f"parcels/{a}.pmtiles" for a in json.loads((data / "parcels/index.json").read_text())["archives"]]
+    want += [f"search/{s}.json" for s in json.loads((data / "search/index.json").read_text())["shards"]]
+    return [w for w in want if not (data / w).is_file()]
 
 
 def read_build(path):
@@ -35,6 +50,10 @@ def tour_errors(data):
 def check(data, want):
     """(errors, warnings) for the site/data directory `data` against DATA_VERSION `want`."""
     errors, warnings = [], []
+    missing = missing_files(data)
+    if missing:
+        more = f" and {len(missing) - 20} more" if len(missing) > 20 else ""
+        return [f"site/data is missing {', '.join(missing[:20])}{more}; run the pipeline"], warnings
     meta_path = data / "meta.json"
     build = read_build(meta_path)
     if not build:
@@ -70,7 +89,7 @@ def check(data, want):
 def main(argv):
     errors, warnings = check(Path(argv[1]), int(argv[2]))
     for w in warnings:
-        print(f"publish_data: warning: {w}", file=sys.stderr)
+        print(f"warning: {w}", file=sys.stderr)
     for e in errors:
         print(e, file=sys.stderr)
     return 1 if errors else 0

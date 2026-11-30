@@ -11,11 +11,13 @@ def tms(z, y):
 
 class RegionOf(unittest.TestCase):
     def test_region_zoom_maps_to_itself(self):
-        self.assertEqual(split_tiles.region_of(10, 175, tms(10, 408)), (175, 408))
+        z = split_tiles.REGION_ZOOM
+        self.assertEqual(split_tiles.region_of(z, 351, tms(z, 817)), (351, 817))
 
-    def test_z15_maps_to_z10_ancestor(self):
-        x, y = 175 * 32 + 17, 408 * 32 + 31
-        self.assertEqual(split_tiles.region_of(15, x, tms(15, y)), (175, 408))
+    def test_z15_maps_to_region_ancestor(self):
+        shift = 15 - split_tiles.REGION_ZOOM
+        x, y = (351 << shift) + 3, (817 << shift) + (1 << shift) - 1
+        self.assertEqual(split_tiles.region_of(15, x, tms(15, y)), (351, 817))
 
 
 class TileBounds(unittest.TestCase):

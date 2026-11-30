@@ -21,13 +21,16 @@ class Gate(unittest.TestCase):
         site = Path(self._tmp.name)
         self.data = site / "data"
         self.tour = site / "content" / "tour.json"
-        for d in (self.data / "parcels", self.data / "blocks", self.tour.parent):
+        for d in (self.data / "parcels", self.data / "blocks", self.data / "search", self.tour.parent):
             d.mkdir(parents=True)
         self.clock = 1_000_000
         # The documented order: build, tiles, census, fairness.
         self.write("meta.json", {"build": {"id": BID, "dataVersion": 3, "bbox": None, "dirty": False}})
-        self.write("parcels/index.json", {"build": BID})
-        self.write("cells.pmtiles", b"")
+        self.write("search/index.json", {"shards": ["elm"]})
+        self.write("search/elm.json", [])
+        self.write("parcels/1-2.pmtiles", b"x")
+        self.write("parcels/index.json", {"build": BID, "archives": ["1-2"]})
+        self.write("cells.pmtiles", b"x")
         self.write("tracts.geojson", {})
         self.write("fairness.json", {"build": BID})
         self.write("blocks/90001.json", {STOP: {}})
@@ -58,6 +61,15 @@ class Gate(unittest.TestCase):
     def test_one_full_build_passes(self):
         self.assertEqual(check_build.check(self.data, 3), ([], []))
 
+    def test_missing_required_file(self):
+        (self.data / "cells.pmtiles").unlink()
+        self.assertRefused("missing cells.pmtiles")
+
+    def test_missing_archive_or_shard(self):
+        (self.data / "parcels/1-2.pmtiles").unlink()
+        (self.data / "search/elm.json").unlink()
+        self.assertRefused("missing parcels/1-2.pmtiles, search/elm.json")
+
     def test_no_manifest(self):
         self.write("meta.json", {})
         self.assertRefused("no build manifest")
@@ -71,7 +83,7 @@ class Gate(unittest.TestCase):
                          "dataVersion 3 in meta.json but DATA_VERSION at HEAD is 4")
 
     def test_parcels_from_another_build(self):
-        self.write("parcels/index.json", {"build": "other"})
+        self.write("parcels/index.json", {"build": "other", "archives": ["1-2"]})
         self.assertRefused("parcels/index.json is from build other")
 
     def test_fairness_missing_or_from_another_build(self):

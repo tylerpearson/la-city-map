@@ -15,7 +15,6 @@ cd "$ROOT"
 DATA="$ROOT/site/data"
 REMOTE=${1:-origin}
 BRANCH=site-data
-REQUIRED=(meta.json cells.pmtiles parcels/index.json search/index.json tracts.geojson)
 MAX_FILE_MB=100    # GitHub rejects larger files
 MAX_SITE_MB=1024   # GitHub Pages limit for a published site
 
@@ -24,25 +23,9 @@ die() { echo "publish_data: $*" >&2; exit 1; }
 # ---------- check site/data ----------
 
 [ -d "$DATA" ] || die "no $DATA; run the pipeline first"
-for f in "${REQUIRED[@]}"; do
-  [ -s "$DATA/$f" ] || die "missing site/data/$f; run the pipeline first"
-done
 
-# Every archive and shard the indexes name must exist.
-python3 -I - "$DATA" <<'PY' || die "site/data is incomplete"
-import json, sys
-from pathlib import Path
-data = Path(sys.argv[1])
-want = [f"parcels/{a}.pmtiles" for a in json.loads((data / "parcels/index.json").read_text())["archives"]]
-want += [f"search/{s}.json" for s in json.loads((data / "search/index.json").read_text())["shards"]]
-missing = [w for w in want if not (data / w).is_file()]
-for w in missing[:20]:
-    print(f"missing site/data/{w}", file=sys.stderr)
-sys.exit(1 if missing else 0)
-PY
-
-# Every file must come from one full county build that matches the code at HEAD
-# (the build manifest, docs/county-architecture.md).
+# site/data must be complete and come from one full county build that matches the code at
+# HEAD (the build manifest, docs/county-architecture.md).
 want_version=$(git show HEAD:DATA_VERSION 2>/dev/null) || die "no DATA_VERSION at HEAD"
 python3 -I "$ROOT/tools/check_build.py" "$DATA" "$want_version" \
   || die "site/data is not one full build matching HEAD; nothing published"
@@ -65,7 +48,7 @@ rm -f "$INDEX"   # git wants to create the index itself
 data_git() { git -C "$DATA" --work-tree="$DATA" "$@"; }
 export GIT_INDEX_FILE="$INDEX"
 data_git add -A .
-for f in "${REQUIRED[@]}"; do
+for f in meta.json parcels/index.json search/index.json; do
   data_git ls-files --error-unmatch "$f" >/dev/null 2>&1 || die "site/data/$f was not staged (ignored?)"
 done
 tree=$(git write-tree)

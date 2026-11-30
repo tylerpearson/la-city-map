@@ -2,7 +2,7 @@
 # Tile the build output (pipeline/build.py) for the map:
 #   site/data/cells.pmtiles             z6-12 grid cells, layer "cells" (each cell carries its
 #                                       own zoom range: 4 km z6-7, 2 km z8, 1 km z9, 500 m z10, 250 m z11, 125 m z12)
-#   site/data/parcels/<x>-<y>.pmtiles   z13-15 parcels, one archive per z10 region, layer "parcels"
+#   site/data/parcels/<x>-<y>.pmtiles   z13-15 parcels, one archive per z11 region, layer "parcels"
 #   site/data/parcels/index.json        which regional archives exist
 # Nothing is dropped at any zoom. Needs tippecanoe and pmtiles on the path.
 # Usage: pipeline/tiles.sh
@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 BUILD=data/build
 OUT=site/data
 TMP="$PWD/$BUILD/tiles-tmp"  # absolute: tippecanoe requires it
-MAX_ARCHIVE_BYTES=90000000  # stay well under GitHub's 100 MB file limit
+MAX_ARCHIVE_BYTES=26214400  # Cloudflare's 25 MiB static asset limit
 
 rm -rf "$TMP"
 mkdir -p "$TMP/regions" "$OUT/parcels"
@@ -31,7 +31,7 @@ tippecanoe --output="$TMP/parcels.mbtiles" --force --quiet --read-parallel \
   --layer=parcels --minimum-zoom=13 --maximum-zoom=15 "${TIPPECANOE_OPTS[@]}" --hilbert \
   "$BUILD/parcels.ndjson"
 
-echo "parcels: splitting by z10 region" >&2
+echo "parcels: splitting by z11 region" >&2
 python3 -I pipeline/split_tiles.py "$TMP/parcels.mbtiles" "$TMP/regions"
 rm "$TMP/parcels.mbtiles"
 

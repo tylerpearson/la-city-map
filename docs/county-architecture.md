@@ -87,14 +87,14 @@ A key with no block, such as a link shared before keys carried the direction, op
 | Archive | Zooms | Notes |
 |---|---|---|
 | `site/data/cells.pmtiles` | z6–12 | layer `cells`, from `cells.ndjson`; each cell only at its own zooms; no feature drops |
-| `site/data/parcels/<z10x>-<z10y>.pmtiles` | z13–15 | layer `parcels`; split by each tile's z10 ancestor |
-| `site/data/parcels/index.json` | – | `{ "zoom": 10, "minzoom": 13, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …], "build": "<id>" }` |
+| `site/data/parcels/<z11x>-<z11y>.pmtiles` | z13–15 | layer `parcels`; split by each tile's z11 ancestor |
+| `site/data/parcels/index.json` | – | `{ "zoom": 11, "minzoom": 13, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …], "build": "<id>" }` |
 
 To build the parcel archives:
 1. Run tippecanoe once over `parcels.ndjson` into a temporary `.mbtiles`.
-2. Split its rows by z10 ancestor (`x >> (z-10)`, `y >> (z-10)`, using XYZ y) into one
+2. Split its rows by z11 ancestor (`x >> (z-11)`, `y >> (z-11)`, using XYZ y) into one
    `.mbtiles` per region, then `pmtiles convert` each.
-3. Every archive must be under 90 MB.
+3. Every archive must be under 25 MiB, Cloudflare's static asset limit (`tools/deploy.sh`).
 4. Delete the temporary files.
 
 Disk is tight (about 12 GB free), so stream data and clean up as you go.
@@ -102,7 +102,7 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
 ## Site
 
 - **Parcel tiles** come from one MapLibre vector source. Its URL is `regional://parcels`, and
-  a custom protocol in `site/js/tiles.js` routes each `z/x/y` to the archive named by its z10
+  a custom protocol in `site/js/tiles.js` routes each `z/x/y` to the archive named by its z11
   ancestor. It reads `data/parcels/index.json` first. A tile outside every archive returns
   empty.
 - **Cells** are a second vector source (`pmtiles://…/data/cells.pmtiles`). Cell layers draw

@@ -1,0 +1,14 @@
+// Same Street, Different Bill on Cloudflare: a static-assets-only Worker serving site/ (code and
+// the generated site/data/) at prop13.typearson.dev. Deploy with tools/deploy.sh, which checks
+// the build and Cloudflare's file limits first.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "prop13-map",
+  "compatibility_date": "2026-11-30",
+  "assets": {
+    "directory": "./site",
+    "not_found_handling": "none"
+  },
+  "routes": [{ "pattern": "prop13.typearson.dev", "custom_domain": true }],
+  "workers_dev": false
+}
