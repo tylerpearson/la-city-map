@@ -5,7 +5,8 @@
 # Usage: tools/deploy.sh [--dry-run]
 # Needs `npx wrangler login` once. Refuses to deploy when site/data/ is not one complete, full
 # build matching DATA_VERSION at HEAD (tools/check_build.py), when any file is over Cloudflare's
-# 25 MiB asset limit, or when there are more than 20,000 files.
+# 25 MiB asset limit, when there are more than 20,000 files, or when site/ holds untracked
+# files outside site/data/.
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -18,6 +19,10 @@ die() { echo "deploy: $*" >&2; exit 1; }
 want_version=$(git show HEAD:DATA_VERSION 2>/dev/null) || die "no DATA_VERSION at HEAD"
 python3 -I tools/check_build.py site/data "$want_version" \
   || die "site/data is not one full build matching HEAD; nothing deployed"
+
+# Upload only what git tracks plus the generated data; site/.assetsignore drops dotfiles.
+stray=$(git ls-files --others site | grep -v -e '^site/data/' -e '/\.' -e '^site/\.' || true)
+[ -z "$stray" ] || die "untracked files under site/ would be published:"$'\n'"$stray"
 
 big=$(find site -type f -size +"$MAX_FILE_BYTES"c)
 [ -z "$big" ] || die "files over 25 MiB (Cloudflare asset limit):"$'\n'"$big"

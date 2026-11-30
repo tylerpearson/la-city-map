@@ -1,0 +1,2 @@
+# Never upload local tool caches or other dotfiles (wrangler reads this; it is not uploaded).
+.*
