@@ -3,6 +3,7 @@
 // and focus, and a visually hidden table with every value.
 import { h, s } from "./dom.js";
 import { money } from "./format.js";
+import { anchorShift } from "./place.js";
 
 function niceTicks(max) {
   const steps = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
@@ -55,7 +56,9 @@ export function columnChart({ title, data, selected = null, onHover, onSelect })
       s("rect", { x: AXIS + slot * i, y: 0, width: slot, height: H, class: "hit" }));
     const enter = () => {
       tip.replaceChildren(h("strong", {}, money(v)), h("span", {}, `${data.labels[i]}${data.notes ? ` · ${data.notes[i]}` : ""}`));
+      // Anchored at the column, shifted by the same share of its own width, so it stays inside.
       tip.style.left = `${(cx / W) * 100}%`;
+      tip.style.setProperty("--shift", `${anchorShift(cx / W) * -100}%`);
       tip.hidden = false;
       onHover?.(i);
     };

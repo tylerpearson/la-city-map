@@ -91,8 +91,9 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
 .chart .col.sel .cat { fill: var(--ink); font-weight: 700; }
 .chart .hit { fill: transparent; cursor: pointer; }
 .chart .col { outline: none; }
+/* over the top of the plot (not above it, where the tabs are), never past the chart's sides */
 .chart-tip {
-  position: absolute; top: -6px; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap;
+  position: absolute; top: 0; transform: translateX(var(--shift, -50%)); pointer-events: none; white-space: nowrap;
   padding: 6px 9px; background: var(--ink); color: var(--surface); border-radius: 7px; font-size: 12px;
   display: flex; flex-direction: column;
 }
@@ -114,7 +115,7 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
 /* ---------- stage (map + overlays) ---------- */
 .stage { position: relative; flex: 1; height: 100%; min-width: 0; }
 /* the map and the overlays that sit on it, so they move together when the page stacks */
-.map-frame { position: absolute; inset: 0; }
+.map-frame { position: absolute; inset: 0; overflow: hidden; }
 #map { position: absolute; inset: 0; }
 .no-map .map-frame { display: none; }
 

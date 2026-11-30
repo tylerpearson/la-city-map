@@ -13,6 +13,7 @@ import { create3dToggle } from "./toggle3d.js";
 import { createSearch } from "./search.js";
 import { createTour } from "./tour.js";
 import { tipContent } from "./maptip.js";
+import { tipCorner } from "./place.js";
 
 const PLACE_ZOOM = 17.5;
 const BLOCK_ZOOM = 17; // a shared block starts here until it is fitted
@@ -229,8 +230,12 @@ function showMapTip(f, point) {
     return;
   }
   mapTip.replaceChildren(...tipContent(f, store.get().mode));
-  mapTip.style.transform = `translate(${point.x + 14}px, ${point.y + 14}px)`;
   mapTip.hidden = false;
+  // Kept inside the map: a tip past its edge widens the whole page on phones.
+  const frame = mapTip.parentElement;
+  const { x, y } = tipCorner(point, { width: mapTip.offsetWidth, height: mapTip.offsetHeight },
+    { width: frame.clientWidth, height: frame.clientHeight });
+  mapTip.style.transform = `translate(${x}px, ${y}px)`;
 }
 
 if (sharedBlock) openBlock(sharedBlock, { animate: false });
