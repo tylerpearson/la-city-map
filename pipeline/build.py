@@ -227,7 +227,8 @@ def main():
             "totals": summaries.gap_totals(houses),
             "billByYear": summaries.bill_by_bucket(houses),
             "byKind": summaries.by_kind(records),
-            "housesByYear": summaries.houses_by_year(houses)}
+            "housesByYear": summaries.houses_by_year(houses),
+            "tpsfCap": summaries.tpsf_cap(features)}
 
     BUILD.mkdir(parents=True, exist_ok=True)
     SITE_DATA.mkdir(parents=True, exist_ok=True)

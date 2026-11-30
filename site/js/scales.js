@@ -1,6 +1,8 @@
 // Color encodings shared by the map, legend and block view.
-// One warm hue, light -> dark. Validated as an ordinal ramp on #fcfcfb (dataviz validator).
-export const RAMP = ["#eba26c", "#e18549", "#d06730", "#b24c1e", "#8c3716", "#65260f"];
+// Amber -> plum -> indigo, monotone light -> dark. Validated as an ordinal ramp against the
+// basemap's land (#f7f4ee) with the dataviz validator: lightness falls at every step and the
+// light end clears the surface.
+export const RAMP = ["#dfa03a", "#dc7b3b", "#c95148", "#a2355f", "#6f286c", "#3a1f5c"];
 export const NO_DATA = "#d9d6cf";
 export const NOT_YET = "#ebe8e2"; // time-lapse: parcels whose current base year is still in the future
 
@@ -10,13 +12,13 @@ export const NOT_YET = "#ebe8e2"; // time-lapse: parcels whose current base year
 // the map layer the mode colors.
 export const MODES = {
   gap: {
-    group: "Parcels", label: "Below market", source: "parcels", prop: "gap", darkHigh: true,
+    group: "Parcels", label: "Tax break", source: "parcels", prop: "gap", darkHigh: true,
     noData: "Not a single-family house",
     breaks: [15000, 10000, 6000, 3000, 1000, -1e9],
     ticks: ["<$1k", "$1k", "$3k", "$6k", "$10k", "$15k+"],
   },
   year: {
-    group: "Parcels", label: "Year locked in", source: "parcels", prop: "by", darkHigh: false,
+    group: "Parcels", label: "Year tax set", source: "parcels", prop: "by", darkHigh: false,
     noData: "Exempt or no data",
     breaks: [2020, 2010, 2000, 1990, 1980, 0],
     ticks: ["2020+", "2010s", "2000s", "1990s", "1980s", "≤1979"],

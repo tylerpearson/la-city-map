@@ -57,3 +57,14 @@ def gap_totals(houses):
     return {"houses": len(priced), "paid": sum(h["tax"] for h in priced),
             "atMarket": sum(h["mktTax"] for h in priced), "gap": sum(h["gap"] for h in priced),
             "marketValue": sum(h["mkt"] for h in priced)}
+
+
+def percentile(values, pct):
+    values = sorted(values)
+    return values[min(len(values) - 1, round(pct / 100 * (len(values) - 1)))] if values else None
+
+
+def tpsf_cap(features):
+    """Tax per sq ft at the 98th percentile: the map's 3D heights stop growing above it, so a
+    few outliers don't flatten every other parcel."""
+    return percentile([f["properties"]["tpsf"] for f in features if "tpsf" in f["properties"]], 98)

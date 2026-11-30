@@ -11,7 +11,7 @@ export function createLegend(root, store) {
     const groups = Object.groupBy(Object.entries(MODES), ([, m]) => m.group);
     const active = state.year != null ? "year" : state.mode;
     const m = MODES[active];
-    root.replaceChildren(
+    root.replaceChildren(...[
       ...Object.entries(groups).map(([group, entries]) =>
         h("div", { class: "seg", role: "tablist", "aria-label": group },
           entries.map(([key, mode]) => h("button", {
@@ -27,8 +27,8 @@ export function createLegend(root, store) {
             role: "tab", "aria-selected": String(state.kind === key),
             onclick: () => store.set({ kind: key }),
           }, label)))
-        : null
-    );
+        : null,
+    ].filter(Boolean));
   };
   store.subscribe((state, prev) => changed(state, prev, "mode", "year", "kind") && draw(state));
   draw(store.get());

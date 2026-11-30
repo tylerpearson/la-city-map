@@ -2,10 +2,11 @@
 //   mode   color mode key from scales.MODES
 //   block  open block key, or null
 //   focus  searched address inside the open block, or null
-//   year   time-lapse cursor (show only parcels locked in by this year), or null
+//   year   time-lapse cursor (show only parcels whose tax was set by this year), or null
 //   range  [lo, hi] base-year range highlighted on the map (chart hover or pin), or null
 //   pinned [lo, hi] base-year range the reader clicked in the chart, or null
 //   kind   property kind to isolate: "h" | "a" | "c", or null
+//   cliffs 3D view on: parcels extruded by tax per sq ft
 export function createStore(initial) {
   let state = { ...initial };
   const subscribers = new Set();

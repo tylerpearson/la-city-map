@@ -76,9 +76,10 @@ export function columnChart({ title, data, selected = null, onHover, onSelect })
     svg.append(col);
   });
 
-  const table = h("table", { class: "sr-only" },
+  // A table won't shrink to the 1px sr-only box, so a div carries the class.
+  const table = h("div", { class: "sr-only" }, h("table", {},
     h("caption", {}, title),
-    h("tbody", {}, data.values.map((v, i) => h("tr", {}, h("th", { scope: "row" }, data.labels[i]), h("td", {}, money(v))))));
+    h("tbody", {}, data.values.map((v, i) => h("tr", {}, h("th", { scope: "row" }, data.labels[i]), h("td", {}, money(v)))))));
 
   return h("figure", { class: "chart-wrap" }, tip, svg, table);
 }

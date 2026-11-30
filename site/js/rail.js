@@ -10,9 +10,9 @@ export function createRail(root, { meta, history, states, store }) {
   const kinds = h("div", { class: "meters" });
   root.append(
     total,
-    section("Typical house bill by year locked in", chart),
-    section("Locked in before 1990", kinds),
-    states ? section("Same houses, other states' rates", otherStates(meta.totals, states)) : null,
+    section("Typical house tax, by year the tax was set", chart),
+    section("Tax set before 1990", kinds),
+    states ? section("These houses' yearly tax at other states' rates", otherStates(meta.totals, states)) : null,
     history?.length ? section("How Prop 13 got here", timeline(history)) : null,
     h("nav", { class: "rail-links" },
       h("a", { href: "prop13.html" }, "What is Prop 13?"),
@@ -50,7 +50,7 @@ export function createRail(root, { meta, history, states, store }) {
       const t = view ?? { gap: meta.totals.gap, houses: meta.totals.houses };
       total.replaceChildren(
         h("div", { class: "stat-value" }, compactMoney(t.gap)),
-        h("div", { class: "stat-label" }, `a year below today's prices · ${count(t.houses)} houses · ${label}`));
+        h("div", { class: "stat-label" }, `less tax a year than new buyers would pay · ${count(t.houses)} houses · ${label}`));
     },
   };
 }
@@ -58,7 +58,7 @@ export function createRail(root, { meta, history, states, store }) {
 // Area houses' actual Prop 13 bill against their estimated market value times each state's
 // average effective rate (statewide averages, so an illustration rather than a bill).
 function otherStates(totals, { states, source }) {
-  const rows = [{ name: "Prop 13, as billed", value: totals.paid, actual: true },
+  const rows = [{ name: "California (Prop 13)", value: totals.paid, actual: true },
     ...states.map((st) => ({ name: `${st.name} ${st.ratePct.toFixed(2)}%`, value: totals.marketValue * st.ratePct / 100, cap: st.cap }))]
     .sort((a, b) => b.value - a.value);
   const max = rows[0].value;

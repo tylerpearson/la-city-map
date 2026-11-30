@@ -1,6 +1,6 @@
-// "Same street, different bill": one side of a block drawn as a row of houses,
-// each with a bar for its estimated yearly tax and a tick for the tax at today's prices.
-// A table view carries the same values without hover.
+// "Same street, different bill": one side of a block. Two receipts set the lowest and
+// highest bills against each other; the row draws every house with a bar for its yearly tax
+// and a tick for a new buyer's tax (the tax at today's value). A table carries the same values.
 import { colorFor, MODES, RAMP } from "./scales.js";
 import { money, blockTitle, count } from "./format.js";
 import { h, s } from "./dom.js";
@@ -14,7 +14,8 @@ export function renderBlock(root, block, { onClose, onHover, focus, compare = []
   const lo = Math.min(...taxes);
   const hi = Math.max(...taxes);
 
-  const body = h("div", { class: "block-body" });
+  const view = h("div", { class: "block-view" });
+  const body = h("div", { class: "block-body" }, receipts(houses, { lo, hi }), view);
   const tabs = ["Row", "Table"].map((label) =>
     h("button", { role: "tab", "aria-selected": String(label === "Row"), onclick: () => show(label) }, label)
   );
@@ -22,10 +23,10 @@ export function renderBlock(root, block, { onClose, onHover, focus, compare = []
     tabs.forEach((t) => t.setAttribute("aria-selected", String(t.textContent === label)));
     if (label === "Row") {
       const wrap = h("div", { class: "row-wrap" });
-      body.replaceChildren(wrap, rowLegend());
+      view.replaceChildren(wrap, rowLegend());
       drawRow(wrap, houses, { lo, hi, focus, compare }, onHover);
     } else {
-      body.replaceChildren(houseTable(houses, focus));
+      view.replaceChildren(houseTable(houses, focus));
     }
   };
 
@@ -33,8 +34,7 @@ export function renderBlock(root, block, { onClose, onHover, focus, compare = []
     h("header", { class: "block-head" },
       h("div", {},
         h("h2", {}, blockTitle(block)),
-        h("p", { class: "range" }, `${money(lo)} – ${money(hi)} `, h("span", {}, "a year"))),
-      h("div", { class: "multiple" }, lo > 0 ? `${Math.round(hi / lo)}×` : "—"),
+        blockGap(houses)),
       h("div", { class: "seg view", role: "tablist" }, tabs),
       h("button", { class: "close", "aria-label": "Close", onclick: onClose }, "×")),
     ...[yourHouse(houses, focus)].filter(Boolean),
@@ -44,7 +44,34 @@ export function renderBlock(root, block, { onClose, onHover, focus, compare = []
   show("Row");
 }
 
-// The searched house against its block: its bill, the block's typical bill, its bill if sold today.
+// How much less the block's houses pay a year than new buyers of the same houses would.
+function blockGap(houses) {
+  const priced = houses.filter((x) => x.mktTax != null);
+  if (!priced.length) return null;
+  const gap = priced.reduce((sum, x) => sum + x.mktTax - x.tax, 0);
+  return h("p", { class: "range" }, money(Math.abs(gap)),
+    h("span", {}, ` a year ${gap >= 0 ? "less" : "more"} than new buyers would pay`));
+}
+
+// The block's lowest and highest bills as a pair of receipts, with how many times more the
+// higher one is between them.
+function receipts(houses, { lo, hi }) {
+  const sorted = [...houses].sort((a, b) => a.tax - b.tax);
+  const line = (k, v) => h("div", { class: "line" }, h("span", {}, k), h("span", {}, v));
+  // The shadow sits on the outer box: the torn-edge mask on the paper would clip it.
+  const receipt = (x) => h("article", { class: "receipt" }, h("div", { class: "paper" },
+    h("h3", {}, x.addr),
+    line("Tax set in", x.by == null ? "—" : x.by <= 1975 ? "≤1975" : String(x.by)),
+    line("Built", x.yb ?? "—"),
+    line("Size", `${count(x.sqft)} sq ft`),
+    h("div", { class: "total" }, h("span", {}, "Yearly tax"), h("strong", {}, money(x.tax)))));
+  return h("div", { class: "receipts" },
+    receipt(sorted[0]),
+    h("div", { class: "times" }, lo > 0 ? `${Math.round(hi / lo)}×` : "—", h("span", {}, " more")),
+    receipt(sorted.at(-1)));
+}
+
+// The searched house against its block: its tax, the block's typical tax, a new buyer's tax.
 function yourHouse(houses, focus) {
   const mine = houses.find((x) => x.addr === focus);
   if (!mine) return null;
@@ -54,9 +81,9 @@ function yourHouse(houses, focus) {
   const fig = (label, value) => h("div", { class: "fig" }, h("span", {}, label), h("strong", {}, value));
   return h("div", { class: "yours" },
     h("div", { class: "yours-addr" }, mine.addr),
-    fig("Pays", money(mine.tax)),
+    fig("Pays now", money(mine.tax)),
     fig("Block typical", money(mid)),
-    fig("If sold today", money(mine.mktTax)));
+    fig("New buyer would pay", money(mine.mktTax)));
 }
 
 // Clean axis steps so ticks read 0 / 10K / 20K.
@@ -167,9 +194,9 @@ function tooltip(house, compare) {
     h("div", { class: "tip-value" }, money(house.tax), h("span", {}, " a year")),
     h("div", { class: "tip-label" }, house.addr),
     h("dl", {},
-      row("If bought today", money(house.mktTax)),
+      row("New buyer's tax", money(house.mktTax)),
       elsewhere,
-      row("Year locked in", yearLabel(house.by)),
+      row("Tax set in", yearLabel(house.by)),
       row("Built", `${house.yb ?? "—"}${house.remod ? " · remodeled" : ""}`),
       row("Size", `${count(house.sqft)} sq ft`),
       row("Rooms", `${house.bd} bd · ${house.ba} ba`)),
@@ -177,7 +204,7 @@ function tooltip(house, compare) {
 }
 
 function houseTable(houses, focus) {
-  const cols = ["Address", "Tax", "If bought today", "Year locked in", "Built", "Sq ft"];
+  const cols = ["Address", "Tax now", "New buyer's tax", "Tax set in", "Built", "Sq ft"];
   return h("div", { class: "table-wrap" },
     h("table", {},
       h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col" }, c)))),
@@ -194,10 +221,10 @@ function houseTable(houses, focus) {
 function rowLegend() {
   const { ticks } = MODES.year;
   return h("div", { class: "row-legend" },
-    h("span", {}, h("i", { class: "sw bar" }), "Tax"),
-    h("span", {}, h("i", { class: "sw ghost" }), "If bought today"),
+    h("span", {}, h("i", { class: "sw bar" }), "Tax now"),
+    h("span", {}, h("i", { class: "sw ghost" }), "New buyer's tax"),
     h("span", { class: "ramp" },
-      ticks.at(0),
+      `Tax set ${ticks.at(0)}`,
       RAMP.map((c) => h("i", { class: "sw house", style: `background:${c}` })),
       ticks.at(-1)));
 }

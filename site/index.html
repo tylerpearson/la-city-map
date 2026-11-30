@@ -7,7 +7,7 @@
   <meta name="description" content="Prop 13 property tax, house by house, in Northeast LA." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
   <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" rel="stylesheet" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous" />
   <link href="css/app.css" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/pmtiles@4.5.0/dist/pmtiles.js" integrity="sha384-pbKNZbDshUsLnZMIVsn/t+j3xEY9PGfuX5Z22l5rcy/obXz3EwaMx1F5d9sRsJMn" crossorigin="anonymous"></script>
@@ -28,7 +28,10 @@
   <main class="stage">
     <div id="map"></div>
     <div id="legend" class="legend"></div>
-    <div id="timelapse" class="timelapse"></div>
+    <div class="map-tools">
+      <div id="timelapse" class="timelapse"></div>
+      <div id="toggle3d"></div>
+    </div>
     <section id="block" class="block" hidden></section>
     <div id="map-tip" class="map-tip" hidden></div>
   </main>
