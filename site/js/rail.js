@@ -7,8 +7,9 @@ import { changed } from "./state.js";
 
 export function createRail(root, { meta, revenue, fairness, store }) {
   const chart = h("div", {});
+  const stat = headline(meta.totals);
   root.append(...[
-    headline(meta.totals),
+    stat,
     neighborhoods(fairness),
     section("Where the money would go", moneySplit(meta.totals.gapLevy, revenue)),
     section("Typical tax on value, by year the tax was set", chart),
@@ -25,10 +26,14 @@ export function createRail(root, { meta, revenue, fairness, store }) {
       range: i == null ? null : billByYear.ranges[i] }),
   }));
 
+  // With a block or address open, the county figure steps back to one small line.
+  const fitStat = (state) => stat.classList.toggle("stat-small", Boolean(state.block || state.place));
   store.subscribe((state, prev) => {
     if (changed(state, prev, "pinned")) drawChart(state);
+    if (changed(state, prev, "block", "place")) fitStat(state);
   });
   drawChart(store.get());
+  fitStat(store.get());
 }
 
 // "≤1975" -> "≤’75", "1976–79" -> "’76–79": seven labels fit at 11px; decades stay whole.
