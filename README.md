@@ -1,6 +1,6 @@
 # Same Street, Different Bill
 
-Prop 13 property tax across LA County, house by house.
+Prop 13 property tax across LA County, house by house: https://prop13.typearson.dev
 
 ## Build the data
 
@@ -54,22 +54,11 @@ so `tools/upload_tiles.sh` puts the archives in the R2 bucket `prop13-map-data` 
 tools/deploy.sh                   # checks the build and Cloudflare's limits, then wrangler deploy
 ```
 
-It needs `npx wrangler login` once. Static files must be under 25 MiB. A copy also runs on GitHub Pages, which publishes from `main` and the
-`site-data` branch (`site/data/` is generated and not tracked on `main`):
-
-```bash
-tools/publish_data.sh             # one commit of site/data/, force-pushed to origin site-data
-gh workflow run pages.yml         # deploy main + site-data to GitHub Pages
-```
-
-Both scripts refuse to run when `site/data/` is incomplete (`tools/check_build.py`).
-`publish_data.sh` also refuses a file over GitHub's 100 MB limit, or a `site/` over the 1 GB
-Pages limit. Pushes to `main` deploy to Pages on their own with the last published data. Pages must be set to deploy from GitHub Actions.
-
-Code and data must agree on `DATA_VERSION`. `publish_data.sh` publishes only a full build
-stamped with the `DATA_VERSION` at `HEAD`, and the Pages deploy fails if the published data's
-version differs from `main`'s. So when a change bumps `DATA_VERSION`, publish its data first,
-then push the code (see "Build manifest" in docs/county-architecture.md).
+It needs `npx wrangler login` once. `site/data/` is generated and not tracked; the deploy sends
+the local build with the committed code. It refuses when `site/data/` is incomplete or is not
+one full build stamped with the `DATA_VERSION` at `HEAD` (`tools/check_build.py`, "Build
+manifest" in docs/county-architecture.md), when the site code has uncommitted changes, or when a
+static file is over Cloudflare's 25 MiB limit.
 
 ## Sources
 

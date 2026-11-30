@@ -3,8 +3,8 @@ the tour (site/content/tour.json) names only blocks in it.
 
 Usage: python3 -I tools/check_build.py <site/data dir> <DATA_VERSION at HEAD>
 
-Prints each problem and exits 1 when there is one; a dirty build only warns. publish_data.sh
-and deploy.sh run this before they publish ("Build manifest" in docs/county-architecture.md).
+Prints each problem and exits 1 when there is one; a dirty build only warns. tools/deploy.sh
+runs this before it deploys ("Build manifest" in docs/county-architecture.md).
 """
 import json
 import sys

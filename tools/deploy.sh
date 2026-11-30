@@ -6,7 +6,7 @@
 # Needs `npx wrangler login` once. Refuses to deploy when site/data/ is not one complete, full
 # build matching DATA_VERSION at HEAD (tools/check_build.py), when any file is over Cloudflare's
 # 25 MiB asset limit, when there are more than 20,000 files, or when site/ holds untracked
-# files outside site/data/.
+# files outside site/data/, or when the deployed code has uncommitted changes.
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -15,6 +15,10 @@ MAX_FILE_BYTES=26214400   # 25 MiB
 MAX_FILES=20000
 
 die() { echo "deploy: $*" >&2; exit 1; }
+
+# The live code must be a commit: no uncommitted changes to what gets deployed.
+dirty=$(git status --porcelain -- site worker wrangler.jsonc DATA_VERSION | grep -v ' site/data/' || true)
+[ -z "$dirty" ] || die "uncommitted changes would be deployed:"$'\n'"$dirty"
 
 want_version=$(git show HEAD:DATA_VERSION 2>/dev/null) || die "no DATA_VERSION at HEAD"
 python3 -I tools/check_build.py site/data "$want_version" \

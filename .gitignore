@@ -2,7 +2,7 @@
 data/raw/
 data/raw
 data/build/
-# Generated site data; published to the site-data branch (tools/publish_data.sh)
+# Generated site data; deployed by tools/deploy.sh (archives to R2)
 site/data/
 __pycache__/
 *.pyc

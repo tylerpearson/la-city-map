@@ -94,8 +94,8 @@ To build the parcel archives:
 1. Run tippecanoe once over `parcels.ndjson` into a temporary `.mbtiles`.
 2. Split its rows by z11 ancestor (`x >> (z-11)`, `y >> (z-11)`, using XYZ y) into one
    `.mbtiles` per region, then `pmtiles convert` each.
-3. Every archive must be under 90 MB (GitHub's file limit, for the Pages copy). On Cloudflare the
-   archives live in R2 and `worker/index.js` serves them by byte range.
+3. Every archive must be under 300 MB (`wrangler r2 object put`'s limit). The archives live in
+   R2 and `worker/index.js` serves them by byte range.
 4. Delete the temporary files.
 
 Disk is tight (about 12 GB free), so stream data and clean up as you go.
@@ -118,16 +118,20 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
   totals. (The "in view" total was dropped, so cells need no feature id.)
 - **Basemap**: OpenFreeMap tiles, glyphs and sprite over the network, plus AWS terrain tiles,
   as in the original style. The self-hosted basemap, `pipeline/basemap.py`, the artifact
-  packager and the packed-asset path all go away. The site is hosted on GitHub Pages, not as
-  a claude.ai artifact.
+  packager and the packed-asset path all go away. The site is hosted on Cloudflare (see Hosting), not
+  as a claude.ai artifact.
 
 ## Hosting
 
-- `site/data/` is git-ignored on `main`.
-- `tools/publish_data.sh` copies `site/data/` into an orphan branch `site-data` as a single
-  commit and force-pushes it.
-- `.github/workflows/pages.yml` checks out `main` and `site-data` (into `site/data`), then
-  uploads `site/` to Pages.
+- https://prop13.typearson.dev is one Cloudflare Worker (`wrangler.jsonc`). `site/` is served as
+  static assets (each file under 25 MiB, at most 20,000 files).
+- Static assets ignore `Range` headers, so `*.pmtiles` paths run `worker/index.js` first. It
+  reads the archive from the R2 bucket `prop13-map-data` (key: the path under `data/`) with the
+  request's range and answers 206. `site/.assetsignore` keeps the archives and dotfiles out of
+  the static upload.
+- `site/data/` is git-ignored. `tools/deploy.sh` checks the build, uploads changed archives
+  (`tools/upload_tiles.sh`, MD5 record in `data/build/r2-uploaded.txt`), then runs
+  `wrangler deploy`.
 
 ## Build manifest
 
@@ -144,19 +148,16 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
 `parcels/index.json` and `fairness.json` as `"build"` (`null` when there is no manifest).
 
 `DATA_VERSION` is the data contract between the site code and the data: bump it in the commit
-that changes file shapes, tile zooms, layer names or props, and publish matching data before
-merging that commit to `main`.
+that changes file shapes, tile zooms, layer names or props, and rebuild before deploying it.
 
-Two gates:
-- `tools/publish_data.sh` refuses unless `meta.build` exists, `bbox` is `null`, `dataVersion`
+The gate: `tools/deploy.sh` refuses unless `meta.build` exists, `bbox` is `null`, `dataVersion`
   equals `DATA_VERSION` at `HEAD`, `parcels/index.json` and `fairness.json` carry the same
   build id, `cells.pmtiles` and `tracts.geojson` are newer than `meta.json`, and
   `tracts.geojson` is no newer than `fairness.json` (a `census.py` run after `fairness.py` drops
   the tracts' fairness fields), and every stop in `site/content/tour.json` names, by its exact
   key, a block in `site/data/blocks/`. A dirty build only warns. The checks live in
-  `tools/check_build.py`. The commit message names the build and the commit it was built from.
-- `.github/workflows/pages.yml` fails the deploy unless `site/data/meta.json`'s
-  `build.dataVersion` equals the checked-out `DATA_VERSION`; the previous deploy stays live.
+  `tools/check_build.py`. It also refuses when `site/`, `worker/` or `wrangler.jsonc` have
+  uncommitted changes, so the live code is always a commit.
 
 ## Additions (round 2)
 

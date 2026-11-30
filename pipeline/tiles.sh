@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 BUILD=data/build
 OUT=site/data
 TMP="$PWD/$BUILD/tiles-tmp"  # absolute: tippecanoe requires it
-MAX_ARCHIVE_BYTES=90000000  # stay well under GitHub's 100 MB file limit (the Pages copy)
+MAX_ARCHIVE_BYTES=300000000  # under the 300 MiB limit of `wrangler r2 object put` (tools/upload_tiles.sh)
 
 rm -rf "$TMP"
 mkdir -p "$TMP/regions" "$OUT/parcels"
