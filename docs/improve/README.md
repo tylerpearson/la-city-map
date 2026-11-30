@@ -16,7 +16,7 @@ are not duplicated: a 500 m middle cell layer, and tile-loading latency (pmtiles
 | [001](001-pipeline-test-baseline.md) | Stdlib pipeline tests + Python/JS shard parity | P1 | S | — | DONE |
 | [002](002-block-key-street-direction.md) | Keep N/S halves of a street on separate block faces | P1 | S | 001 | DONE |
 | [003](003-build-manifest-and-deploy-gate.md) | Build manifest; gate publish and deploy on matching data | P1 | M | — | DONE |
-| [004](004-adaptive-search-shards.md) | Split oversized search shards (6.7 MB → ≤10k entries) | P2 | M | 001 (003 if landed) | TODO |
+| [004](004-adaptive-search-shards.md) | Split oversized search shards (6.7 MB → ≤10k entries) | P2 | M | 001 (003 if landed) | BLOCKED (4-char shard `aven` would still hold 32,441 entries county-wide, over the 30,000 STOP limit) |
 | [005](005-roll-year-refresh-guard.md) | Roll-year refresh fails loudly instead of mixing years | P2 | S | — | TODO |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (reason) | REJECTED (reason)

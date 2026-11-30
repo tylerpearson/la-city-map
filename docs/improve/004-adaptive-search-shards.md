@@ -18,6 +18,13 @@
 - **Depends on**: `001-pipeline-test-baseline.md` (shard parity fixture). Coordinate with `003` if it has landed (bump `DATA_VERSION`).
 - **Category**: perf
 - **Planned at**: commit `764ee2d`, 2026-11-29
+- **Status**: BLOCKED (STOP condition: a 4-char shard over 30,000 entries). Implemented and
+  tested Steps 1-3 (Python and JS tests passed), then counted shards over the whole store read-only
+  with the Design's rule. `aven` stays at 32,441 entries: the Antelope Valley lettered streets
+  "W Avenue J", "E Avenue K" and so on (W Avenue 11,970, E Avenue 11,199). The next largest are
+  `glen` 12,025, `west` 10,454 and `wood` 10,146, against 70,956 for `ma` today. The owner must
+  choose a different scheme, for example a cap of 7 characters (enough to reach `avenuej`) or
+  dropping a leading "Avenue"/"Avenida" from the street chars. The code was not committed.
 
 ## Why this matters
 
