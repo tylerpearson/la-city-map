@@ -58,12 +58,23 @@ class BlockKey(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertIsNone(parcels.block_key(house(**{field: None})))
 
-    @unittest.expectedFailure
     def test_direction_separates_faces(self):
-        # block keys ignore SitusDirection; see docs/improve/002
         north = house(SitusHouseNo=100, SitusDirection="N", SitusStreet="DIANTHUS ST", SitusZIP5="90266")
         south = house(SitusHouseNo=100, SitusDirection="S", SitusStreet="DIANTHUS ST", SitusZIP5="90266")
         self.assertNotEqual(parcels.block_key(north), parcels.block_key(south))
+
+    def test_blank_direction_keeps_old_key(self):
+        for d in (" ", None):
+            with self.subTest(direction=d):
+                self.assertEqual(parcels.block_key(house(SitusDirection=d)), "lockhaven-ave-4800-odd-90041")
+
+    def test_direction_prefix(self):
+        south = house(SitusHouseNo=120, SitusDirection="S", SitusStreet="DIANTHUS ST", SitusZIP5="90266")
+        self.assertEqual(parcels.block_key(south), "s-dianthus-st-100-even-90266")
+
+    def test_direction_two_word_street(self):
+        west = house(SitusHouseNo=1501, SitusDirection="W", SitusStreet="OLYMPIC BLVD", SitusZIP5="90015")
+        self.assertEqual(parcels.block_key(west), "w-olympic-blvd-1500-odd-90015")
 
 
 class KindOf(unittest.TestCase):

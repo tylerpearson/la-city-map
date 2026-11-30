@@ -32,8 +32,9 @@ All paths are relative to the repo root. `site/data/` is generated and git-ignor
 **Tile properties.** These are today's `TILE_PROPS`, unchanged: `kind, addr, by, tax, tpsf, gap,
 blk, ex, units`.
 
-**Block key.** Unchanged: `{street-slug}-{hundred}-{even|odd}-{zip5}`. The ZIP is always the
-last `-`-separated part, so the site finds a block's file from its key alone.
+**Block key.** `{dir-}{street-slug}-{hundred}-{even|odd}-{zip5}`, where `dir` is the street's
+lower-case N/S/E/W prefix and is left out (with its dash) when the roll has none. The ZIP is
+always the last `-`-separated part, so the site finds a block's file from its key alone.
 
 **Search label.**
 - Format: `"{address}, {City}"`. For example, `"4817 Lockhaven Ave, Los Angeles"`, where

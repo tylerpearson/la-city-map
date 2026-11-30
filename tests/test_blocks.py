@@ -28,6 +28,14 @@ class BlockFaces(unittest.TestCase):
             self.assertNotIn("blk", h)
             self.assertNotIn("kind", h)
 
+    def test_direction_prefixed_key(self):
+        key = "n-dianthus-st-200-odd-90266"
+        parcels = [SimpleNamespace(props={"addr": f"{n} N Dianthus St", "blk": key, "kind": "h"})
+                   for n in (201, 203, 205, 207)]
+        face = blocks.block_faces(parcels)[key]
+        self.assertEqual(face["hundred"], 200)
+        self.assertEqual(face["side"], "odd")
+
     def test_by_zip(self):
         out = blocks.by_zip({KEY: 1, "elm-st-200-even-91101": 2, "oak-ave-0-even-90041": 3})
         self.assertEqual(out, {"91101": {KEY: 1, "elm-st-200-even-91101": 2},
