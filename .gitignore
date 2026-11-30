@@ -7,3 +7,4 @@ __pycache__/
 .impeccable/
 site/.impeccable/
 .claude/settings.local.json
+dist/

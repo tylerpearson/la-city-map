@@ -1,23 +1,18 @@
-// Map view: a warm OSM basemap (style/basemap.json, built on OpenFreeMap tiles), assessor
-// parcels streamed from PMTiles, and Census tracts. `render(map, state)` is the only way
+// Map view: a warm OSM basemap (style/basemap.json, served from data/ by pipeline/basemap.py),
+// assessor parcels from PMTiles, and Census tracts. `render(map, state)` is the only way
 // the rest of the app changes what's drawn.
 import { MODES, NOT_YET, colorExpression } from "./scales.js";
+import { loadStyle, pmtilesSource } from "./tiles.js";
 
-const BASEMAP = new URL("style/basemap.json", location.href).href;
+const BASEMAP = "style/basemap.json";
 const PARCELS = "parcels";
 const LAYER = "parcels"; // tippecanoe --layer in pipeline/tiles.sh
 const TRACTS = "tracts";
 const INK = "#1f1d1a";
 
-let protocolAdded = false;
-
-export function createMap(container, { center, zoom }) {
-  if (!protocolAdded) {
-    maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);
-    protocolAdded = true;
-  }
+export async function createMap(container, { center, zoom }) {
   const map = new maplibregl.Map({
-    container, style: BASEMAP, center, zoom, minZoom: 11, maxZoom: 19,
+    container, style: await loadStyle(BASEMAP), center, zoom, minZoom: 11, maxZoom: 19,
     attributionControl: { compact: true },
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -29,7 +24,7 @@ const firstSymbolLayer = (map) => map.getStyle().layers.find((l) => l.type === "
 export function addLayers(map, { parcelsUrl, tractsUrl }) {
   const before = firstSymbolLayer(map);
   map.addSource(PARCELS, {
-    type: "vector", url: `pmtiles://${new URL(parcelsUrl, location.href)}`,
+    type: "vector", url: pmtilesSource(parcelsUrl),
     attribution: "Parcels: LA County Assessor",
   });
   map.addSource(TRACTS, { type: "geojson", data: tractsUrl, attribution: "ACS 2020–24, U.S. Census Bureau" });

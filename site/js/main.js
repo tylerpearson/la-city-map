@@ -23,7 +23,7 @@ const data = await loadData();
 const store = createStore({ mode: DEFAULT_MODE, block: null, focus: null, year: null,
   range: null, pinned: null, kind: null });
 
-const map = createMap("map", data.meta.area);
+const map = await createMap("map", data.meta.area);
 const centroid = new Map(data.search.map(([addr, lon, lat]) => [addr, [lon, lat]]));
 const rail = createRail($("#rail-body"), { meta: data.meta, history: data.history, states: data.states, store });
 createLegend($("#legend"), store);
@@ -34,7 +34,7 @@ createTimelapse($("#timelapse"), { meta: data.meta, store });
 store.subscribe((state, prev) => {
   render(map, state);
   if (changed(state, prev, "block", "focus")) drawBlock(state);
-  history.replaceState(null, "", state.block ? `#b=${state.block}` : location.pathname);
+  history.replaceState(null, "", state.block ? `#${state.block}` : location.pathname + location.search);
 });
 
 function drawBlock({ block: key, focus }) {
@@ -83,8 +83,10 @@ window.addEventListener("hashchange", () => {
   if (key && key !== store.get().block) openBlock(key, { fly: true });
 });
 
+// Share links are #<block-key>; older links used #b=<block-key>.
 function blockFromHash() {
-  return new URLSearchParams(location.hash.slice(1)).get("b");
+  const hash = decodeURIComponent(location.hash.slice(1));
+  return hash.startsWith("b=") ? hash.slice(2) : hash || null;
 }
 
 function openBlock(key, { fly, focus = null }) {

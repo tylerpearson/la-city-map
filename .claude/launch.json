@@ -1,6 +1,24 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "site", "runtimeExecutable": "python3", "runtimeArgs": ["/Users/tylerpearson/projects/la-city-map/tools/serve.py", "5175"], "port": 5175 }
+    {
+      "name": "site",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "/Users/tylerpearson/projects/la-city-map/tools/serve.py",
+        "5175"
+      ],
+      "port": 5175
+    },
+    {
+      "name": "artifact",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "/Users/tylerpearson/projects/la-city-map/tools/serve.py",
+        "5176",
+        "/Users/tylerpearson/projects/la-city-map/dist/artifact"
+      ],
+      "port": 5176
+    }
   ]
 }

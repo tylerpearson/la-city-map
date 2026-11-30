@@ -1,7 +1,7 @@
 """Static dev server for site/ with caching off and HTTP range support
 (PMTiles reads tiles by byte range).
 
-Usage: python3 tools/serve.py [port]
+Usage: python3 tools/serve.py [port] [directory]   (directory defaults to site/)
 """
 import functools
 import http.server
@@ -60,5 +60,6 @@ class DevHandler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 5174
-    handler = functools.partial(DevHandler, directory=str(SITE))
+    root = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else SITE
+    handler = functools.partial(DevHandler, directory=str(root))
     http.server.ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever()
