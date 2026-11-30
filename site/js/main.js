@@ -166,7 +166,7 @@ createSearch($("#q"), $("#q-list"), data.searchEntries, (entry) => {
   if (entry.block) openBlock(entry.block, { focus: entry.addr });
   else showPlace(entry);
   bringUp($(".stage"));
-});
+}, { areas: data.areas });
 
 // Tour stops are plain #block-key links: the browser adds the history entry and the hashchange
 // handler below opens the block, so stepping, Back and a shared link all take one path.

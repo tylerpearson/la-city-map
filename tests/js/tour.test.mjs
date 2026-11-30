@@ -38,9 +38,10 @@ test("the tour has six to eight stops with unique, exact block keys", () => {
   for (const key of keys) assert.match(key, /^[a-z0-9-]+-\d+-(even|odd)-\d{5}$/);
 });
 
-test("each stop has a place and one short sentence with no figures", () => {
-  for (const { place, line } of tour.stops) {
-    assert.ok(place?.trim(), "place");
+test("each stop is a block and one short sentence with no figures", () => {
+  for (const stop of tour.stops) {
+    assert.deepEqual(Object.keys(stop).sort(), ["block", "line"]);
+    const { line } = stop;
     assert.doesNotMatch(line, /[\d$%]/);
     assert.match(line, /^[A-Z][^.!?]*\.$/);
     const words = line.split(/\s+/).length;

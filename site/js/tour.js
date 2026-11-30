@@ -1,6 +1,7 @@
 // "Places to start": a short tour of blocks worth opening first, from content/tour.json
-// ({ stops: [{ block, place, line }] }). A stop is a plain #block-key link, so the browser keeps
-// the history and main.js opens it like any shared link. The card holds no state of its own: it
+// ({ stops: [{ block, line }] }). A stop is a plain #block-key link, so the browser keeps
+// the history and main.js opens it like any shared link. The block panel names the stop's area
+// (block.js), so the card doesn't. The card holds no state of its own: it
 // shows a stop whenever the open block is one, however it was opened, and the start link otherwise.
 import { h } from "./dom.js";
 import { changed } from "./state.js";
@@ -23,7 +24,7 @@ export function createTour(root, { stops, store, onStep }) {
   const link = (attrs, text) =>
     h("a", { ...attrs, onclick: (e) => e.currentTarget.hasAttribute("href") && onStep() }, text);
   const start = link({ class: "tour-start", href: `#${stops[0].block}` }, "Places to start");
-  const place = h("span", { class: "tour-place" });
+  const place = h("span", { class: "tour-place" }, "Places to start");
   const count = h("span", { class: "tour-count" });
   const prev = link({ class: "tour-step back", role: "link", "aria-label": "Previous place" });
   const next = link({ class: "tour-step", role: "link", "aria-label": "Next place" });
@@ -46,7 +47,6 @@ export function createTour(root, { stops, store, onStep }) {
     start.hidden = !!step;
     stop.hidden = !step;
     if (step) {
-      place.textContent = step.stop.place;
       count.textContent = stepCount(step.index, stops.length);
       line.textContent = step.stop.line;
       aim(prev, step.prev);

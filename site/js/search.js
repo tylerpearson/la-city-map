@@ -1,8 +1,7 @@
-// Address autocomplete over the sharded index. An entry is
-//   [label, lon, lat, blockKey, kind, tax, by, mktTax, units, nq, burned]
-// where a label is "{address}, {City}", blockKey is null for a parcel on no block face, and the
-// fields after it (the parcel's tile props) may be absent. `entriesFor(query)` resolves to the
-// entries that could match.
+// Address autocomplete over the sharded index (entries as entry.js describes them).
+// `entriesFor(query)` resolves to the entries that could match.
+import { parseEntry, splitLabel } from "./entry.js";
+
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
 const LIMIT = 8;
 
@@ -26,17 +25,7 @@ function match(entries, q) {
   return found;
 }
 
-function splitLabel(label) {
-  const comma = label.lastIndexOf(", ");
-  return comma === -1 ? { addr: label, city: null } : { addr: label.slice(0, comma), city: label.slice(comma + 2) };
-}
-
-// The pick callback's argument: { addr, city, lon, lat, block, kind, tax, by, mktTax, units, nq, burned }.
-export function parseEntry([label, lon, lat, block = null, kind, tax, by, mktTax, units, nq, burned]) {
-  return { ...splitLabel(label), lon, lat, block, kind, tax, by, mktTax, units, nq, burned };
-}
-
-export function createSearch(input, list, entriesFor, onPick) {
+export function createSearch(input, list, entriesFor, onPick, { areas = [] } = {}) {
   let active = -1;
   let matches = [];
   let latest = 0; // only the newest query's results are shown
@@ -89,7 +78,7 @@ export function createSearch(input, list, entriesFor, onPick) {
     matches = [];
     close();
     input.blur();
-    onPick(parseEntry(entry));
+    onPick(parseEntry(entry, areas));
   };
 
   input.addEventListener("input", async () => {

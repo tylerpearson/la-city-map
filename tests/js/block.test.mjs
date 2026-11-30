@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { receiptPair } from "../../site/js/block.js";
+import "./fake_dom.mjs";
+import { receiptPair, headLines } from "../../site/js/block.js";
 
 const house = (addr, tax, sqft, extra = {}) => ({ addr, tax, sqft, tpsf: tax / sqft, ...extra });
 const burned = (addr, tax) => ({ addr, tax, sqft: 0, burned: "Eaton" });
@@ -32,4 +33,18 @@ test("receiptPair falls back to bills among standing houses without sizes", () =
   const b = { addr: "3 Elm St", tax: 3000 };
   const pair = receiptPair([b, burned("5 Elm St", 10), a]);
   assert.deepEqual([pair.low, pair.high, pair.ratio], [a, b, null]);
+});
+
+const years = { recentSaleFrom: 2024, preYear: 1990 };
+const face = (extra = {}) => ({ street: "Monteith Dr", hundred: 3700, side: "odd", houses: [], ...extra });
+
+test("headLines starts with the block's area", () => {
+  const lines = headLines(face({ area: "View Park-Windsor Hills" }), [house("3731 Monteith Dr", 900, 1000)], years);
+  assert.equal(lines[0].getAttribute("class"), "area");
+  assert.equal(lines[0].textContent, "View Park-Windsor Hills");
+});
+
+test("headLines has no area line for a block without one", () => {
+  const lines = headLines(face(), [house("3731 Monteith Dr", 900, 1000)], years);
+  assert.ok(lines.every((line) => line.getAttribute("class") !== "area"));
 });

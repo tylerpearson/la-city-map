@@ -9,11 +9,11 @@ import config
 KEY = "elm-st-100-odd-91101"
 
 
-def house(no, key=KEY, *, by=None, tpsf=None, sale_ppsf=None):
+def house(no, key=KEY, *, by=None, tpsf=None, sale_ppsf=None, area=None):
     props = {"addr": f"{no} Elm St", "blk": key, "kind": "h", "tax": no, "by": by}
     if tpsf is not None:
         props["tpsf"] = tpsf
-    return SimpleNamespace(props=props, sale_ppsf=sale_ppsf)
+    return SimpleNamespace(props=props, sale_ppsf=sale_ppsf, area=area)
 
 
 def newcomer(no, tpsf):
@@ -42,7 +42,7 @@ class BlockFaces(unittest.TestCase):
 
     def test_burned_lots_count_toward_min_houses(self):
         burned = SimpleNamespace(props={"addr": "107 Elm St", "blk": KEY, "kind": "o", "tax": 900, "by": 1975,
-                                        "sqft": 0, "burned": "Eaton"}, sale_ppsf=None)
+                                        "sqft": 0, "burned": "Eaton"}, sale_ppsf=None, area=None)
         face = blocks.block_faces([house(n) for n in (101, 103, 105)] + [burned])[KEY]
         self.assertEqual(len(face["houses"]), blocks.MIN_HOUSES)
         self.assertEqual(face["houses"][3]["burned"], "Eaton")
@@ -50,7 +50,8 @@ class BlockFaces(unittest.TestCase):
 
     def test_direction_prefixed_key(self):
         key = "n-dianthus-st-200-odd-90266"
-        parcels = [SimpleNamespace(props={"addr": f"{n} N Dianthus St", "blk": key, "kind": "h"}, sale_ppsf=None)
+        parcels = [SimpleNamespace(props={"addr": f"{n} N Dianthus St", "blk": key, "kind": "h"}, sale_ppsf=None,
+                               area=None)
                    for n in (201, 203, 205, 207)]
         face = blocks.block_faces(parcels)[key]
         self.assertEqual(face["hundred"], 200)
@@ -60,6 +61,34 @@ class BlockFaces(unittest.TestCase):
         out = blocks.by_zip({KEY: 1, "elm-st-200-even-91101": 2, "oak-ave-0-even-90041": 3})
         self.assertEqual(out, {"91101": {KEY: 1, "elm-st-200-even-91101": 2},
                                "90041": {"oak-ave-0-even-90041": 3}})
+
+
+class FaceArea(unittest.TestCase):
+    def test_majority(self):
+        parcels = [house(101, area="B"), house(103, area="A"), house(105, area="A"), house(107)]
+        self.assertEqual(blocks.face_area(parcels), "A")
+
+    def test_tie_goes_to_the_first_house(self):
+        parcels = [house(101, area="B"), house(103, area="A"), house(105, area="A"), house(107, area="B")]
+        self.assertEqual(blocks.face_area(parcels), "B")
+
+    def test_none(self):
+        self.assertIsNone(blocks.face_area([house(101), house(103)]))
+
+    def test_faces_carry_area(self):
+        parcels = [house(n, area="Leimert Park, Los Angeles") for n in (109, 101, 105)] + [house(103, area="X")]
+        face = blocks.block_faces(parcels)[KEY]
+        self.assertEqual(face["area"], "Leimert Park, Los Angeles")
+        for h in face["houses"]:
+            self.assertNotIn("area", h)
+
+    def test_tie_is_in_address_order_not_input_order(self):
+        parcels = [house(n, area=a) for n, a in ((107, "B"), (105, "B"), (103, "A"), (101, "A"))]
+        self.assertEqual(blocks.block_faces(parcels)[KEY]["area"], "A")
+
+    def test_face_without_area_has_no_key(self):
+        face = blocks.block_faces([house(n) for n in (101, 103, 105, 107)])[KEY]
+        self.assertNotIn("area", face)
 
 
 class Premium(unittest.TestCase):

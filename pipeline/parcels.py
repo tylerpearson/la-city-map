@@ -121,6 +121,7 @@ class Parcel:
     sale_ppsf: float | None = None     # assessed $/sqft when this is a recent house sale at market
     assessed: int = 0                  # land + improvements, before exemptions
     comp_sqft: float | None = None     # median sq ft of the sales that priced it
+    area: str | None = None            # areas.Areas name of the center's area; never in props or tiles
 
 
 def from_row(row, rates, perimeters=None, center=None):

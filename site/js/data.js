@@ -4,6 +4,8 @@
 // Blocks load one ZIP file at a time and search one shard at a time, each fetched on first need
 // and cached.
 // Parcel and cell shapes stream as tiles in the map.
+import { parseEntry } from "./entry.js";
+
 const getJSON = (url) => fetch(url).then((r) => {
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r.json();
@@ -66,7 +68,7 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
   const zipBlocks = cached((zip) => getJSON(`${dataDir}/blocks/${zip}.json`));
   const shardEntries = cached((shard) => getJSON(`${dataDir}/search/${shard}.json`));
 
-  // [label, lon, lat, blockKey] entries that could match `text`, or [] when no shard does.
+  // Search entries (entry.js) that could match `text`, or [] when no shard does.
   const searchEntries = (text) => {
     const shard = searchShard(text, shards);
     return shard ? shardEntries(shard) : Promise.resolve([]);
@@ -83,8 +85,9 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
   const blockPoints = async (key) => {
     const b = await block(key);
     if (!b) return [];
-    return (await searchEntries(b.street)).filter((e) => e[3] === b.key).map((e) => [e[1], e[2]]);
+    return (await searchEntries(b.street)).map((e) => parseEntry(e)).filter((e) => e.block === b.key)
+      .map((e) => [e.lon, e.lat]);
   };
 
-  return { meta, revenue, fairness, tour, block, blockPoints, searchEntries };
+  return { meta, revenue, fairness, tour, areas: searchIndex.areas ?? [], block, blockPoints, searchEntries };
 }

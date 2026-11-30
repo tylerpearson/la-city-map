@@ -10,6 +10,9 @@ exact.
 CAL FIRE FRAP perimeters of `config.FIRES`, as fetched (round 4: fire). `build.py` refuses to run
 without it.
 
+`data/raw/areas/csa.geojson` (`config.AREAS_FILE`, `fetch.py --only areas`): LA County's
+Countywide Statistical Areas, as fetched (round 5: area). `build.py` refuses to run without it.
+
 `data/raw/fire/dins-2025.geojson` (`config.DINS_FILE`, `fetch.py --only dins`): CAL FIRE's damage
 inspection points for `config.DINS_LAYERS`, each tagged with its fire as `FIRE`. Read only by
 `tools/check_fire.py`.
@@ -34,8 +37,8 @@ All paths are relative to the repo root. `site/data/` is generated and git-ignor
 | `data/build/cells.ndjson` | One Feature per grid cell (below). |
 | `site/data/meta.json` | Same keys as today (`area`, `rollYear`, `fiscalYear`, `recentSaleFrom`, `comps`, `parcels`, `blocks`, `totals`, `billByYear`, `byKind`, `tpsfCap`), now county-wide; later rounds add `breakdown`, `quality`, `preYear` and `premium`. |
 | `site/data/blocks/<zip>.json` | `{ "<blockKey>": block }` for every block face whose key ends in that ZIP. The block shape is today's `blocks.json` plus `premium` (round 4). |
-| `site/data/search/<shard>.json` | An array of `[label, lon, lat, blockKey, kind, tax, by, mktTax, units, nq, burned]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `blockKey` is set only when that block face has a file. |
-| `site/data/search/index.json` | `{ "shards": ["ab", "car", "avenuej", …] }`, listing the shard files that exist. Names are 2 to 8 characters (1 only for a one-character street); see Search label. |
+| `site/data/search/<shard>.json` | An array of `[label, lon, lat, area, blockKey, kind, tax, by, mktTax, units, nq, burned]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `area` indexes `index.json`'s `areas` (round 5), null outside every area. `blockKey` is set only when that block face has a file. |
+| `site/data/search/index.json` | `{ "shards": ["ab", "car", "avenuej", …], "areas": ["Santa Clarita", …] }`: the shard files that exist, and the area names search entries cite (round 5). Shard names are 2 to 8 characters (1 only for a one-character street); see Search label. |
 
 **Tile properties.** `TILE_PROPS`: `kind, addr, by, tax, tpsf, gap, blk, ex, units, hox, nq, share, burned`
 (`hox` and `nq`: see round 3; `share` and `burned`: see round 4).
@@ -198,8 +201,9 @@ The gate: `tools/deploy.sh` refuses unless `meta.build` exists, `bbox` is `null`
 - `site/content/` is hand-built and tracked: `revenue.json`, plus `history.json` and
   `states.json`, which the site no longer loads (kept as sourced reference data).
   - `revenue.json`: `{ fiscalYear, levy, shares: [{key, label, pct}], note, source: {name, url} }`.
-  - `tour.json`: `{ stops: [{ block, place, line }] }`, the "Places to start" stops; loaded by
-    `data.js`, drawn by `site/js/tour.js`.
+  - `tour.json`: `{ stops: [{ block, line }] }`, the "Places to start" stops; loaded by
+    `data.js`, drawn by `site/js/tour.js`. (A stop's `place` was dropped in round 5: the block
+    panel shows the face's `area`.)
   - The site loads these from `content/`, not `data/`.
 
 **Tracts** (`tracts.geojson`) add:
@@ -321,3 +325,63 @@ mode prop. Burned lots stay flat in 3D. Tract modes are unchanged.
 **tools/check_build.py** refuses a tour stop whose block has a burned lot.
 
 **meta.json:** unchanged; the build log carries the burned counts per fire.
+
+## Additions (round 5: area, `DATA_VERSION` 5)
+
+**Source.** LA County Countywide Statistical Areas (CSA): layer 23, "Community Boundaries (CSA)", of
+`public.gis.lacounty.gov/.../LACounty_Dynamic/Political_Boundaries/MapServer` (county eGIS, the
+parcel shapes' host). 374 polygons: every city, the communities of Los Angeles, Long Beach and a few
+other cities, and every unincorporated area. `fetch.py --only areas` checks the layer's name, gets
+every feature in one request (refusing a short or truncated one) and writes `config.AREAS_FILE`.
+The service credits the LA County Registrar-Recorder/County Clerk and states no license; it is public
+county GIS on the same host as the parcel shapes. `Areas.load` refuses a file in which any name in
+the special-case tables below no longer occurs (`areas.stale_keys`), so a county rename fails the
+build instead of silently dropping a rule.
+
+**Name** (`areas.display_name`). `LCITY` and `COMMUNITY` are stripped and `COMMUNITY` respelled
+(`areas.SPELLING`: "Silverlake" → "Silver Lake", "View Park/Windsor Hills" →
+"View Park-Windsor Hills", "Westhills" → "West Hills", …) and `LCITY` too (`areas.CITY_SPELLING`:
+"La Cañada Flintridge", "City of Industry"). `taken` is every city CSA's city and community name. Then:
+1. Unincorporated: `"Near {COMMUNITY}"` when `COMMUNITY` is taken (a county pocket named for a
+   place it isn't in) and not in `areas.OWN_NAME` (Florence-Firestone, Angeles National Forest);
+   `COMMUNITY` otherwise ("Altadena", "East Los Angeles"). The respelled "Westhills" and "West LA"
+   pockets become "Near West Hills" and "Near West Los Angeles".
+2. A city CSA with no community, or a Long Beach pier, water or breakwater: the city.
+3. Long Beach's direction-named communities: `areas.LONG_BEACH` ("Eastside" → "East Long Beach").
+4. `areas.LA_CITY`: LA's "Central" is "Historic South-Central, Los Angeles", and LA's part of
+   Florence-Firestone is "Florence, Los Angeles" (the unincorporated rest keeps "Florence-Firestone").
+5. A community containing its city's name: the community ("West Los Angeles").
+6. "Downtown": `"Downtown {city}"`.
+7. Otherwise `"{COMMUNITY}, {city}"` ("Leimert Park, Los Angeles").
+
+356 distinct names; the longest is "San Francisquito Canyon/Bouquet Canyon".
+
+**Assignment.**
+- A parcel's area (`Parcel.area`, never a prop, so not in tiles or house records) is the CSA holding
+  its center (`shapes.RegionIndex`, the same banded `shapes.Region` test the fire perimeters use).
+  About 86 centers fall outside every CSA (beach lots, Catalina's Isthmus); they have none. There is
+  no nearest-area fallback.
+- A block face's area (`blocks.face_area`) is the most common area among its houses; on a tie, the
+  tied area of the first house in address order. About 0.4% of faces (about 700 counting every
+  roll row) straddle two areas, sometimes a city and an unincorporated area with different tax rates
+  (Compton / East Rancho Dominguez, Altadena / Pasadena); the panel names only the majority. A later
+  option is to name both when the minority is about 30% or more.
+
+**Known limits.** The name says where a place is, not which jurisdiction taxes it. CSA lines and tax
+rate area cities disagree for about 1,660 parcels, mostly vacant Antelope Valley land named
+"Lancaster"; among houses, for example, some San Pedro condos in LA read "Rancho Palos Verdes" and
+some unincorporated homes near Calabasas read "Calabasas". Unincorporated "North Lancaster",
+"East Lancaster" and "East Covina" keep the county's names.
+
+**Block field.** `area`: the face's area name. Left out when none, never null.
+
+**Search entries.** `area` is the 4th field (index 3), before `blockKey`: an integer index into
+`search/index.json`'s new `areas` (names by parcel count, most first, then by name), or null.
+Putting it early keeps it from padding the trailing nulls of most entries.
+
+**Site.** Entries are parsed in `js/entry.js` (shared by search.js and data.js). The block panel and the searched-parcel card show the area in one line under the title
+(the card falls back to the city). The search suggestions keep the `"{address}, {City}"` label,
+which is what the input shows on pick. Tour stops lose `place`: the block panel names the area.
+
+**meta.json, tiles, cells:** unchanged.
+

@@ -191,6 +191,7 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
 .block-head h2 { margin: 0; font: 400 22px/1.1 var(--serif); letter-spacing: -0.01em; }
 .block-head .range { margin: 4px 0 0; font-weight: 600; }
 .block-head .range span { font-weight: 400; color: var(--ink-3); }
+.block-head .area { margin: 3px 0 0; font-size: 13.5px; line-height: 1.35; color: var(--ink-2); text-wrap: pretty; }
 .block-head .view { margin: 2px 0 0; }
 .close { border: 0; background: none; font-size: 26px; line-height: 1; color: var(--ink-3); cursor: pointer; padding: 0 2px; }
 .close:hover { color: var(--ink); }

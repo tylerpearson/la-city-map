@@ -44,13 +44,14 @@ def label(parcel):
     return f"{addr}, {parcel.city}" if parcel.city else addr
 
 
-def entry(p):
-    """[label, lon, lat, blockKey, kind, tax, by, mktTax, units, nq, burned], trailing nulls
-    dropped. An exempt parcel keeps its kind with tax and by null."""
+def entry(p, area_ids):
+    """[label, lon, lat, area, blockKey, kind, tax, by, mktTax, units, nq, burned], trailing nulls
+    dropped. `area` is the index of p.area in `area_ids` ({name: index}, index.json's "areas"), or
+    null. An exempt parcel keeps its kind with tax and by null."""
     props = p.props
     exempt = props.get("ex")
     lon, lat = p.center
-    row = [label(p), round(lon, 6), round(lat, 6), props.get("blk"), props["kind"],
+    row = [label(p), round(lon, 6), round(lat, 6), area_ids.get(p.area), props.get("blk"), props["kind"],
            None if exempt else props["tax"], None if exempt else props["by"],
            props.get("mktTax"), props.get("units"), props.get("nq"), props.get("burned")]
     while row[-1] is None:
@@ -81,7 +82,7 @@ def split(keyed, max_shard=MAX_SHARD):
     return out
 
 
-def shards(parcels, max_shard=MAX_SHARD):
+def shards(parcels, area_ids, max_shard=MAX_SHARD):
     """{shard: [entry, ...] sorted by label}; see entry() and the module docstring."""
     keyed = []
     for p in parcels:
@@ -90,7 +91,7 @@ def shards(parcels, max_shard=MAX_SHARD):
         chars = street_chars(p.props["addr"])
         if not chars:
             continue
-        keyed.append((chars, entry(p)))
+        keyed.append((chars, entry(p, area_ids)))
     out = split(keyed, max_shard)
     for entries in out.values():
         entries.sort(key=lambda e: e[0])

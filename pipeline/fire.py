@@ -6,11 +6,9 @@ BURNED_IMP in building value, and its center falls inside a perimeter. Vacant an
 are left out: most of them list no building value anywhere in the county. tools/check_fire.py
 checks the rule against CAL FIRE's damage inspections (DINS).
 
-The perimeters are large (Palisades has about 10,500 edges), so each one buckets its edges into
-latitude bands and a point is tested against its band's edges only.
+Each perimeter is a shapes.Region.
 """
 import json
-from collections import defaultdict
 
 import config
 import shapes
@@ -21,35 +19,6 @@ import shapes
 # Assessor clears it on some destroyed houses.
 RESIDENTIAL_USES = {"SFR", "CND", "R-I"}
 BURNED_IMP = 10_000  # improvement value under this = no building left
-
-BAND = 0.002  # degrees of latitude per edge bucket
-
-
-class Perimeter:
-    """One fire's (Multi)Polygon, with its edges bucketed by latitude band."""
-
-    def __init__(self, name, geometry):
-        self.name = name
-        polys = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
-        rings = [ring for poly in polys for ring in poly]
-        xs = [x for ring in rings for x, _ in ring]
-        ys = [y for ring in rings for _, y in ring]
-        self.bbox = (min(xs), min(ys), max(xs), max(ys))
-        self.bands = defaultdict(list)
-        for ring in rings:
-            for edge in shapes.ring_edges(ring):
-                y1, y2 = edge[1], edge[3]
-                if y1 == y2:  # a horizontal edge never crosses a ray
-                    continue
-                for band in range(int(min(y1, y2) // BAND), int(max(y1, y2) // BAND) + 1):
-                    self.bands[band].append(edge)
-
-    def contains(self, pt):
-        x, y = pt
-        w, s, e, n = self.bbox
-        if not (w <= x <= e and s <= y <= n):
-            return False
-        return shapes.even_odd(pt, self.bands.get(int(y // BAND), ()))
 
 
 class Perimeters:
@@ -64,7 +33,7 @@ class Perimeters:
         missing = set(names) - set(found)
         if missing:
             raise ValueError(f"{path} has no perimeter for {sorted(missing)}")
-        return cls(Perimeter(name, found[irwin]) for irwin, name in names.items())
+        return cls(shapes.Region(name, found[irwin]) for irwin, name in names.items())
 
     def fire_at(self, pt):
         """The display name of the fire whose perimeter holds pt, or None."""
