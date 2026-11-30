@@ -9,14 +9,22 @@ const getJSON = (url) => fetch(url).then((r) => {
 });
 
 // The search shard for an address, street name or typed query, as pipeline/search_index.py
-// assigns it: drop the house number (and fraction), then a single-letter direction when more
-// follows, and take the next two letters or digits.
+// (find_shard) assigns it. Street chars: drop the house number (and fraction), then a
+// single-letter direction when more follows, and keep the letters and digits. The shard is the
+// longest name in `shards` (a Set of 2 to MAX_PREFIX characters, shorter only for a street that
+// short) that is a prefix of the street chars, or null.
 const DIRECTIONS = new Set(["n", "s", "e", "w"]);
-export function searchShard(text) {
+const MIN_PREFIX = 2;
+const MAX_PREFIX = 8;
+export function searchShard(text, shards) {
   const words = text.split("#")[0].toLowerCase().split(/\s+/).filter(Boolean);
   while (words.length && /^[0-9/]+$/.test(words[0])) words.shift();
   if (words.length > 1 && DIRECTIONS.has(words[0])) words.shift();
-  return words.join("").replace(/[^a-z0-9]/g, "").slice(0, 2) || null;
+  const chars = words.join("").replace(/[^a-z0-9]/g, "");
+  for (let n = Math.min(chars.length, MAX_PREFIX); n >= Math.min(chars.length, MIN_PREFIX) && n > 0; n--) {
+    if (shards.has(chars.slice(0, n))) return chars.slice(0, n);
+  }
+  return null;
 }
 
 // Memoizes an async loader by key; a failed load is forgotten so it can be retried.
@@ -58,8 +66,8 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
 
   // [label, lon, lat, blockKey] entries that could match `text`, or [] when no shard does.
   const searchEntries = (text) => {
-    const shard = searchShard(text);
-    return shard && shards.has(shard) ? shardEntries(shard) : Promise.resolve([]);
+    const shard = searchShard(text, shards);
+    return shard ? shardEntries(shard) : Promise.resolve([]);
   };
 
   // One side of one hundred-block, or null when the key names none (or its ZIP won't load).

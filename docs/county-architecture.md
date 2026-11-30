@@ -27,7 +27,7 @@ All paths are relative to the repo root. `site/data/` is generated and git-ignor
 | `site/data/meta.json` | Same keys as today (`area`, `rollYear`, `fiscalYear`, `recentSaleFrom`, `comps`, `parcels`, `blocks`, `totals`, `billByYear`, `byKind`, `housesByYear`, `tpsfCap`), now county-wide. |
 | `site/data/blocks/<zip>.json` | `{ "<blockKey>": block }` for every block face whose key ends in that ZIP. The block shape is unchanged from today's `blocks.json`. |
 | `site/data/search/<shard>.json` | An array of `[label, lon, lat, blockKey, kind, tax, by, mktTax, units]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `blockKey` is set only when that block face has a file. |
-| `site/data/search/index.json` | `{ "shards": ["ab", "ac", …] }`, listing the shard files that exist. |
+| `site/data/search/index.json` | `{ "shards": ["ab", "car", "avenuej", …] }`, listing the shard files that exist. Names are 2 to 8 characters (1 only for a one-character street); see Search label. |
 
 **Tile properties.** These are today's `TILE_PROPS`, unchanged: `kind, addr, by, tax, tpsf, gap,
 blk, ex, units`.
@@ -41,11 +41,19 @@ A key with no block, such as a link shared before keys carried the direction, op
 **Search label.**
 - Format: `"{address}, {City}"`. For example, `"4817 Lockhaven Ave, Los Angeles"`, where
   `City` is `SitusCity` in title case.
-- Shard: the first two characters, `[a-z0-9]`, of the normalized street name. To normalize,
-  lower-case the name and drop any leading directional token (`n`, `s`, `e`, `w`) and the
-  house number and fraction. For example, `"1234 N Figueroa St"` → `"fi"`.
-- The site derives the shard from the typed query the same way: strip a leading number,
-  then an optional single-letter direction, and take the next two letters.
+- Street chars: the address with its house number and fraction and then a leading
+  single-letter direction (`n`, `s`, `e`, `w`, when more follows) dropped, lower-cased, keeping
+  only `[a-z0-9]`. For example, `"1234 N Figueroa St"` → `"figueroast"`.
+- Shard: a prefix of the street chars. Shards start as 2-character prefixes; one with more than
+  `MAX_SHARD` (10,000) entries is split by one more character, up to `MAX_PREFIX` (8) characters
+  (`"avenuej"` for the Antelope Valley's "W Avenue J"). An entry whose street chars equal the
+  prefix stays in a shard named by the prefix. `search_index.py` builds them.
+- Lookup: a text's shard is the longest name in `index.json` that is a prefix of its street
+  chars (at least 2 characters, unless the street chars are shorter), or none. The site applies
+  it to the typed query (`searchShard` in `site/js/data.js`), and `find_shard` in
+  `search_index.py` is the same rule; `tests/fixtures/shard_cases.json` keeps them identical.
+  For a split prefix, results start once the query reaches the split: `"123 ca"` finds nothing
+  county-wide, `"123 carm"` finds Carmona Ave.
 
 **Grid cells (`cells.ndjson`, `pipeline/grid.py`).**
 - Five resolutions (`grid.GRIDS`), each half the last, so every zoom step refines the map
