@@ -48,6 +48,11 @@ gh workflow run pages.yml         # deploy main + site-data to GitHub Pages
 GitHub's 100 MB limit, or when `site/` is over the 1 GB Pages limit. Pushes to `main` deploy on
 their own with the last published data. Pages must be set to deploy from GitHub Actions.
 
+Code and data must agree on `DATA_VERSION`. `publish_data.sh` publishes only a full build
+stamped with the `DATA_VERSION` at `HEAD`, and the Pages deploy fails if the published data's
+version differs from `main`'s. So when a change bumps `DATA_VERSION`, publish its data first,
+then push the code (see "Build manifest" in docs/county-architecture.md).
+
 ## Sources
 
 - LA County Assessor Parcel Data Roll 2026 and parcel boundaries (County of Los Angeles eGIS)

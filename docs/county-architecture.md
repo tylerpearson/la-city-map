@@ -77,7 +77,7 @@ always the last `-`-separated part, so the site finds a block's file from its ke
 |---|---|---|
 | `site/data/cells.pmtiles` | z6–12 | layer `cells`, from `cells.ndjson`; each cell only at its own zooms; no feature drops |
 | `site/data/parcels/<z10x>-<z10y>.pmtiles` | z13–15 | layer `parcels`; split by each tile's z10 ancestor |
-| `site/data/parcels/index.json` | – | `{ "zoom": 10, "minzoom": 13, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …] }` |
+| `site/data/parcels/index.json` | – | `{ "zoom": 10, "minzoom": 13, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …], "build": "<id>" }` |
 
 To build the parcel archives:
 1. Run tippecanoe once over `parcels.ndjson` into a temporary `.mbtiles`.
@@ -116,6 +116,32 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
   commit and force-pushes it.
 - `.github/workflows/pages.yml` checks out `main` and `site-data` (into `site/data`), then
   uploads `site/` to Pages.
+
+## Build manifest
+
+`build.py` stamps every build with one manifest, written to `meta.json` as `"build"` and to
+`data/build/build.json`:
+
+- `id`: the build time as `YYYYMMDDTHHMMSSZ` (UTC); the build's identity.
+- `dataVersion`: the integer in `DATA_VERSION` at the repo root.
+- `source`: `git rev-parse --short HEAD`; `dirty`: true when `pipeline/` or `DATA_VERSION`
+  had uncommitted changes.
+- `builtAt`: ISO 8601 UTC time; `bbox`: the `--limit-bbox` list, or `null` for a full build.
+
+`split_tiles.py` (via `tiles.sh`) and `fairness.py` copy `id` from `data/build/build.json` into
+`parcels/index.json` and `fairness.json` as `"build"` (`null` when there is no manifest).
+
+`DATA_VERSION` is the data contract between the site code and the data: bump it in the commit
+that changes file shapes, tile zooms, layer names or props, and publish matching data before
+merging that commit to `main`.
+
+Two gates:
+- `tools/publish_data.sh` refuses unless `meta.build` exists, `bbox` is `null`, `dataVersion`
+  equals `DATA_VERSION` at `HEAD`, `parcels/index.json` and `fairness.json` carry the same
+  build id, and `cells.pmtiles` and `tracts.geojson` are newer than `meta.json`. A dirty build
+  only warns. The commit message names the build.
+- `.github/workflows/pages.yml` fails the deploy unless `site/data/meta.json`'s
+  `build.dataVersion` equals the checked-out `DATA_VERSION`; the previous deploy stays live.
 
 ## Additions (round 2)
 

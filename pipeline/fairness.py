@@ -18,10 +18,16 @@ ROOT = Path(__file__).resolve().parent.parent
 PARCELS = ROOT / "data/build/parcels.ndjson"
 TRACTS = ROOT / "site/data/tracts.geojson"
 OUT = ROOT / "site/data/fairness.json"
+BUILD_INFO = ROOT / "data/build/build.json"
 
 CELL = 0.02  # degrees; tract bounding-box index
 MIN_HOUSES = 20
 GROUPS = 5
+
+
+def build_id():
+    """The id of the build.py run parcels.ndjson came from (docs/county-architecture.md)."""
+    return json.loads(BUILD_INFO.read_text())["id"] if BUILD_INFO.is_file() else None
 
 
 def rings(geom):
@@ -106,6 +112,7 @@ def main():
         "byIncome": quintiles([r for r in rows if r["incomeOk"]], "income"),
         "byOwnerAge": quintiles([r for r in rows if r["seniorOk"]], "senior65Pct"),
         "minHouses": MIN_HOUSES,
+        "build": build_id(),
     }, indent=1))
     placed = sum(len(b) for b in breaks.values())
     print(f"{placed:,} houses placed in {len(rows)} tracts with {MIN_HOUSES}+ houses")

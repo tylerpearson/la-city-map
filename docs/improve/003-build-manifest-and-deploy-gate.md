@@ -17,6 +17,9 @@
 - **Depends on**: none (plan 001's test suite is useful but not required)
 - **Category**: bug (deploy correctness)
 - **Planned at**: commit `764ee2d`, 2026-11-29
+- **Status**: DONE. The Pages gate is enabled, so the next deploy of `main` fails until a full
+  stamped build (build.py, tiles.sh, census.py, fairness.py) is published with `publish_data.sh`.
+  `split_tiles.py`'s docstring now says `minzoom 13`, matching `tiles.sh`.
 
 ## Why this matters
 

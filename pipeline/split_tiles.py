@@ -2,7 +2,8 @@
 
 Usage: python3 -I pipeline/split_tiles.py SOURCE.mbtiles OUT_DIR
 Writes OUT_DIR/<x>-<y>.mbtiles per region (XYZ x/y at REGION_ZOOM) and OUT_DIR/index.json:
-  { "zoom": 10, "minzoom": 14, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", ...] }
+  { "zoom": 10, "minzoom": 13, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", ...],
+    "build": "<id from data/build/build.json, or null>" }
 tiles.sh converts each regional .mbtiles to .pmtiles.
 """
 import json
@@ -11,7 +12,14 @@ import sqlite3
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
 REGION_ZOOM = 10
+
+
+def build_id():
+    """The id of the build.py run this archive came from (docs/county-architecture.md)."""
+    path = ROOT / "data/build/build.json"
+    return json.loads(path.read_text())["id"] if path.is_file() else None
 
 
 def region_of(z, x, tms_y):
@@ -69,7 +77,8 @@ def split(source, out_dir):
         db.close()
     index = {"zoom": REGION_ZOOM, "minzoom": min(zooms), "maxzoom": max(zooms),
              "bounds": [float(v) for v in metadata["bounds"].split(",")],
-             "archives": sorted(regions, key=lambda n: tuple(map(int, n.split("-"))))}
+             "archives": sorted(regions, key=lambda n: tuple(map(int, n.split("-")))),
+             "build": build_id()}
     (out_dir / "index.json").write_text(json.dumps(index, separators=(",", ":")))
     print(f"{len(regions)} regions", file=sys.stderr)
 
