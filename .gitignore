@@ -8,3 +8,4 @@ __pycache__/
 site/.impeccable/
 .claude/settings.local.json
 dist/
+.claude/
