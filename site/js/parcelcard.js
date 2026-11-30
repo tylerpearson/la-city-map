@@ -1,21 +1,21 @@
 // One searched parcel that has no block face (apartments, commercial, a house alone on its
-// side of the street): its address and, when the search entry carries them, its yearly tax,
+// side of the street): its address and, when the search entry carries them, its tax on value,
 // the year its tax was set, its type and, for a house, a new buyer's tax. It renders into the
 // same panel slot as a block.
-import { money, estimate, taxYear, kindLabel } from "./format.js";
+import { money, newBuyerTax, taxYear, kindLabel } from "./format.js";
 import { h } from "./dom.js";
 
-// `parcel` is what search.js hands its pick callback: { addr, city, kind, tax, by, mktTax, units },
+// `parcel` is what search.js hands its pick callback: { addr, city, kind, tax, by, mktTax, units, nq },
 // where every field but addr may be missing.
 export function renderParcel(root, parcel, { onClose }) {
   const fig = (label, value) => h("div", { class: "fig" }, h("span", {}, label), h("strong", {}, value));
   const known = parcel.kind != null;
   const exempt = known && parcel.tax == null;
   const figs = known ? [
-    fig("Yearly tax", exempt ? "Exempt" : money(parcel.tax)),
+    fig("Tax on value", exempt ? "Exempt" : money(parcel.tax)),
     exempt ? null : fig("Tax set in", taxYear(parcel.by)),
     fig("Type", kindLabel(parcel.kind, parcel.units)),
-    parcel.kind === "h" && !exempt ? fig("New buyer's tax", estimate(parcel.mktTax)) : null,
+    parcel.kind === "h" && !exempt ? fig("New buyer's tax", newBuyerTax(parcel)) : null,
   ].filter(Boolean) : [];
 
   root.dataset.view = "parcel";

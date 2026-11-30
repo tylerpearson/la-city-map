@@ -23,7 +23,7 @@ const pct = (n) => `${n}%`;
 export const MODES = {
   gap: {
     label: "Tax break", source: "parcels", prop: "gap", housesOnly: true,
-    noData: "Not a house or exempt",
+    noData: "No estimate",
     breaks: [1000, 3000, 6000, 10000, 15000],
     ticks: ["$1k", "$3k", "$6k", "$10k", "$15k"],
     format: money,
@@ -45,7 +45,7 @@ export const MODES = {
   },
   tpsf: {
     label: "Tax per sq ft", source: "parcels", prop: "tpsf", darkLow: true,
-    noData: "Exempt or no building",
+    noData: "Exempt or size unknown",
     breaks: [1, 2.5, 4, 6, 9],
     ticks: ["$1", "$2.50", "$4", "$6", "$9"],
     format: (v) => `$${v.toFixed(2)}`,

@@ -7,6 +7,11 @@ live here (tracked) instead of in generated `site/data/`.
 - `revenue.json`: county-wide split of the 1% levy, from the LA County Auditor-Controller's
   Revenue Allocation Summary (FY 2025-26). County-wide only; each tax rate area splits differently.
 - `states.json`: average effective property tax rates, with the sources below.
+- `tour.json`: the "Places to start" stops, `{ stops: [{ block, place, line }] }`. `block` is the
+  exact block key (with its direction letter), `place` the city or neighborhood shown as the stop's
+  name, `line` one sentence with no figures. `tools/check_build.py` refuses to publish data that
+  lacks a stop's block. Re-check the lines after every rebuild with `docs/tour-checks.md`, which
+  stays out of `site/` because it names single houses.
 
 ## states.json, fetched 2026-11-29
 

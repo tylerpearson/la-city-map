@@ -35,6 +35,13 @@ class Address(unittest.TestCase):
     def test_plain(self):
         self.assertEqual(parcels.address(row(SitusHouseNo=12, SitusStreet="ELM ST ")), "12 Elm St")
 
+    def test_ordinal_suffix_lower_case(self):
+        self.assertEqual(parcels.address(row(SitusHouseNo=400, SitusStreet="6TH ST")), "400 6th St")
+        self.assertEqual(parcels.address(row(SitusHouseNo=1400, SitusDirection="W", SitusStreet="153RD ST")),
+                         "1400 W 153rd St")
+        self.assertEqual(parcels.address(row(SitusHouseNo=5, SitusStreet="O'NEIL WAY", SitusUnit="2B")),
+                         "5 O'Neil Way #2B")
+
     def test_city(self):
         self.assertEqual(parcels.city(row(SitusCity="LOS ANGELES CA")), "Los Angeles")
         self.assertEqual(parcels.city(row()), "")
@@ -128,15 +135,27 @@ class FromRow(unittest.TestCase):
                                    Roll_LandValue=500000, Roll_ImpValue=100000), RATES)
         self.assertEqual(p.sale_ppsf, 500)
 
+    def test_assessed(self):
+        p = parcels.from_row(house(Roll_LandValue=500000, Roll_ImpValue=100000), RATES)
+        self.assertEqual(p.assessed, 600000)
+        self.assertEqual(parcels.from_row(house(Roll_LandValue=None, Roll_ImpValue=None), RATES).assessed, 0)
 
-def sale(i, ppsf=500.0):
+    def test_hox_prop(self):
+        self.assertEqual(parcels.from_row(house(Roll_HomeOwnersExemp=7000), RATES).props["hox"], 1)
+        self.assertNotIn("hox", parcels.from_row(house(Roll_HomeOwnersExemp=0), RATES).props)
+        self.assertIn("hox", parcels.TILE_PROPS)
+        self.assertIn("nq", parcels.TILE_PROPS)
+
+
+def sale(i, ppsf=500.0, sqft=1000):
     center = (-118.2 + (i % 5) * 0.0005, 34.1 + (i // 5) * 0.0005)
-    return SimpleNamespace(sale_ppsf=ppsf, center=center)
+    return SimpleNamespace(sale_ppsf=ppsf, center=center, props={"sqft": sqft})
 
 
-def subject(by):
+def subject(by, sale_ppsf=None):
     props = {"kind": "h", "by": by, "tax": 3000, "sqft": 1000}
-    return SimpleNamespace(props=props, center=(-118.199, 34.1005), rate=0.01)
+    return SimpleNamespace(props=props, center=(-118.199, 34.1005), rate=0.01, sale_ppsf=sale_ppsf,
+                           comp_sqft=None)
 
 
 class Market(unittest.TestCase):
@@ -154,16 +173,66 @@ class Market(unittest.TestCase):
         self.assertEqual(p.props["gap"], 2000)
 
     def test_recent_base_year_has_no_gap(self):
-        p = subject(config.RECENT_SALE_FROM)
+        p = subject(config.RECENT_SALE_FROM, sale_ppsf=300)
         self.est.apply(p)
         self.assertEqual(p.props["gap"], 0)
         self.assertEqual(p.props["mktTax"], 3000)
+
+    def test_comp_sqft_recorded(self):
+        p = subject(1980)
+        self.est.apply(p)
+        self.assertEqual(p.comp_sqft, 1000)
+
+    def test_no_non_market_among_alike_sales(self):
+        self.assertEqual(self.est.non_market, 0)
 
     def test_skips_non_houses(self):
         p = subject(1980)
         p.props["kind"] = "a"
         self.est.apply(p)
         self.assertNotIn("mkt", p.props)
+
+
+class NonMarket(unittest.TestCase):
+    """A 2024+ base year far below its nearest sales (a base-value or family transfer) is no comp."""
+
+    def test_non_market_sale_dropped(self):
+        low = sale(15, ppsf=100.0)
+        est = parcels.MarketEstimator([sale(i) for i in range(15)] + [low])
+        self.assertEqual(est.count, 15)
+        self.assertEqual(est.non_market, 1)
+        self.assertIsNone(low.sale_ppsf)
+        # It is estimated like any other house, from the kept sales.
+        p = subject(config.RECENT_SALE_FROM + 1, sale_ppsf=low.sale_ppsf)
+        est.apply(p)
+        self.assertEqual(p.props["mkt"], 500000)
+        self.assertGreater(p.props["gap"], 0)
+        # Its neighbors are priced from the kept sales only.
+        beside = subject(1980)
+        beside.center = low.center
+        est.apply(beside)
+        self.assertEqual(beside.props["mkt"], 500000)
+
+    def test_too_few_neighbors_kept(self):
+        low = sale(3, ppsf=100.0)
+        est = parcels.MarketEstimator([sale(i) for i in range(3)] + [low])
+        self.assertEqual((est.count, est.non_market), (4, 0))
+        self.assertEqual(low.sale_ppsf, 100.0)
+
+    def test_low_market_sale_kept(self):
+        low = sale(15, ppsf=130.0)  # 0.26 of its neighbors
+        est = parcels.MarketEstimator([sale(i) for i in range(15)] + [low])
+        self.assertEqual(est.count, 16)
+        self.assertEqual(est.non_market, 0)
+        self.assertEqual(low.sale_ppsf, 130.0)
+
+    def test_judged_against_every_candidate(self):
+        # Two low sales among many: each is judged against all others, whatever the order.
+        sales = [sale(i, ppsf=100.0) if i in (3, 11) else sale(i) for i in range(20)]
+        for order in (sales, sales[::-1]):
+            fresh = [sale(i, ppsf=s.sale_ppsf) for i, s in enumerate(order)]
+            est = parcels.MarketEstimator(fresh)
+            self.assertEqual((est.count, est.non_market), (18, 2))
 
 
 if __name__ == "__main__":

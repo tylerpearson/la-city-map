@@ -263,6 +263,14 @@ export function onCellClick(map, handler) {
   map.on("mouseleave", "cell-fill", () => { map.getCanvas().style.cursor = ""; });
 }
 
+// A flight lasts FLIGHT_MS within a neighborhood and longer the farther the block is, so a
+// jump across the county can be followed.
+const FLIGHT_MS = 900;
+const FLIGHT_MS_PER_KM = 25;
+const FLIGHT_MS_MAX = 2800;
+const flightMs = (map, to) =>
+  Math.min(FLIGHT_MS_MAX, FLIGHT_MS + (map.getCenter().distanceTo(to) / 1000) * FLIGHT_MS_PER_KM);
+
 // Frames a block in the part of the map that `covered` ({ top, bottom } pixels under the legend
 // and panel) leaves clear, at the 3D tilt if on. `animate: false` jumps there (for the first view).
 export function fitBlock(map, coords, covered, cliffs, { animate = true } = {}) {
@@ -271,5 +279,5 @@ export function fitBlock(map, coords, covered, cliffs, { animate = true } = {}) 
   const margin = phone.matches ? 16 : 40;
   map.fitBounds(bounds, { padding: { top: covered.top + margin, left: margin, right: margin,
     bottom: covered.bottom + margin }, maxZoom: 17.5,
-    duration: animate && !reducedMotion() ? 900 : 0, ...tilt(cliffs) });
+    duration: animate && !reducedMotion() ? flightMs(map, bounds.getCenter()) : 0, ...tilt(cliffs) });
 }

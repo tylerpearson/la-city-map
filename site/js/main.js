@@ -11,6 +11,7 @@ import { createLegend } from "./legend.js";
 import { createRail } from "./rail.js";
 import { create3dToggle } from "./toggle3d.js";
 import { createSearch } from "./search.js";
+import { createTour } from "./tour.js";
 import { tipContent } from "./maptip.js";
 
 const PLACE_ZOOM = 17.5;
@@ -21,6 +22,8 @@ const $ = (sel) => document.querySelector(sel);
 const panel = $("#block");
 const mapTip = $("#map-tip");
 const phone = matchMedia("(max-width: 820px)"); // app.css stacks the page into one column here
+// On phones the page is one column, so the part a pick changes is brought to the top.
+const bringUp = (el) => { if (phone.matches) el.scrollIntoView({ behavior: "smooth" }); };
 
 const data = await loadData();
 const store = createStore({ mode: DEFAULT_MODE, level: "cells", block: null, focus: null, place: null,
@@ -79,12 +82,21 @@ store.subscribe((state, prev) => {
       if (store.get().cliffs === state.cliffs) setCliffs(map, state.cliffs, { center, covered: mapCover(map) });
     });
   }
-  history.replaceState(null, "", state.block ? `#${state.block}` : location.pathname + location.search);
+  syncUrl(state, prev);
 });
+
+// The URL names the open block. Closing it is a step of its own, so Back reopens the block
+// instead of landing on an entry that looks the same as the one before it.
+function syncUrl(state, prev) {
+  if (state.block ? location.hash === `#${state.block}` : !location.hash) return;
+  const url = state.block ? `#${state.block}` : location.pathname + location.search;
+  if (!state.block && prev.block) history.pushState(null, "", url);
+  else history.replaceState(null, "", url);
+}
 
 // The panel shows the open block, or the searched parcel on no block, or nothing.
 async function drawPanel(state) {
-  if (state.place) showPanel(() => renderParcel(panel, state.place, { onClose: () => store.set({ place: null }) }));
+  if (state.place) showPanel(() => renderParcel(panel, state.place, { onClose: dismissPanel }));
   else await drawBlock(state);
 }
 
@@ -100,7 +112,7 @@ async function drawBlock({ block: key, focus }) {
   const now = store.get();
   if (now.block !== key || now.focus !== focus || now.place) return; // superseded meanwhile
   showPanel(block && (() => renderBlock(panel, block, {
-    onClose: () => store.set({ block: null, focus: null }), focus, mode: houseMode(now.mode) })));
+    onClose: dismissPanel, focus, mode: houseMode(now.mode) })));
 }
 
 // Frames the open block once the panel is up, so the fit clears the part of the map it covers.
@@ -152,12 +164,23 @@ map?.on("load", () => {
 createSearch($("#q"), $("#q-list"), data.searchEntries, (entry) => {
   if (entry.block) openBlock(entry.block, { focus: entry.addr });
   else showPlace(entry);
-  if (phone.matches) $(".stage").scrollIntoView({ behavior: "smooth" });
+  bringUp($(".stage"));
 });
+
+// Tour stops are plain #block-key links: the browser adds the history entry and the hashchange
+// handler below opens the block, so stepping, Back and a shared link all take one path.
+const tour = $("#tour");
+createTour(tour, { stops: data.tour?.stops ?? [], store, onStep: () => bringUp(tour) });
 
 window.addEventListener("hashchange", () => {
   const key = blockFromHash();
-  if (key && key !== store.get().block) openBlock(key);
+  if (!key) closePanel();
+  else if (key !== store.get().block) openBlock(key);
+});
+
+// Escape closes the panel, except while the search field has it (it closes the suggestions).
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !panel.hidden && !e.target.closest?.(".search")) dismissPanel();
 });
 
 // Share links are #<block-key>; older links used #b=<block-key>.
@@ -174,6 +197,22 @@ async function openBlock(key, { focus = null, animate = true } = {}) {
   if (!block || ticket !== opening) return;
   store.set({ block: block.key, focus, place: null });
   fitToBlock(block.key, { animate });
+}
+
+// Closes the panel, block or searched place; supersedes a block still loading.
+function closePanel() {
+  opening++;
+  store.set({ block: null, focus: null, place: null });
+}
+
+// The reader's own close (×, Escape). Focus that was in the panel goes to the head of the rail,
+// where the tour's start link has just come back (the search field when there is no tour).
+function dismissPanel() {
+  const hadFocus = panel.contains(document.activeElement);
+  closePanel();
+  if (!hadFocus) return;
+  const lead = tour.hidden ? null : tour.querySelector("a[href]:not([hidden])");
+  (lead ?? $("#q")).focus();
 }
 
 // A searched address outside any block: close the open block and pin the address.

@@ -11,12 +11,12 @@ export function createRail(root, { meta, revenue, fairness, store }) {
     headline(meta.totals),
     neighborhoods(fairness),
     section("Where the money would go", moneySplit(meta.totals.gapLevy, revenue)),
-    section("Typical house tax, by year the tax was set", chart),
+    section("Typical tax on value, by year the tax was set", chart),
   ].filter(Boolean));
 
   const { billByYear } = meta;
   const drawChart = (state) => chart.replaceChildren(columnChart({
-    title: "Median yearly tax for single-family houses, by assessment base year",
+    title: "Median tax on value for single-family houses, by assessment base year",
     data: { labels: billByYear.labels.map(shortYears), values: billByYear.median,
       notes: billByYear.count.map((n) => `${count(n)} houses`) },
     selected: state.pinned ? billByYear.ranges.findIndex((r) => r[0] === state.pinned[0]) : null,

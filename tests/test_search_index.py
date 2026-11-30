@@ -35,6 +35,11 @@ class Entry(unittest.TestCase):
         e = search_index.entry(parcel("12 Elm St", ex=True, units=4, kind="a"))
         self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, None, "a", None, None, None, 4])
 
+    def test_carries_no_estimate_reason(self):
+        e = search_index.entry(parcel("12 Elm St", nq="built"))
+        self.assertEqual(e[-1], "built")
+        self.assertIsNone(e[7])
+
     def test_label_without_city(self):
         self.assertEqual(search_index.entry(parcel("12 Elm St", city=""))[0], "12 Elm St")
 

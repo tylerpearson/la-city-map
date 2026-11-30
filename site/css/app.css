@@ -46,6 +46,30 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
 #q-list li.active, #q-list li:hover { background: var(--wash); }
 #q-list li span { color: var(--ink-3); }
 
+/* ---------- tour ---------- */
+/* One slot under the search field: the start link, or the open stop. It keeps its height while
+   content/tour.json loads, so nothing below it jumps. */
+.tour { min-height: 40px; }
+.tour a { color: var(--ink); text-decoration: none; }
+.tour-start, .tour-stop { background: var(--wash); border-radius: 10px; }
+.tour-start { display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 14px; font-weight: 600; }
+/* One drawn chevron for the start link and both steps: a glyph sits low in the row. */
+.tour-start::after, .tour-step::before {
+  content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 2px 0 0;
+  transform: translateX(-1px) rotate(45deg);
+}
+.tour-start::after { color: var(--ink-3); }
+.tour-step.back::before { transform: translateX(1px) rotate(-135deg); }
+.tour-start:hover { background: var(--rule); }
+.tour-stop { padding: 0 2px 12px 14px; }
+.tour-bar { display: flex; align-items: center; height: 40px; }
+.tour-place { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tour-count { margin: 0 6px; color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tour-step { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; }
+.tour-step[href]:hover { background: var(--rule); }
+.tour-step:not([href]) { color: var(--ink-3); opacity: 0.4; }
+.tour-line { margin: 0; padding-right: 12px; color: var(--ink-2); font-size: 13.5px; line-height: 1.45; text-wrap: pretty; }
+
 .stat { padding: 6px 0 18px; border-bottom: 1px solid var(--rule); }
 .stat-value { font: 700 44px/1 var(--sans); letter-spacing: -0.03em; }
 .stat-label { margin-top: 6px; color: var(--ink-2); font-size: 13px; }
@@ -259,6 +283,10 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
   .rail-body { order: 2; }
   .rail-head { padding: 16px; }
   .rail-head h1 { font-size: 24px; }
+  .tour { min-height: 44px; scroll-margin-top: 16px; }
+  .tour-start, .tour-bar { height: 44px; }
+  .tour-step { width: 44px; height: 44px; }
+  .tour-stop { padding-right: 0; }
   .stage { height: auto; display: flex; flex-direction: column; }
   .map-frame { position: relative; inset: auto; height: 62vh; }
   .block-open .map-frame { order: 1; height: 34vh; }
@@ -269,7 +297,8 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
   .rail-source { display: flex; align-items: center; margin: 0 0 4px; }
   .legend { top: auto; bottom: 12px; right: 12px; left: 12px; max-width: none; padding: 4px 10px 4px 4px; gap: 4px; }
   .legend .seg button { min-height: 40px; padding: 4px 6px; }
-  .legend .scale { grid-template-columns: minmax(0, 1fr) auto; padding-left: 6px; }
+  .legend .scale, .row-key .scale { grid-template-columns: minmax(0, 1fr) auto; }
+  .legend .scale { padding-left: 6px; }
   .map-tools { left: 12px; top: 12px; right: 12px; }
   #q-list li { display: flex; align-items: center; min-height: 40px; }
   .map-tools .tool { min-height: 40px; min-width: 40px; }

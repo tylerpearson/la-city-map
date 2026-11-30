@@ -1,0 +1,144 @@
+"""quality: houses whose estimate the roll can't support (placeholder value, size on record,
+assessed below market when built). Cases follow the journalist review's examples, as synthetic
+records."""
+import unittest
+from types import SimpleNamespace
+
+from tests import _path  # noqa: F401
+import quality
+
+ASSESSED = 887_511
+RATIOS = {1975: 2.0, 2007: 1.0, 1990: 1.0}
+
+
+def house(*, sqft=1500, comp_sqft=1500.0, excess=1.0, by=1975, yb=1957, bd=3, ba=2, assessed=ASSESSED):
+    """A comp-priced house whose estimate is `excess` times typical for its base year."""
+    mkt = round(excess * RATIOS.get(by, 1.0) * assessed)
+    props = {"kind": "h", "by": by, "yb": yb, "sqft": sqft, "bd": bd, "ba": ba, "tax": 1000,
+             "tpsf": round(1000 / sqft, 2), "mkt": mkt, "mktTax": mkt // 100, "gap": mkt // 100 - 1000}
+    return SimpleNamespace(props=props, comp_sqft=comp_sqft, assessed=assessed)
+
+
+def cohort(by):
+    """Typical houses of base year `by`, so flag() finds the ratio RATIOS gives it."""
+    return [house(by=by, yb=None) for _ in range(5)]
+
+
+class YearRatios(unittest.TestCase):
+    def test_median_per_year(self):
+        houses = [house(by=1980, excess=e) for e in (1.0, 2.0, 4.0)] + [house(by=1990)]
+        houses.append(house(by=1980, excess=100.0, assessed=10))  # a placeholder: not in the cohort
+        ratios = quality.year_ratios(houses)
+        self.assertAlmostEqual(ratios[1980], 2.0, places=4)
+        self.assertAlmostEqual(ratios[1990], 1.0, places=4)
+
+    def test_market_sales_set_recent_level(self):
+        # Recent sales at market (their own estimate) outnumber the transfers priced from comps,
+        # so a 2025 house is measured against market level, not the transfers'.
+        sales = [house(by=2025, yb=None, excess=1.0, comp_sqft=None) for _ in range(5)]
+        transfers = [house(by=2025, yb=None, excess=8.0) for _ in range(3)]
+        self.assertAlmostEqual(quality.year_ratios(sales + transfers)[2025], 1.0, places=3)
+
+
+class Assessed(unittest.TestCase):
+    def test_placeholder_flagged(self):
+        # Land $5 and improvements $5: tax $0 against a full estimate.
+        p = house(assessed=10, by=2023, yb=2004)
+        p.props.update(mkt=2_500_000, mktTax=25_000, gap=25_000, tax=0, tpsf=0.0)
+        counts = quality.flag([p] + cohort(2023))
+        self.assertEqual(counts["assessed"], 1)
+        self.assertEqual(p.props["nq"], "assessed")
+        for key in ("mkt", "mktTax", "gap"):
+            self.assertNotIn(key, p.props)
+        self.assertIn("tpsf", p.props)
+
+    def test_at_floor_kept(self):
+        self.assertIsNone(quality.reason(house(assessed=quality.ASSESSED_FLOOR), RATIOS))
+
+    def test_market_sale_never_flagged(self):
+        self.assertIsNone(quality.reason(house(assessed=10, comp_sqft=None), RATIOS))
+
+
+class Size(unittest.TestCase):
+    def test_mistyped_size_flagged(self):
+        # A 1957 house recorded at 78,280 sq ft, priced at $72M against $887,511 assessed.
+        p = house(sqft=78_280, comp_sqft=1500.0, bd=3, ba=2)
+        p.props.update(mkt=72_000_000, mktTax=720_000, gap=710_000)
+        self.assertEqual(quality.reason(p, RATIOS), "size")
+        counts = quality.flag([p] + cohort(1975))
+        self.assertEqual(counts["size"], 1)
+        for key in ("mkt", "mktTax", "gap", "tpsf"):
+            self.assertNotIn(key, p.props)
+        self.assertEqual(p.props["nq"], "size")
+
+    def test_large_house_with_rooms_kept(self):
+        p = house(sqft=12_000, comp_sqft=1500.0, excess=10.0, bd=6, ba=8)  # 857 sq ft per room
+        self.assertIsNone(quality.reason(p, RATIOS))
+
+    def test_supported_by_assessment_kept(self):
+        self.assertIsNone(quality.reason(house(sqft=78_280, excess=4.9), RATIOS))
+
+    def test_under_three_times_comps_kept(self):
+        self.assertIsNone(quality.reason(house(sqft=4350, comp_sqft=1500.0, excess=40.0, bd=1, ba=1), RATIOS))
+
+    def test_no_rooms_on_record_flagged(self):
+        self.assertEqual(quality.reason(house(sqft=9000, excess=6.0, bd=None, ba=0), RATIOS), "size")
+
+
+class Built(unittest.TestCase):
+    def test_price_restricted_new_house_flagged(self):
+        # Built 2006, first assessed 2007 at a fraction of what its base year implies.
+        p = house(by=2007, yb=2006, excess=7.6)
+        counts = quality.flag([p] + cohort(2007))
+        self.assertEqual(counts["built"], 1)
+        self.assertEqual(p.props["nq"], "built")
+        for key in ("mkt", "mktTax", "gap"):
+            self.assertNotIn(key, p.props)
+        self.assertIn("tpsf", p.props)
+
+    def test_not_first_assessment_kept(self):
+        self.assertIsNone(quality.reason(house(by=2007, yb=2004, excess=7.6), RATIOS))
+
+    def test_1975_base_kept(self):
+        self.assertIsNone(quality.reason(house(by=1975, yb=1974, excess=7.6), RATIOS))
+
+    def test_below_cutoff_kept(self):
+        self.assertIsNone(quality.reason(house(by=2007, yb=2006, excess=2.9), RATIOS))
+
+    def test_base_year_before_built_kept(self):
+        self.assertIsNone(quality.reason(house(by=2007, yb=2009, excess=7.6), RATIOS))
+
+    def test_large_house_size_bias_kept(self):
+        # 2.2 times its comps: the estimate runs about 1.41 times high, so 3.1 is about 2.2.
+        self.assertIsNone(quality.reason(house(by=2007, yb=2006, sqft=3300, excess=3.1), RATIOS))
+        self.assertEqual(quality.reason(house(by=2007, yb=2006, sqft=3300, excess=4.4), RATIOS), "built")
+
+    def test_small_house_size_bias_flagged(self):
+        # Half its comps' size: the estimate runs about 0.71 times low, so 2.5 is about 3.5.
+        self.assertEqual(quality.reason(house(by=2007, yb=2006, sqft=750, excess=2.5), RATIOS), "built")
+
+    def test_recent_new_house_against_market_level(self):
+        # Built 2023, base year 2024, improvements a fraction of the house: measured against
+        # the 2024 market sales (ratio 1), not the transfers priced from comps (ratio 8).
+        sales = [house(by=2024, yb=None, excess=1.0, comp_sqft=None) for _ in range(5)]
+        transfers = [house(by=2024, yb=None, excess=8.0) for _ in range(3)]
+        p = house(by=2024, yb=2023, excess=5.0)
+        counts = quality.flag(sales + transfers + [p])
+        self.assertEqual(p.props["nq"], "built")
+        self.assertEqual(counts["built"], 1)
+
+
+class NeverFlagged(unittest.TestCase):
+    def test_market_sale(self):
+        p = house(sqft=78_280, excess=40.0, comp_sqft=None)
+        self.assertIsNone(quality.reason(p, RATIOS))
+
+    def test_unknown_base_year(self):
+        p = house(sqft=78_280, excess=40.0)
+        p.props["by"] = None
+        self.assertIsNone(quality.reason(p, RATIOS))
+        self.assertEqual(quality.flag([p]), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

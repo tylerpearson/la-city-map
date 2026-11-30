@@ -1,0 +1,60 @@
+// "Places to start": a short tour of blocks worth opening first, from content/tour.json
+// ({ stops: [{ block, place, line }] }). A stop is a plain #block-key link, so the browser keeps
+// the history and main.js opens it like any shared link. The card holds no state of its own: it
+// shows a stop whenever the open block is one, however it was opened, and the start link otherwise.
+import { h } from "./dom.js";
+import { changed } from "./state.js";
+
+// Where the open block sits in the tour: { index, stop, prev, next }, prev and next being the
+// neighboring stops' block keys (null at either end). Null when the block is not a stop.
+export function tourStep(stops, blockKey) {
+  const index = stops.findIndex((stop) => stop.block === blockKey);
+  if (index < 0) return null;
+  return { index, stop: stops[index], prev: stops[index - 1]?.block ?? null, next: stops[index + 1]?.block ?? null };
+}
+
+export const stepCount = (index, total) => `${index + 1} of ${total}`;
+
+// Draws the card into `root` and keeps it in step with store.block. `onStep` runs when the
+// reader follows one of the card's links. `root` is hidden when there are no stops.
+export function createTour(root, { stops, store, onStep }) {
+  root.hidden = !stops.length;
+  if (!stops.length) return;
+  const link = (attrs, text) =>
+    h("a", { ...attrs, onclick: (e) => e.currentTarget.hasAttribute("href") && onStep() }, text);
+  const start = link({ class: "tour-start", href: `#${stops[0].block}` }, "Places to start");
+  const place = h("span", { class: "tour-place" });
+  const count = h("span", { class: "tour-count" });
+  const prev = link({ class: "tour-step back", role: "link", "aria-label": "Previous place" });
+  const next = link({ class: "tour-step", role: "link", "aria-label": "Next place" });
+  const line = h("p", { class: "tour-line" });
+  const stop = h("div", { class: "tour-stop", "aria-live": "polite" },
+    h("div", { class: "tour-bar" }, place, count, prev, next), line);
+  root.append(start, stop);
+
+  // A step link with no href is the disabled end of the tour.
+  const aim = (a, key) => {
+    if (key) a.setAttribute("href", `#${key}`);
+    else a.removeAttribute("href");
+    a.setAttribute("aria-disabled", String(!key));
+  };
+  const live = (a) => a.hasAttribute("href") && !a.closest("[hidden]");
+
+  const draw = ({ block }) => {
+    const step = tourStep(stops, block);
+    const held = root.contains(document.activeElement) ? document.activeElement : null;
+    start.hidden = !!step;
+    stop.hidden = !step;
+    if (step) {
+      place.textContent = step.stop.place;
+      count.textContent = stepCount(step.index, stops.length);
+      line.textContent = step.stop.line;
+      aim(prev, step.prev);
+      aim(next, step.next);
+    }
+    // Keyboard focus stays in the card when the link it was on goes away.
+    if (held) [held, next, prev, start].find(live)?.focus();
+  };
+  store.subscribe((state, was) => changed(state, was, "block") && draw(state));
+  draw(store.get());
+}

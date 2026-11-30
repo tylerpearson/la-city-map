@@ -1,4 +1,4 @@
-"""Check that site/data/ is one full county build matching the code at HEAD.
+"""Check that site/data/ is one full county build matching the code at HEAD, and that the tour (site/content/tour.json) names only blocks in it.
 
 Usage: python3 -I tools/check_build.py <site/data dir> <DATA_VERSION at HEAD>
 
@@ -13,6 +13,23 @@ from pathlib import Path
 def read_build(path):
     """The `build` field of a JSON file (None when it has none)."""
     return json.loads(path.read_text()).get("build")
+
+
+def tour_errors(data):
+    """Problems with the tour (site/content/tour.json, beside `data`): every stop must name, by
+    its exact key, a block this build has."""
+    path = data.parent / "content" / "tour.json"
+    try:
+        keys = [str(stop["block"]) for stop in json.loads(path.read_text())["stops"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ["content/tour.json is missing or is not {stops: [{block, ...}]}"]
+    errors = []
+    for key in keys:
+        name = f"blocks/{key.rsplit('-', 1)[-1]}.json"
+        zip_file = data / name
+        if not zip_file.is_file() or key not in json.loads(zip_file.read_text()):
+            errors.append(f"tour stop {key} is not in {name}; fix site/content/tour.json or the build")
+    return errors
 
 
 def check(data, want):
@@ -44,6 +61,7 @@ def check(data, want):
     if fairness.is_file() and mtime("tracts.geojson") > mtime("fairness.json"):
         errors.append("tracts.geojson is newer than fairness.json (census.py ran after fairness.py); "
                       "rerun pipeline/fairness.py")
+    errors += tour_errors(data)
     if build.get("dirty"):
         warnings.append(f"build {bid} was made with uncommitted pipeline changes on {build.get('source')}")
     return errors, warnings

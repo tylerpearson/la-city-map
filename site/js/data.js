@@ -1,7 +1,8 @@
 // Loads the site's JSON. Generated pipeline outputs live in data/ (docs/county-architecture.md);
 // hand-built, cited content lives in content/. meta and the search index load up front, and
-// the optional files (content, fairness) resolve to null when missing. Blocks load one ZIP
-// file at a time and search one shard at a time, each fetched on first need and cached.
+// the optional files (content, the tour among them, and fairness) resolve to null when missing.
+// Blocks load one ZIP file at a time and search one shard at a time, each fetched on first need
+// and cached.
 // Parcel and cell shapes stream as tiles in the map.
 const getJSON = (url) => fetch(url).then((r) => {
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
@@ -53,10 +54,11 @@ export function findBlock(blocks, key) {
 const optional = (url) => getJSON(url).catch(() => null);
 
 export async function loadData({ dataDir = "data", contentDir = "content" } = {}) {
-  const [meta, searchIndex, revenue, fairness] = await Promise.all([
+  const [meta, searchIndex, revenue, tour, fairness] = await Promise.all([
     getJSON(`${dataDir}/meta.json`),
     getJSON(`${dataDir}/search/index.json`),
     optional(`${contentDir}/revenue.json`),
+    optional(`${contentDir}/tour.json`),
     optional(`${dataDir}/fairness.json`),
   ]);
   const shards = new Set(searchIndex.shards);
@@ -84,5 +86,5 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
     return (await searchEntries(b.street)).filter((e) => e[3] === b.key).map((e) => [e[1], e[2]]);
   };
 
-  return { meta, revenue, fairness, block, blockPoints, searchEntries };
+  return { meta, revenue, fairness, tour, block, blockPoints, searchEntries };
 }

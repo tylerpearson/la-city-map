@@ -1,6 +1,7 @@
 """One display record per roll row: what kind of property it is, its tax bill, and (for
 comparable houses) its bill at an estimated market value."""
 import math
+import re
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
@@ -12,9 +13,15 @@ import config
 HOUSE_CODES = {"0100", "0101"}
 
 # Attributes carried into the map tiles; everything else lives in the block files.
-TILE_PROPS = ("kind", "addr", "by", "tax", "tpsf", "gap", "blk", "ex", "units", "oo")
+TILE_PROPS = ("kind", "addr", "by", "tax", "tpsf", "gap", "blk", "ex", "units", "hox", "nq")
 
 DEFAULT_TRA = "00004"  # City of Los Angeles, used when a parcel's rate area is unknown
+
+# A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales wasn't set
+# by a sale at market (a base-value transfer, a family transfer): it is left out of the comps. 0.25
+# is the top of the trough between the county's two modes of that ratio. A sale with fewer than
+# COMPS_K others in reach is kept: too few to judge it by.
+NON_MARKET_SHARE = 0.25
 
 
 # ---------- row helpers ----------
@@ -42,6 +49,7 @@ def address(row):
              (row["SitusDirection"] or "").strip(), (row["SitusStreet"] or "").strip()]
     unit = (row["SitusUnit"] or "").strip()
     text = " ".join(p for p in parts if p).title()
+    text = re.sub(r"(?<=\d)[A-Za-z]+", lambda m: m[0].lower(), text)  # "6Th St" -> "6th St"
     return f"{text} #{unit}" if unit else text
 
 
@@ -60,7 +68,7 @@ def kind_of(row):
     return {"R-I": "a", "C/I": "c"}.get(row["UseType"], "o")
 
 
-def owner_occupied(row):
+def claims_homeowners_exemption(row):
     """The roll's homeowner's exemption, which an owner claims on the home they live in.
     (RecordingDate can't show a transfer without a reset: it also moves on refinances.)"""
     return (row["Roll_HomeOwnersExemp"] or 0) > 0
@@ -98,7 +106,9 @@ class Parcel:
     house_no: int | None
     city: str
     center: tuple | None = None        # (lon, lat)
-    sale_ppsf: float | None = None     # assessed $/sqft when this is a recent house sale
+    sale_ppsf: float | None = None     # assessed $/sqft when this is a recent house sale at market
+    assessed: int = 0                  # land + improvements, before exemptions
+    comp_sqft: float | None = None     # median sq ft of the sales that priced it
 
 
 def from_row(row, rates):
@@ -118,8 +128,8 @@ def from_row(row, rates):
     sale_ppsf = None
     if props["kind"] == "h":
         props["remod"] = remodeled(row)
-        if owner_occupied(row):
-            props["oo"] = 1  # left out when false, to keep tiles and block files small
+        if claims_homeowners_exemption(row):
+            props["hox"] = 1  # left out when false, to keep tiles and block files small
         key = block_key(row)
         if key:
             props["blk"] = key
@@ -130,54 +140,79 @@ def from_row(row, rates):
         ain=row["AIN"], props=props, rate=rate,
         sort_key=(row["SitusStreet"] or "", row["SitusHouseNo"] or 0, row["AIN"]),
         house_no=row["SitusHouseNo"], city=city(row),
-        center=(lon, lat) if lon and lat else None, sale_ppsf=sale_ppsf,
+        center=(lon, lat) if lon and lat else None, sale_ppsf=sale_ppsf, assessed=assessed(row),
     )
 
 
 # ---------- market estimate ----------
 
 class MarketEstimator:
-    """Median assessed $/sqft of the K nearest recent house sales, on a coarse grid."""
+    """Median assessed $/sqft of the K nearest recent house sales, on a coarse grid. A recent base
+    year far below its neighbors' (NON_MARKET_SHARE) is not a sale at market: it is dropped from
+    the comps (its sale_ppsf becomes None) and the house is estimated like any other."""
 
     CELL = 0.004  # degrees, roughly 400 m
 
     def __init__(self, parcels):
-        self.grid = defaultdict(list)
-        self.count = 0
-        for p in parcels:
-            if p.sale_ppsf is not None and p.center:
-                self.grid[self._cell(p.center)].append((p.center, p.sale_ppsf))
-                self.count += 1
         self.kx = math.cos(math.radians(34.1))
+        candidates = [p for p in parcels if p.sale_ppsf is not None and p.center]
+        everyone = self._grid(candidates)
+        # Each sale is judged against all candidates in one pass, so the result doesn't depend
+        # on order.
+        rejected = [p for p in candidates if self._non_market(everyone, p)]
+        for p in rejected:
+            p.sale_ppsf = None
+        self.non_market = len(rejected)
+        kept = [p for p in candidates if p.sale_ppsf is not None]
+        self.grid = self._grid(kept)
+        self.count = len(kept)
 
     def _cell(self, c):
         return int(c[0] // self.CELL), int(c[1] // self.CELL)
 
-    def ppsf(self, c):
+    def _grid(self, sales):
+        grid = defaultdict(list)
+        for p in sales:
+            grid[self._cell(p.center)].append(p)
+        return grid
+
+    def _nearest(self, grid, c, skip=None):
+        """The COMPS_K sales nearest c, nearest first, leaving out `skip`."""
         cx, cy = self._cell(c)
         for reach in (1, 2, 4):
             near = [p for dx in range(-reach, reach + 1) for dy in range(-reach, reach + 1)
-                    for p in self.grid.get((cx + dx, cy + dy), ())]
+                    for p in grid.get((cx + dx, cy + dy), ()) if p is not skip]
             if len(near) >= config.COMPS_K:
                 break
+        near.sort(key=lambda p: ((c[0] - p.center[0]) * self.kx) ** 2 + (c[1] - p.center[1]) ** 2)
+        return near[: config.COMPS_K]
+
+    def _non_market(self, grid, sale):
+        near = self._nearest(grid, sale.center, skip=sale)
+        return len(near) >= config.COMPS_K and sale.sale_ppsf < NON_MARKET_SHARE * statistics.median(p.sale_ppsf for p in near)
+
+    def comps(self, c):
+        """(median $/sqft, median sq ft) of the sales nearest c, or None when there are none."""
+        near = self._nearest(self.grid, c)
         if not near:
             return None
-        near.sort(key=lambda p: ((c[0] - p[0][0]) * self.kx) ** 2 + (c[1] - p[0][1]) ** 2)
-        return statistics.median(v for _, v in near[: config.COMPS_K])
+        return (statistics.median(p.sale_ppsf for p in near),
+                statistics.median(p.props["sqft"] for p in near))
 
     def apply(self, parcel):
         """Add the market value, the bill at that value and the gap to a comparable house. A
-        house whose tax was set recently already pays about a new buyer's tax: its own taxable
-        value is the market value and its gap is 0."""
+        house whose tax was set by a recent sale at market already pays about a new buyer's tax:
+        its own taxable value is the market value and its gap is 0."""
         props = parcel.props
         if props["kind"] != "h" or not parcel.center or parcel.rate <= 0:  # a few rate areas list no rate
             return
-        if props["by"] and props["by"] >= config.RECENT_SALE_FROM:
+        if parcel.sale_ppsf is not None:
             props["mkt"] = int(round(props["tax"] / parcel.rate, -3))
             props["mktTax"], props["gap"] = props["tax"], 0
             return
-        ppsf = self.ppsf(parcel.center)
-        if ppsf:
+        comps = self.comps(parcel.center)
+        if comps and comps[0]:
+            ppsf, parcel.comp_sqft = comps
             props["mkt"] = int(round(ppsf * props["sqft"], -3))
             props["mktTax"] = round(props["mkt"] * parcel.rate)
             props["gap"] = props["mktTax"] - props["tax"]

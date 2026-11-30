@@ -1,0 +1,18 @@
+{
+  "stops": [
+    { "block": "6th-st-400-even-90266", "place": "Manhattan Beach",
+      "line": "Houses still taxed on seventies values sit a few doors from a recent buyer who pays many times more." },
+    { "block": "monteith-dr-3700-odd-90043", "place": "View Park",
+      "line": "The largest house on this block pays far less tax than the smaller one its newest buyer owns." },
+    { "block": "sunny-heights-dr-1900-even-90065", "place": "Mount Washington",
+      "line": "Two houses here have the same floor area, and the one sold later pays many times the tax." },
+    { "block": "e-5th-st-3400-odd-90063", "place": "Boyle Heights",
+      "line": "Tax here was set anywhere from the seventies to this decade, and later dates mostly mean higher tax." },
+    { "block": "w-153rd-st-1400-odd-90220", "place": "Compton",
+      "line": "The three newest buyers on this block pay more tax than all their neighbors combined." },
+    { "block": "danby-ave-9300-odd-90670", "place": "Santa Fe Springs",
+      "line": "Nearly every house here is taxed on a seventies value, so the block pays far less than new buyers would." },
+    { "block": "firenze-st-41700-even-93536", "place": "Lancaster",
+      "line": "Every house here was built this century, and the block as a whole pays about what new buyers would." }
+  ]
+}

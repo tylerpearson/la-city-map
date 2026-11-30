@@ -6,9 +6,9 @@ import { h } from "./dom.js";
 
 // Each parcel fact as [value, words after it], or null when the parcel lacks it.
 const PARCEL_FACTS = {
-  tax: (p) => (p.tax == null ? null : [money(p.tax), " a year"]),
+  tax: (p) => (p.tax == null ? null : [money(p.tax), " tax on value"]),
   by: (p) => (p.by == null ? null : [`Tax set in ${MODES.year.format(p.by)}`, ""]),
-  gap: (p) => (p.gap == null ? null : gapWords(p.gap)),
+  gap: (p) => (p.gap != null ? gapWords(p.gap) : p.nq ? ["Not estimated", ""] : null),
   tpsf: (p) => (p.tpsf == null ? null : [MODES.tpsf.format(p.tpsf), " tax per sq ft"]),
 };
 
@@ -24,7 +24,7 @@ export function tipContent(f, mode) {
   if (f.type === "cell") return factsTip(CELL_FACTS, f, scaleFor(mode, "cells").prop, `${count(f.n)} parcels`);
   if (f.ex) return [h("strong", {}, f.addr || "—"), h("span", {}, "Exempt")];
   return factsTip(PARCEL_FACTS, f, MODES[mode].prop, `${f.addr || "—"} · ${kindLabel(f.kind, f.units)}`,
-    f.oo ? "Owner lives here" : null);
+    f.hox ? "Homeowner's exemption" : null);
 }
 
 // The fact for `lead` in bold, then the feature's other facts, then the `after` lines.

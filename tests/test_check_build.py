@@ -12,13 +12,17 @@ sys.path.insert(0, str(ROOT / "tools"))
 import check_build  # noqa: E402
 
 BID = "20261130T000000Z"
+STOP = "n-elm-st-100-even-90001"
 
 
 class Gate(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.data = Path(self._tmp.name)
-        (self.data / "parcels").mkdir()
+        site = Path(self._tmp.name)
+        self.data = site / "data"
+        self.tour = site / "content" / "tour.json"
+        for d in (self.data / "parcels", self.data / "blocks", self.tour.parent):
+            d.mkdir(parents=True)
         self.clock = 1_000_000
         # The documented order: build, tiles, census, fairness.
         self.write("meta.json", {"build": {"id": BID, "dataVersion": 3, "bbox": None, "dirty": False}})
@@ -26,6 +30,8 @@ class Gate(unittest.TestCase):
         self.write("cells.pmtiles", b"")
         self.write("tracts.geojson", {})
         self.write("fairness.json", {"build": BID})
+        self.write("blocks/90001.json", {STOP: {}})
+        self.write_tour([STOP])
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -38,6 +44,9 @@ class Gate(unittest.TestCase):
             path.write_text(json.dumps(body))
         self.clock += 10
         os.utime(path, (self.clock, self.clock))
+
+    def write_tour(self, keys):
+        self.tour.write_text(json.dumps({"stops": [{"block": key} for key in keys]}))
 
     def errors(self):
         return check_build.check(self.data, 3)[0]
@@ -86,6 +95,26 @@ class Gate(unittest.TestCase):
         errors, warnings = check_build.check(self.data, 3)
         self.assertEqual(errors, [])
         self.assertIn("uncommitted pipeline changes on abc", warnings[0])
+
+    def test_tour_stop_not_in_its_zip_file(self):
+        self.write("blocks/90001.json", {"s-elm-st-100-even-90001": {}})
+        self.assertRefused(f"tour stop {STOP} is not in blocks/90001.json")
+
+    def test_tour_stop_needs_its_exact_key(self):
+        self.write_tour(["elm-st-100-even-90001"])
+        self.assertRefused("tour stop elm-st-100-even-90001 is not in blocks/90001.json")
+
+    def test_tour_stop_in_a_zip_with_no_file(self):
+        self.write_tour(["n-elm-st-100-even-90002"])
+        self.assertRefused("is not in blocks/90002.json")
+
+    def test_tour_missing_or_malformed(self):
+        for body in ("{", "[]", '{"stops": [{}]}'):
+            with self.subTest(body=body):
+                self.tour.write_text(body)
+                self.assertRefused("content/tour.json is missing or is not")
+        self.tour.unlink()
+        self.assertRefused("content/tour.json is missing or is not")
 
 
 if __name__ == "__main__":

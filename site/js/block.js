@@ -1,10 +1,10 @@
 // "Same street, different bill": one side of a block. Two receipts set the houses with the lowest
-// and highest tax per square foot against each other, each worked as yearly tax ÷ size; the row
-// below draws every house as a bar of its yearly tax inside an outline of a new buyer's tax. A
+// and highest tax per square foot against each other, each worked as tax on value ÷ size; the row
+// below draws every house as a bar of its tax on value inside an outline of a new buyer's tax. A
 // table carries the same values.
 import { colorFor, MODES } from "./scales.js";
 import { scale } from "./legend.js";
-import { money, estimate, gapWords, perSqft, times, taxYear, blockTitle, count } from "./format.js";
+import { money, newBuyerTax, gapWords, perSqft, times, taxYear, blockTitle, count } from "./format.js";
 import { h, s } from "./dom.js";
 
 const houseNumber = (addr) => addr.split(" ")[0];
@@ -59,9 +59,9 @@ function blockGap(houses) {
 // The pair the receipts compare: the lowest and highest tax per square foot on the block, so a
 // big house is never set against a small one on size alone. `ratio` is how many times more the
 // higher one pays per square foot. With fewer than two sized houses, the lowest and highest
-// bills, with no multiple.
+// bills, with no multiple. A house whose size on record is left out (no `tpsf`) is not compared.
 export function receiptPair(houses) {
-  const sized = houses.filter((x) => x.tax != null && x.sqft > 0).sort((a, b) => rate(a) - rate(b));
+  const sized = houses.filter((x) => x.tpsf != null && x.tax != null && x.sqft > 0).sort((a, b) => rate(a) - rate(b));
   if (sized.length >= 2) {
     const low = sized[0];
     const high = sized.at(-1);
@@ -71,18 +71,18 @@ export function receiptPair(houses) {
   return { low: byTax[0], high: byTax.at(-1), ratio: null };
 }
 
-// Each receipt works the sum the multiple compares: yearly tax ÷ size = tax per square foot.
+// Each receipt works the sum the multiple compares: tax on value ÷ size = tax per square foot.
 function receipts({ low, high, ratio }) {
   const line = (k, v) => h("div", { class: "line" }, h("span", {}, k), h("span", {}, v));
   // The shadow sits on the outer box: the torn-edge mask on the paper would clip it.
   const receipt = (x) => h("article", { class: "receipt" }, h("div", { class: "paper" },
     h("h3", {}, x.addr),
     line("Tax set in", taxYear(x.by, { short: true })),
-    line("Yearly tax", money(x.tax)),
+    line("Tax on value", money(x.tax)),
     line("÷ Size", `${count(x.sqft)} sq ft`),
     h("div", { class: "total" },
       h("span", {}, "= Per sq ft"),
-      h("strong", {}, x.sqft > 0 && x.tax != null ? perSqft(rate(x)) : "—"))));
+      h("strong", {}, x.tpsf != null && x.sqft > 0 ? perSqft(rate(x)) : "—"))));
   return h("div", { class: "receipts" },
     receipt(low),
     ratio != null && low !== high ? h("div", { class: "times" }, times(ratio), h("span", {}, "more per sq ft")) : null,
@@ -99,14 +99,14 @@ function yourHouse(houses, focus) {
   const fig = (label, value) => h("div", { class: "fig" }, h("span", {}, label), h("strong", {}, value));
   return h("div", { class: "yours" },
     h("div", { class: "yours-addr" }, mine.addr),
-    fig("Pays now", money(mine.tax)),
+    fig("Tax on value", money(mine.tax)),
     fig("Tax set in", taxYear(mine.by)),
     fig("Block typical", money(mid)),
-    fig("New buyer would pay", estimate(mine.mktTax)));
+    fig("New buyer would pay", newBuyerTax(mine)));
 }
 
-// `oo` is left out when false.
-const ownerLives = (x) => (x.oo ? "Yes" : "No");
+// `hox` is left out when false.
+const exemption = (x) => (x.hox ? "Yes" : "No");
 
 // Clean axis steps so ticks read 0 / 10K / 20K.
 function ticksFor(max) {
@@ -125,7 +125,7 @@ function barPath(x, y, w, hgt) {
   return `M${x} ${y + hgt}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + hgt}Z`;
 }
 
-// Each house is a small base with its yearly tax as a bar standing on it, colored by the mode.
+// Each house is a small base with its tax on value as a bar standing on it, colored by the mode.
 // A new buyer's tax is an outline of the same width, so the break is the empty part of the box.
 function drawRow(wrap, houses, { pair, focus, mode }) {
   const AXIS = 40;
@@ -141,7 +141,7 @@ function drawRow(wrap, houses, { pair, focus, mode }) {
   const y = (v) => barBase - (v / maxVal) * barMax;
 
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "row", role: "group",
-    "aria-label": `Estimated yearly property tax for ${houses.length} houses` });
+    "aria-label": `Tax on value for ${houses.length} houses` });
   const tip = h("div", { class: "tip", hidden: true });
   wrap.append(tip, svg);
 
@@ -166,7 +166,7 @@ function drawRow(wrap, houses, { pair, focus, mode }) {
     const labeled = house === pair.low || house === pair.high || house.addr === focus;
 
     const g = s("g", { class: house.addr === focus ? "house focus" : "house", tabindex: 0,
-      "aria-label": `${house.addr}, ${money(house.tax)} a year` },
+      "aria-label": `${house.addr}, ${money(house.tax)} tax on value` },
       s("rect", { x: bx - 3, y: barBase, width: bw + 6, height: ground - barBase, rx: 1.5, class: "base" }),
       s("path", { d: barPath(bx, y(tax), bw, Math.max(2, barBase - y(tax))), class: "bar",
         fill: colorFor(mode, house[MODES[mode].prop]) }),
@@ -203,17 +203,17 @@ function drawRow(wrap, houses, { pair, focus, mode }) {
 function tooltip(house) {
   const row = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
   return [
-    h("div", { class: "tip-value" }, money(house.tax), h("span", {}, " a year")),
+    h("div", { class: "tip-value" }, money(house.tax), h("span", {}, " tax on value")),
     h("div", { class: "tip-label" }, house.addr),
     h("dl", {},
       row("Tax set in", taxYear(house.by)),
-      row("New buyer's tax", estimate(house.mktTax)),
-      row("Per sq ft", house.sqft > 0 && house.tax != null ? perSqft(rate(house)) : "—")),
+      row("New buyer's tax", newBuyerTax(house)),
+      row("Per sq ft", house.tpsf != null ? perSqft(house.tpsf) : "—")),
   ];
 }
 
 function houseTable(houses, focus) {
-  const cols = ["Address", "Tax now", "New buyer's tax", "Tax set in", "Built", "Sq ft", "Owner lives here"];
+  const cols = ["Address", "Tax on value", "New buyer's tax", "Tax set in", "Built", "Sq ft", "Homeowner's exemption"];
   return h("div", { class: "table-wrap" },
     h("table", {},
       h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col" }, c)))),
@@ -221,9 +221,9 @@ function houseTable(houses, focus) {
         h("tr", { class: x.addr === focus ? "focus" : null },
           h("th", { scope: "row" }, x.addr),
           h("td", {}, money(x.tax)),
-          h("td", {}, estimate(x.mktTax)),
+          h("td", {}, newBuyerTax(x)),
           h("td", {}, taxYear(x.by)),
           h("td", {}, built(x)),
           h("td", {}, count(x.sqft)),
-          h("td", {}, ownerLives(x)))))));
+          h("td", {}, exemption(x)))))));
 }

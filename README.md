@@ -15,6 +15,8 @@ python3 -I pipeline/fairness.py   # site/data/fairness.json; adds the break per 
 `fairness.py` adds to `tracts.geojson` in place, so run it again after every `census.py` run.
 
 `pipeline/config.py` holds the area, roll year, tax rates by tax rate area, and comp settings.
+The data-quality rules (non-market base years in `parcels.py`, houses with no estimate in
+`pipeline/quality.py`) have their constants beside them; `site/method.html` explains each.
 `pipeline/tiles.sh` needs `tippecanoe` and `pmtiles` on the path. `docs/county-architecture.md`
 describes every output file.
 

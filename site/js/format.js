@@ -8,6 +8,9 @@ export const count = (n) => (n == null ? "—" : num.format(n));
 // An estimate, rounded to the nearest $100 so it doesn't claim to-the-dollar accuracy: "~$9,000".
 export const estimate = (n) => (n == null ? "—" : `~${usd.format(Math.round(n / 100) * 100)}`);
 
+// A house's new buyer's tax, or why it has none (`nq`: the roll can't support an estimate).
+export const newBuyerTax = (x) => (x.nq ? "Not estimated" : estimate(x.mktTax));
+
 // A yearly gap against a new buyer's tax, as [amount, words after it].
 export function gapWords(gap, buyers = "a new buyer") {
   if (Math.abs(gap) < 50) return [`About what ${buyers} would pay`, ""];

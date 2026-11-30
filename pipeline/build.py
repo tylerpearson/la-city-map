@@ -28,6 +28,7 @@ import blocks as block_files  # noqa: E402
 import config  # noqa: E402
 import grid  # noqa: E402
 import parcels as parcel_records  # noqa: E402
+import quality  # noqa: E402
 import search_index  # noqa: E402
 import shapes  # noqa: E402
 import summaries  # noqa: E402
@@ -174,7 +175,10 @@ def main(argv=None):
     market = parcel_records.MarketEstimator(by_ain.values())
     for p in by_ain.values():
         market.apply(p)
-    log(start, f"market: {market.count:,} comps")
+    log(start, f"market: {market.count:,} comps, {market.non_market:,} recent base years not at market")
+    # Before anything reads the estimates: condos, blocks, cells, search and meta.
+    flags = quality.flag(by_ain.values())
+    log(start, "quality: no estimate for " + ", ".join(f"{flags[k]:,} ({k})" for k in quality.REASONS))
 
     # Public ids are opaque sequence numbers, never the AIN.
     ordered = sorted(by_ain.values(), key=lambda p: p.sort_key)
@@ -217,6 +221,7 @@ def main(argv=None):
             "parcels": len(drawn), "blocks": len(faces),
             "totals": summaries.gap_totals(house_parcels),
             "breakdown": summaries.breakdown(houses),
+            "quality": {"nonMarket": market.non_market, **{k: flags[k] for k in quality.REASONS}},
             "billByYear": summaries.bill_by_bucket(houses),
             "byKind": summaries.by_kind(records),
             "tpsfCap": summaries.tpsf_cap(tpsf)}

@@ -24,13 +24,13 @@ All paths are relative to the repo root. `site/data/` is generated and git-ignor
 |---|---|
 | `data/build/parcels.ndjson` | One GeoJSON Feature per drawn parcel per line, with the tile properties below. `"id"` is an opaque integer (never the AIN). |
 | `data/build/cells.ndjson` | One Feature per grid cell (below). |
-| `site/data/meta.json` | Same keys as today (`area`, `rollYear`, `fiscalYear`, `recentSaleFrom`, `comps`, `parcels`, `blocks`, `totals`, `billByYear`, `byKind`, `housesByYear`, `tpsfCap`), now county-wide. |
+| `site/data/meta.json` | Same keys as today (`area`, `rollYear`, `fiscalYear`, `recentSaleFrom`, `comps`, `parcels`, `blocks`, `totals`, `billByYear`, `byKind`, `tpsfCap`), now county-wide; later rounds add `breakdown` and `quality`. |
 | `site/data/blocks/<zip>.json` | `{ "<blockKey>": block }` for every block face whose key ends in that ZIP. The block shape is unchanged from today's `blocks.json`. |
-| `site/data/search/<shard>.json` | An array of `[label, lon, lat, blockKey, kind, tax, by, mktTax, units]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `blockKey` is set only when that block face has a file. |
+| `site/data/search/<shard>.json` | An array of `[label, lon, lat, blockKey, kind, tax, by, mktTax, units, nq]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `blockKey` is set only when that block face has a file. |
 | `site/data/search/index.json` | `{ "shards": ["ab", "car", "avenuej", …] }`, listing the shard files that exist. Names are 2 to 8 characters (1 only for a one-character street); see Search label. |
 
-**Tile properties.** These are today's `TILE_PROPS`, unchanged: `kind, addr, by, tax, tpsf, gap,
-blk, ex, units`.
+**Tile properties.** `TILE_PROPS`: `kind, addr, by, tax, tpsf, gap, blk, ex, units, hox, nq`
+(`hox` and `nq`: see round 3).
 
 **Block key.** `{dir-}{street-slug}-{hundred}-{even|odd}-{zip5}`, where `dir` is the street's
 lower-case N/S/E/W prefix and is left out (with its dash) when the roll has none. The ZIP is
@@ -150,7 +150,8 @@ Two gates:
   equals `DATA_VERSION` at `HEAD`, `parcels/index.json` and `fairness.json` carry the same
   build id, `cells.pmtiles` and `tracts.geojson` are newer than `meta.json`, and
   `tracts.geojson` is no newer than `fairness.json` (a `census.py` run after `fairness.py` drops
-  the tracts' fairness fields). A dirty build only warns. The checks live in
+  the tracts' fairness fields), and every stop in `site/content/tour.json` names, by its exact
+  key, a block in `site/data/blocks/`. A dirty build only warns. The checks live in
   `tools/check_build.py`. The commit message names the build and the commit it was built from.
 - `.github/workflows/pages.yml` fails the deploy unless `site/data/meta.json`'s
   `build.dataVersion` equals the checked-out `DATA_VERSION`; the previous deploy stays live.
@@ -158,12 +159,12 @@ Two gates:
 ## Additions (round 2)
 
 **Parcel tile props** (houses only; omitted when false or unknown):
-- `oo: 1`: the owner lives there (the roll's homeowner's exemption is > 0).
+- `oo: 1`: the roll's homeowner's exemption is > 0 (renamed `hox` in round 3).
 - No transfer flag: `RecordingDate` also moves on refinances and other recorded documents
   (it spikes in the 2020–21 refinance boom, and a quarter of houses have one before their base
   year), so it can't identify inherited houses or transfers without a reset.
 
-**Block house records** in `blocks/<zip>.json` carry the same `oo`.
+**Block house records** in `blocks/<zip>.json` carry the same `oo` (`hox` from round 3).
 
 **New buyer's tax for recent buyers.** A house whose base year is at or after
 `config.RECENT_SALE_FROM` already pays about a new buyer's tax, so its `mktTax` equals its
@@ -174,7 +175,7 @@ Two gates:
   the revenue split.
 - `breakdown`, shaped
   `{ "ownerOccupied": {houses, gap}, "notOwnerOccupied": {houses, gap} }`
-  with summed gaps over houses that have a gap.
+  with summed gaps over houses that have a gap (keys renamed in round 3).
 - `housesByYear` is removed, along with the time-lapse.
 
 **New files.**
@@ -183,9 +184,49 @@ Two gates:
 - `site/content/` is hand-built and tracked: `revenue.json`, plus `history.json` and
   `states.json`, which the site no longer loads (kept as sourced reference data).
   - `revenue.json`: `{ fiscalYear, levy, shares: [{key, label, pct}], note, source: {name, url} }`.
+  - `tour.json`: `{ stops: [{ block, place, line }] }`, the "Places to start" stops; loaded by
+    `data.js`, drawn by `site/js/tour.js`.
   - The site loads these from `content/`, not `data/`.
 
 **Tracts** (`tracts.geojson`) add:
 - `senior65Pct` and `seniorOk`;
 - `income` and `incomeOk`;
 - after `fairness.py`: `houses` and `breakMed`.
+
+## Additions (round 3: data quality, `DATA_VERSION` 3)
+
+**Comps: recent base years not set by a sale at market.** A house whose base year is at or after
+`config.RECENT_SALE_FROM` counts as a sale at market (a comp, with `gap` 0) only if its assessed
+$/sq ft is at least `parcels.NON_MARKET_SHARE` (0.25) of the median of its `COMPS_K` (15)
+nearest other recent sales. Every recent sale is judged against all of them in one pass. One
+below that (a base-value transfer, a family or disaster transfer) is left out of the comps and
+estimated like any other house. A sale with fewer than `COMPS_K` other recent sales within reach
+is kept: too few to judge it by. `MarketEstimator.non_market` counts the rejected ones.
+
+**Houses with no estimate** (`pipeline/quality.py`, run after the estimate and before blocks,
+cells, search and meta). For a house estimated from comps, its excess is (`mkt` ÷ land +
+improvements) ÷ the median of that ratio over every house with an estimate and the same base year
+(recent sales at market included, so a 2024+ house is measured against market level, about 1).
+- `nq: "assessed"`: land + improvements under $1,000, a placeholder on the roll. It has no
+  `mkt`, `mktTax` or `gap`; it keeps `tpsf`.
+- `nq: "size"`: the house is at least 3× the median sq ft of the sales that priced it, its excess
+  is at least 5, and its record lists at least 1,000 sq ft per bedroom and bathroom, or none. It
+  has no `mkt`, `mktTax`, `gap` or `tpsf`.
+- `nq: "built"`: base year after 1975 and 0–2 years after the year built, with an excess of at
+  least 3 (price-restricted, or assessed before it was finished) after dividing out the
+  estimate's size bias, min(sq ft ÷ comps' median sq ft, 2) ^ 0.5, measured by leave-one-out over
+  the recent sales. It has no `mkt`, `mktTax` or
+  `gap`; it keeps `tpsf`.
+
+**Parcel tile props and block house records:**
+- `hox: 1` replaces `oo`: the roll's homeowner's exemption is > 0. Left out when false. The site
+  says "Homeowner's exemption", never that the owner lives there.
+- `nq`: `"assessed"`, `"size"` or `"built"`, above. Left out otherwise.
+- Search entries carry `nq` as a tenth field, so a house with no block face says why it has no
+  new buyer's tax.
+
+**meta.json:**
+- `totals.gap` is net: houses that pay more than their estimate count against it.
+  `totals.over` is `{houses, gap}` for those houses (`gap` is their negative sum).
+- `quality`: `{nonMarket, assessed, size, built}`, the counts of the rules above.
+- `breakdown` is `{ "exemption": {houses, gap}, "noExemption": {houses, gap} }`.

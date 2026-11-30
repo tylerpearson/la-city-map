@@ -50,18 +50,21 @@ LEVY = 0.01  # the Prop 13 general levy; the rest of a parcel's rate is voter-ap
 
 def gap_totals(houses):
     """Totals over houses (Parcels) with a market estimate. gapLevy is the 1% levy's part of
-    the gap, the part the county's levy split applies to."""
+    the gap, the part the county's levy split applies to. The gap is net: houses that pay more
+    than their estimate count against it, and `over` gives their count and (negative) sum."""
     priced = [p for p in houses if "gap" in p.props]
+    over = [p.props["gap"] for p in priced if p.props["gap"] < 0]
     return {"houses": len(priced), "paid": sum(p.props["tax"] for p in priced),
             "atMarket": sum(p.props["mktTax"] for p in priced),
             "gap": sum(p.props["gap"] for p in priced),
             "gapLevy": round(sum(p.props["gap"] * LEVY / p.rate for p in priced)),
-            "marketValue": sum(p.props["mkt"] for p in priced)}
+            "marketValue": sum(p.props["mkt"] for p in priced),
+            "over": {"houses": len(over), "gap": sum(over)}}
 
 
 def breakdown(houses):
-    """Houses and summed gap by whether the owner lives there."""
-    groups = {"ownerOccupied": lambda h: h.get("oo"), "notOwnerOccupied": lambda h: not h.get("oo")}
+    """Houses and summed gap by whether the house claims the homeowner's exemption."""
+    groups = {"exemption": lambda h: h.get("hox"), "noExemption": lambda h: not h.get("hox")}
     priced = [h for h in houses if "gap" in h]
     out = {}
     for name, test in groups.items():

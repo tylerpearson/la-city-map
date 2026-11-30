@@ -1,0 +1,91 @@
+"""Houses whose estimate the roll can't support: they get no new buyer's tax or gap, and props["nq"]
+says why ("assessed": the roll lists a placeholder value; "size": the size on record; "built":
+assessed below market when built).
+
+The size and built rules compare a house's estimate with its own assessment. Its excess is
+(mkt / assessed) divided by the median of that ratio over every house with an estimate and the
+same base year, so a 1975 house isn't flagged for the gap Prop 13 itself makes. A recent sale at
+market is its own estimate (ratio about 1), so a 2024+ house is measured against market level.
+"""
+import statistics
+from collections import Counter, defaultdict
+
+REASONS = ("assessed", "size", "built")  # every value nq takes
+
+# "assessed": land plus improvements under ASSESSED_FLOOR is a placeholder on the roll, not an
+# assessment (the county's lowest are $10 to $23, then $911; real values start near $3,000).
+ASSESSED_FLOOR = 1000
+
+# "size": the house is SIZE_TIMES the median size of the sales that priced it (so its size on
+# record drives the estimate), its excess is at least SIZE_EXCESS (its assessment doesn't support
+# that size), and its record lists at least ROOM_SQFT sq ft per bedroom and bathroom, or none.
+SIZE_TIMES, SIZE_EXCESS, ROOM_SQFT = 3, 5, 1000
+
+# "built": first assessed as new (base year within BUILT_YEARS of the year built, after 1975) at
+# an excess of BUILT_EXCESS or more, net of the estimate's size bias. Prop 13 can't put a new
+# house's first assessment below its base year's level; price restriction or an assessment before
+# it was finished can.
+BUILT_YEARS, BUILT_EXCESS = 2, 3
+
+# The estimate prices every sq ft alike, so it overstates houses larger than their comps and
+# understates smaller ones. Leave-one-out over the county's recent sales: the median overstatement
+# is about (sqft / comp sqft) ** SIZE_BIAS_POWER, flat past SIZE_BIAS_CAP times the comps
+# (0.79 at 0.5-0.75x, 1.06 at 1-1.33x, 1.31 at 1.5-2x, 1.39 at 2-3x, 1.43 at 3-5x).
+SIZE_BIAS_POWER, SIZE_BIAS_CAP = 0.5, 2
+
+
+def _ratio(p):
+    return p.props["mkt"] / p.assessed
+
+
+def year_ratios(parcels):
+    """{base year: median mkt / assessed} over houses with an estimate and a real assessment."""
+    ratios = defaultdict(list)
+    for p in parcels:
+        if "mkt" in p.props and p.assessed >= ASSESSED_FLOOR:
+            ratios[p.props["by"]].append(_ratio(p))
+    return {year: statistics.median(values) for year, values in ratios.items()}
+
+
+def size_bias(p):
+    """How much the estimate overstates a house of its size relative to its comps."""
+    return min(p.props["sqft"] / p.comp_sqft, SIZE_BIAS_CAP) ** SIZE_BIAS_POWER
+
+
+def reason(p, ratios):
+    """"assessed", "size", "built" or None. Only houses estimated from comps can be flagged: a
+    recent sale at market is its own estimate."""
+    props = p.props
+    if p.comp_sqft is None or "mkt" not in props:
+        return None
+    if p.assessed < ASSESSED_FLOOR:
+        return "assessed"
+    by = props.get("by")
+    if by is None or not ratios.get(by):
+        return None
+    excess = _ratio(p) / ratios[by]
+    sqft = props["sqft"]
+    rooms = (props.get("bd") or 0) + (props.get("ba") or 0)
+    if sqft >= SIZE_TIMES * p.comp_sqft and excess >= SIZE_EXCESS and (not rooms or sqft / rooms >= ROOM_SQFT):
+        return "size"
+    yb = props.get("yb")
+    if yb and by > 1975 and 0 <= by - yb <= BUILT_YEARS and excess / size_bias(p) >= BUILT_EXCESS:
+        return "built"
+    return None
+
+
+def flag(parcels):
+    """Drop the estimate of every house the roll can't support and say why. Returns the counts
+    by reason."""
+    parcels = list(parcels)
+    ratios = year_ratios(parcels)
+    counts = Counter()
+    for p in parcels:
+        why = reason(p, ratios)
+        if not why:
+            continue
+        for key in ("mkt", "mktTax", "gap") + (("tpsf",) if why == "size" else ()):
+            p.props.pop(key, None)
+        p.props["nq"] = why
+        counts[why] += 1
+    return counts

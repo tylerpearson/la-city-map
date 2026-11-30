@@ -32,8 +32,8 @@ function splitLabel(label) {
 }
 
 // The pick callback's argument: { addr, city, lon, lat, block, kind, tax, by, mktTax, units }.
-export function parseEntry([label, lon, lat, block = null, kind, tax, by, mktTax, units]) {
-  return { ...splitLabel(label), lon, lat, block, kind, tax, by, mktTax, units };
+export function parseEntry([label, lon, lat, block = null, kind, tax, by, mktTax, units, nq]) {
+  return { ...splitLabel(label), lon, lat, block, kind, tax, by, mktTax, units, nq };
 }
 
 export function createSearch(input, list, entriesFor, onPick) {
