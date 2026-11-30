@@ -20,6 +20,12 @@ describes every output file.
 
 The store is 1–2 GB and the tile build streams through it, so leave a few GB of disk free.
 
+### New roll year
+
+Set `ROLL_YEAR`, `FISCAL_YEAR`, `TRA_FILE` and `RECENT_SALE_FROM` in `pipeline/config.py`, move
+`data/raw/county.sqlite` aside, then fetch again. `fetch.py` refuses a store from another year
+and `build.py` refuses rows from another year.
+
 ## Test
 
 ```bash

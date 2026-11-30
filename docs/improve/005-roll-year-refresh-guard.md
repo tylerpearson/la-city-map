@@ -11,6 +11,7 @@
 
 ## Status
 
+- **State**: DONE (store stamped with its roll year; build checks every row's RollYear; 2026 store passes)
 - **Priority**: P2
 - **Effort**: S
 - **Risk**: LOW

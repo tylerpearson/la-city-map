@@ -46,13 +46,21 @@ def log(start, msg):
 # ---------- passes over the store ----------
 
 def load_parcels(store, rates, bbox):
-    """Pass over the roll: one Parcel per row (inside bbox, when given), keyed by AIN."""
+    """Pass over the roll: one Parcel per row (inside bbox, when given), keyed by AIN. Every row,
+    inside the bbox or not, must be from config.ROLL_YEAR."""
+    year, other, example = str(config.ROLL_YEAR), 0, None
     out = {}
     for row in store.roll():
+        if str(row.get("RollYear")) != year:  # a missing RollYear is "None", a mismatch
+            other += 1
+            example = example or f"AIN {row.get('AIN')} RollYear {row.get('RollYear')!r}"
         p = parcel_records.from_row(row, rates)
         if bbox and not (p.center and bbox[0] <= p.center[0] <= bbox[2] and bbox[1] <= p.center[1] <= bbox[3]):
             continue
         out[p.ain] = p
+    if other:
+        raise SystemExit(f"{other:,} roll rows are from another roll year than config.ROLL_YEAR={config.ROLL_YEAR}"
+                         f" (e.g. {example}); refetch the store")
     return out
 
 
