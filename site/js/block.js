@@ -1,0 +1,203 @@
+// "Same street, different bill": one side of a block drawn as a row of houses,
+// each with a bar for its estimated yearly tax and a tick for the tax at today's prices.
+// A table view carries the same values without hover.
+import { colorFor, MODES, RAMP } from "./scales.js";
+import { money, blockTitle, count } from "./format.js";
+import { h, s } from "./dom.js";
+
+const yearLabel = (by) => (by == null ? "—" : by <= 1975 ? "1975 or earlier" : String(by));
+const houseNumber = (addr) => addr.split(" ")[0];
+
+export function renderBlock(root, block, { onClose, onHover, focus, compare = [] }) {
+  const houses = block.houses.filter(Boolean);
+  const taxes = houses.map((x) => x.tax);
+  const lo = Math.min(...taxes);
+  const hi = Math.max(...taxes);
+
+  const body = h("div", { class: "block-body" });
+  const tabs = ["Row", "Table"].map((label) =>
+    h("button", { role: "tab", "aria-selected": String(label === "Row"), onclick: () => show(label) }, label)
+  );
+  const show = (label) => {
+    tabs.forEach((t) => t.setAttribute("aria-selected", String(t.textContent === label)));
+    if (label === "Row") {
+      const wrap = h("div", { class: "row-wrap" });
+      body.replaceChildren(wrap, rowLegend());
+      drawRow(wrap, houses, { lo, hi, focus, compare }, onHover);
+    } else {
+      body.replaceChildren(houseTable(houses, focus));
+    }
+  };
+
+  root.replaceChildren(
+    h("header", { class: "block-head" },
+      h("div", {},
+        h("h2", {}, blockTitle(block)),
+        h("p", { class: "range" }, `${money(lo)} – ${money(hi)} `, h("span", {}, "a year"))),
+      h("div", { class: "multiple" }, lo > 0 ? `${Math.round(hi / lo)}×` : "—"),
+      h("div", { class: "seg view", role: "tablist" }, tabs),
+      h("button", { class: "close", "aria-label": "Close", onclick: onClose }, "×")),
+    ...[yourHouse(houses, focus)].filter(Boolean),
+    body
+  );
+  root.classList.toggle("has-focus", houses.some((x) => x.addr === focus));
+  show("Row");
+}
+
+// The searched house against its block: its bill, the block's typical bill, its bill if sold today.
+function yourHouse(houses, focus) {
+  const mine = houses.find((x) => x.addr === focus);
+  if (!mine) return null;
+  const taxes = houses.map((x) => x.tax).sort((a, b) => a - b);
+  const mid = taxes.length % 2 ? taxes[(taxes.length - 1) / 2]
+    : Math.round((taxes[taxes.length / 2 - 1] + taxes[taxes.length / 2]) / 2);
+  const fig = (label, value) => h("div", { class: "fig" }, h("span", {}, label), h("strong", {}, value));
+  return h("div", { class: "yours" },
+    h("div", { class: "yours-addr" }, mine.addr),
+    fig("Pays", money(mine.tax)),
+    fig("Block typical", money(mid)),
+    fig("If sold today", money(mine.mktTax)));
+}
+
+// Clean axis steps so ticks read 0 / 10K / 20K.
+function ticksFor(max) {
+  const steps = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000];
+  const step = steps.find((st) => max / st <= 4) ?? steps.at(-1);
+  const out = [];
+  for (let v = step; v <= max; v += step) out.push(v);
+  return out;
+}
+
+const axisLabel = (v, top) => (top >= 10000 ? `${v / 1000}K` : v.toLocaleString("en-US"));
+
+// Bar with a 4px rounded data-end and a square base.
+function barPath(x, y, w, hgt) {
+  const r = Math.min(4, w / 2, hgt);
+  return `M${x} ${y + hgt}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + hgt}Z`;
+}
+
+function drawRow(wrap, houses, { lo, hi, focus, compare }, onHover) {
+  const AXIS = 40;
+  // Fit the panel; scroll only when houses would get narrower than 48px.
+  const W = Math.max(wrap.clientWidth - 24, AXIS + houses.length * 48);
+  const H = 250;
+  const ground = H - 34;
+  const barBase = ground - 78;
+  const barMax = barBase - 26;
+  const maxVal = Math.max(...houses.map((x) => Math.max(x.tax, x.mktTax || 0)));
+  const y = (v) => barBase - (v / maxVal) * barMax;
+
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "row", role: "img",
+    "aria-label": `Estimated yearly property tax for ${houses.length} houses` });
+  const tip = h("div", { class: "tip", hidden: true });
+  wrap.append(tip, svg);
+
+  // hairline value grid behind the bars
+  const ticks = ticksFor(maxVal);
+  const top = ticks.at(-1) ?? 0;
+  for (const v of ticks) {
+    svg.append(
+      s("line", { x1: AXIS, x2: W, y1: y(v), y2: y(v), class: "grid" }),
+      s("text", { x: AXIS - 6, y: y(v) + 4, class: "tick" }, axisLabel(v, top))
+    );
+  }
+  svg.append(
+    s("line", { x1: AXIS, x2: W, y1: barBase, y2: barBase, class: "grid base" }),
+    s("line", { x1: 0, x2: W, y1: ground, y2: ground, class: "ground" })
+  );
+
+  const slot = (W - AXIS) / houses.length;
+  const sqfts = houses.map((x) => x.sqft);
+  const sMin = Math.min(...sqfts);
+  const sMax = Math.max(...sqfts);
+
+  houses.forEach((house, i) => {
+    const cx = AXIS + slot * i + slot / 2;
+    const t = sMax > sMin ? (house.sqft - sMin) / (sMax - sMin) : 0.5;
+    const hw = slot * (0.48 + 0.32 * t); // bigger house, wider footprint
+    const bodyH = 34 + 14 * t;
+    const fill = colorFor("year", house.by);
+    const bx = cx - hw / 2;
+    const by = ground - bodyH;
+    const bw = Math.min(16, slot * 0.26);
+
+    const g = s("g", { class: house.addr === focus ? "house focus" : "house", tabindex: 0,
+      "aria-label": `${house.addr}, ${money(house.tax)} a year` },
+      s("rect", { x: bx, y: by, width: hw, height: bodyH, rx: 2, fill }),
+      s("path", { d: `M${bx - 3} ${by + 1}L${cx} ${by - 18 - 6 * t}L${bx + hw + 3} ${by + 1}Z`, fill, class: "roof" }),
+      s("rect", { x: cx - 4, y: ground - 14, width: 8, height: 14, rx: 1, class: "door" }),
+      s("path", { d: barPath(cx - bw / 2, y(house.tax), bw, Math.max(2, barBase - y(house.tax))), class: "bar" }),
+      house.mktTax ? s("line", { x1: cx - bw / 2 - 6, x2: cx + bw / 2 + 6, y1: y(house.mktTax), y2: y(house.mktTax), class: "ghost" }) : null,
+      house.tax === hi || house.tax === lo
+        ? s("text", { x: cx, y: Math.min(y(house.tax), house.mktTax ? y(house.mktTax) : Infinity) - 8, class: "val" }, money(house.tax))
+        : null,
+      s("text", { x: cx, y: ground + 18, class: "num" }, houseNumber(house.addr)),
+      house.addr === focus ? s("circle", { cx, cy: ground + 27, r: 2.5, class: "pin" }) : null,
+      s("rect", { x: AXIS + slot * i, y: 0, width: slot, height: H, class: "hit" }) // generous hit target
+    );
+    svg.append(g);
+
+    const showTip = (evt) => {
+      tip.replaceChildren(...tooltip(house, compare));
+      tip.hidden = false;
+      const r = wrap.getBoundingClientRect();
+      const px = (evt.clientX ?? r.left + (cx / W) * r.width) - r.left + wrap.scrollLeft;
+      tip.style.left = `${Math.min(px + 14, wrap.scrollWidth - 254)}px`;
+      tip.style.top = "12px";
+      g.classList.add("on");
+      onHover?.(house);
+    };
+    const hideTip = () => {
+      tip.hidden = true;
+      g.classList.remove("on");
+      onHover?.(null);
+    };
+    g.addEventListener("pointermove", showTip);
+    g.addEventListener("focus", showTip);
+    g.addEventListener("pointerleave", hideTip);
+    g.addEventListener("blur", hideTip);
+  });
+}
+
+// Value leads, label follows.
+function tooltip(house, compare) {
+  const row = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
+  const elsewhere = house.mkt ? compare.map((st) => row(`At ${st.name} rates`, money(house.mkt * st.ratePct / 100))) : [];
+  return [
+    h("div", { class: "tip-value" }, money(house.tax), h("span", {}, " a year")),
+    h("div", { class: "tip-label" }, house.addr),
+    h("dl", {},
+      row("If bought today", money(house.mktTax)),
+      elsewhere,
+      row("Year locked in", yearLabel(house.by)),
+      row("Built", `${house.yb ?? "—"}${house.remod ? " · remodeled" : ""}`),
+      row("Size", `${count(house.sqft)} sq ft`),
+      row("Rooms", `${house.bd} bd · ${house.ba} ba`)),
+  ];
+}
+
+function houseTable(houses, focus) {
+  const cols = ["Address", "Tax", "If bought today", "Year locked in", "Built", "Sq ft"];
+  return h("div", { class: "table-wrap" },
+    h("table", {},
+      h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col" }, c)))),
+      h("tbody", {}, houses.map((x) =>
+        h("tr", { class: x.addr === focus ? "focus" : null },
+          h("th", { scope: "row" }, x.addr),
+          h("td", {}, money(x.tax)),
+          h("td", {}, money(x.mktTax)),
+          h("td", {}, yearLabel(x.by)),
+          h("td", {}, `${x.yb ?? "—"}${x.remod ? " · remodeled" : ""}`),
+          h("td", {}, count(x.sqft)))))));
+}
+
+function rowLegend() {
+  const { ticks } = MODES.year;
+  return h("div", { class: "row-legend" },
+    h("span", {}, h("i", { class: "sw bar" }), "Tax"),
+    h("span", {}, h("i", { class: "sw ghost" }), "If bought today"),
+    h("span", { class: "ramp" },
+      ticks.at(0),
+      RAMP.map((c) => h("i", { class: "sw house", style: `background:${c}` })),
+      ticks.at(-1)));
+}

@@ -1,0 +1,68 @@
+{
+  "source": {
+    "name": "Tax Foundation, Property Taxes by State and County, 2026 (Table 2: Property Taxes by State)",
+    "year": 2024,
+    "published": "2026-03-16",
+    "url": "https://taxfoundation.org/data/all/state/property-taxes-by-state-county/",
+    "basis": "Effective rate = aggregate real estate taxes paid / aggregate value of owner-occupied housing units (ACS tables B25090 / B25082), US Census Bureau American Community Survey 2024 5-year estimates (2020-2024), Tax Foundation calculations. Excludes taxes paid by businesses and renters."
+  },
+  "fetched": "2026-11-29",
+  "states": [
+    {
+      "code": "CA",
+      "name": "California",
+      "ratePct": 0.7,
+      "cap": "Prop 13: assessed value resets to purchase price on sale, then rises at most 2% per year (or inflation if lower); base rate 1%.",
+      "capSource": "https://lao.ca.gov/reports/2012/tax/property-tax-primer-112912.aspx"
+    },
+    {
+      "code": "NJ",
+      "name": "New Jersey",
+      "ratePct": 1.88,
+      "cap": "No cap on assessed values; instead local levies may grow at most 2% a year, with exclusions (P.L.2010, c.44).",
+      "capSource": "https://pub.njleg.gov/bills/2010/AL10/44_.HTM"
+    },
+    {
+      "code": "TX",
+      "name": "Texas",
+      "ratePct": 1.4,
+      "cap": "Homestead appraised value may rise at most 10% per year (Tax Code §23.23); non-homesteads have no such cap.",
+      "capSource": "https://statutes.capitol.texas.gov/Docs/TX/htm/TX.23.htm#23.23"
+    },
+    {
+      "code": "NY",
+      "name": "New York",
+      "ratePct": 1.3,
+      "cap": "No statewide assessment cap; local levies may grow at most 2% or inflation, whichever is lower. In NYC, 1-3 family home assessments may rise at most 6% a year and 20% over five years (RPTL §1805).",
+      "capSource": "https://www.osc.ny.gov/local-government/property-tax-cap/what-real-property-tax-cap"
+    },
+    {
+      "code": "OR",
+      "name": "Oregon",
+      "ratePct": 0.81,
+      "cap": "Measure 50: maximum assessed value rises at most 3% per year; tax is levied on the lower of that and real market value (ORS 308.146).",
+      "capSource": "https://www.oregonlegislature.gov/bills_laws/ors/ors308.html"
+    },
+    {
+      "code": "FL",
+      "name": "Florida",
+      "ratePct": 0.78,
+      "cap": "Save Our Homes: homestead assessed value rises at most 3% per year or CPI, whichever is lower; resets on sale (F.S. 193.155).",
+      "capSource": "http://www.leg.state.fl.us/Statutes/index.cfm?App_mode=Display_Statute&URL=0100-0199/0193/Sections/0193.155.html"
+    },
+    {
+      "code": "WA",
+      "name": "Washington",
+      "ratePct": 0.75,
+      "cap": "No assessment cap: homes are assessed at 100% of market value (RCW 84.40.030). Instead each taxing district's regular levy may grow about 1% per year (RCW 84.55).",
+      "capSource": "https://app.leg.wa.gov/RCW/default.aspx?cite=84.55.010"
+    },
+    {
+      "code": "HI",
+      "name": "Hawaii",
+      "ratePct": 0.29,
+      "cap": "No statewide cap; counties set the tax. Kauai alone limits owner-occupied homes' assessed values to 3% annual growth.",
+      "capSource": "https://www.lincolninst.edu/sites/default/files/hi_october_2023.pdf"
+    }
+  ]
+}

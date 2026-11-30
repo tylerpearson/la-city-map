@@ -1,0 +1,9 @@
+# Raw downloads and intermediate build output (regenerate with pipeline/)
+data/raw/
+data/build/
+__pycache__/
+*.pyc
+.DS_Store
+.impeccable/
+site/.impeccable/
+.claude/settings.local.json

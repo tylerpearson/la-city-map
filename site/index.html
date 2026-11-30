@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Same Street, Different Bill</title>
+  <meta name="description" content="Prop 13 property tax, house by house, in Northeast LA." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" rel="stylesheet" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous" />
+  <link href="css/app.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/pmtiles@4.5.0/dist/pmtiles.js" integrity="sha384-pbKNZbDshUsLnZMIVsn/t+j3xEY9PGfuX5Z22l5rcy/obXz3EwaMx1F5d9sRsJMn" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous"></script>
+</head>
+<body>
+  <aside class="rail">
+    <header class="rail-head">
+      <h1>Same Street,<br />Different Bill</h1>
+      <div class="search">
+        <input id="q" type="search" placeholder="Your address" autocomplete="off" aria-label="Search address" />
+        <ul id="q-list" hidden></ul>
+      </div>
+    </header>
+    <div id="rail-body" class="rail-body"></div>
+  </aside>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div id="legend" class="legend"></div>
+    <div id="timelapse" class="timelapse"></div>
+    <section id="block" class="block" hidden></section>
+    <div id="map-tip" class="map-tip" hidden></div>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "release": {
+    "id": "acs2024_5yr",
+    "name": "ACS 2024 5-year",
+    "years": "2020-2024"
+  },
+  "tables": [
+    "B25038",
+    "B25003"
+  ],
+  "fetched": "2026-11-29",
+  "boundaries": "TIGERweb ACS 2024 vintage, layer 8 (Census Tracts)",
+  "sources": [
+    "https://api.censusreporter.org/1.0/data/show/latest?table_ids=B25038,B25003&geo_ids=140%7C05000US06037",
+    "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_ACS2024/MapServer/8/query"
+  ],
+  "rules": {
+    "minDenominator": 50,
+    "maxCvPct": 30.0,
+    "z": 1.645
+  }
+}

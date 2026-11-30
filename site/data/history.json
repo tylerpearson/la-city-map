@@ -1,0 +1,56 @@
+[
+  {
+    "year": 1978,
+    "title": "Prop 13 passes",
+    "text": "Voters approve the property tax limitation initiative, 64.8% to 35.2%.",
+    "source": "https://repository.uclawsf.edu/ca_ballot_props/850"
+  },
+  {
+    "year": 1986,
+    "title": "Prop 58",
+    "text": "Transfers between parents and children are excluded from reassessment: a primary home of any value plus $1 million of other property.",
+    "source": "https://www.boe.ca.gov/proptaxes/faqs/propositions58.htm"
+  },
+  {
+    "year": 1986,
+    "title": "Prop 60",
+    "text": "Owners 55 and older may move their assessment once to a home of equal or lesser value in the same county.",
+    "source": "https://www.boe.ca.gov/proptaxes/prop60-90_55over.htm"
+  },
+  {
+    "year": 1988,
+    "title": "Prop 90",
+    "text": "Extends Prop 60 to moves into another county, if that county adopts an ordinance allowing it.",
+    "source": "https://www.boe.ca.gov/proptaxes/prop60-90_55over.htm"
+  },
+  {
+    "year": 1996,
+    "title": "Prop 193",
+    "text": "Grandparents can pass property to grandchildren without reassessment when the grandchildren's parents have died.",
+    "source": "https://www.boe.ca.gov/proptaxes/faqs/propositions58.htm"
+  },
+  {
+    "year": 2020,
+    "title": "Prop 15 fails",
+    "text": "A measure to tax most commercial and industrial property at market value loses, 48.0% to 52.0%.",
+    "source": "https://elections.cdn.sos.ca.gov/sov/2020-general/sov/complete-sov.pdf"
+  },
+  {
+    "year": 2020,
+    "title": "Prop 19 passes",
+    "text": "Voters approve, 51.1% to 48.9%, new limits on inherited assessments and wider moves for older owners.",
+    "source": "https://elections.cdn.sos.ca.gov/sov/2020-general/sov/complete-sov.pdf"
+  },
+  {
+    "year": 2021,
+    "title": "Inheritance rules narrow",
+    "text": "From February 16, heirs keep a parent's assessment only on a family home they live in or a family farm.",
+    "source": "https://www.boe.ca.gov/prop19"
+  },
+  {
+    "year": 2021,
+    "title": "Older owners can move statewide",
+    "text": "From April 1, owners 55 and older can carry their assessment to a home anywhere in California, up to three times.",
+    "source": "https://www.boe.ca.gov/prop19"
+  }
+]
