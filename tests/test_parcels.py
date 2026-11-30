@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from tests import _path  # noqa: F401
 import config
 import fetch
+import fire
 import parcels
 
 RATES = {"00004": 1.2, "00123": 1.0}
@@ -145,6 +146,72 @@ class FromRow(unittest.TestCase):
         self.assertNotIn("hox", parcels.from_row(house(Roll_HomeOwnersExemp=0), RATES).props)
         self.assertIn("hox", parcels.TILE_PROPS)
         self.assertIn("nq", parcels.TILE_PROPS)
+        self.assertIn("share", parcels.TILE_PROPS)
+
+
+class StubPerimeters:
+    """Every point is inside the Eaton fire."""
+
+    def fire_at(self, pt):
+        return "Eaton"
+
+
+class Burned(unittest.TestCase):
+    def burned_house(self, **over):
+        fields = dict(UseType="SFR", Roll_ImpValue=0, Roll_LandValue=500000, Roll_HomeOwnersExemp=7000,
+                      YearBuilt="1947", Bedrooms=3, Bathrooms=2)
+        return parcels.from_row(house(**{**fields, **over}), RATES, StubPerimeters())
+
+    def test_burned_house_lot(self):
+        p = self.burned_house(Roll_LandBaseYear=str(config.RECENT_SALE_FROM + 1))
+        self.assertEqual(p.props["kind"], "o")
+        self.assertEqual(p.props["burned"], "Eaton")
+        self.assertEqual(p.props["sqft"], 0)
+        self.assertNotIn("tpsf", p.props)
+        for key in ("yb", "bd", "ba"):
+            self.assertIsNone(p.props[key])
+        self.assertEqual(p.props["blk"], "lockhaven-ave-4800-odd-90041")
+        self.assertEqual(p.props["hox"], 1)
+        self.assertEqual(p.props["tax"], 3000)
+        self.assertIsNone(p.sale_ppsf)  # a 2025 base year on a burned lot is never a comp
+
+    def test_burned_with_a_little_building_value_is_not_a_house(self):
+        p = self.burned_house(Roll_ImpValue=fire.BURNED_IMP - 1)
+        self.assertEqual(p.props["kind"], "o")
+        self.assertTrue(parcels.is_comparable_house(house(Roll_ImpValue=fire.BURNED_IMP - 1)))
+
+    def test_burned_apartments_keep_their_kind(self):
+        p = parcels.from_row(row(AIN="3", UseCode="0500", UseType="R-I", Units=4, Roll_ImpValue=0,
+                                 SQFTmain=3000, isTaxableParcel="Y", TaxRateArea="00123", netTaxableValue=100000,
+                                 CENTER_LON=-118.1, CENTER_LAT=34.2), RATES, StubPerimeters())
+        self.assertEqual(p.props["kind"], "a")
+        self.assertEqual(p.props["burned"], "Eaton")
+        self.assertEqual(p.props["units"], 4)
+        self.assertNotIn("blk", p.props)
+        self.assertNotIn("tpsf", p.props)
+
+    def test_tested_at_the_given_center(self):
+        seen = []
+        stub = SimpleNamespace(fire_at=lambda pt: seen.append(pt) or "Eaton")
+        p = parcels.from_row(house(Roll_ImpValue=0, CENTER_LON=None, CENTER_LAT=None), RATES, stub, (-118.1, 34.2))
+        self.assertEqual((p.props["burned"], p.center, seen), ("Eaton", (-118.1, 34.2), [(-118.1, 34.2)]))
+
+    def test_no_center_is_not_tested(self):
+        p = parcels.from_row(house(Roll_ImpValue=0, CENTER_LON=None, CENTER_LAT=None), RATES, StubPerimeters())
+        self.assertNotIn("burned", p.props)
+
+    def test_standing_house_inside_is_not_burned(self):
+        p = parcels.from_row(house(), RATES, StubPerimeters())
+        self.assertEqual(p.props["kind"], "h")
+        self.assertNotIn("burned", p.props)
+
+    def test_never_a_comp(self):
+        lots = [self.burned_house(AIN=str(i), Roll_LandBaseYear=str(config.RECENT_SALE_FROM)) for i in range(20)]
+        est = parcels.MarketEstimator(lots)
+        self.assertEqual(est.count, 0)
+
+    def test_burned_is_a_tile_prop(self):
+        self.assertIn("burned", parcels.TILE_PROPS)
 
 
 def sale(i, ppsf=500.0, sqft=1000):
@@ -171,12 +238,29 @@ class Market(unittest.TestCase):
         self.assertEqual(p.props["mkt"], 500000)
         self.assertEqual(p.props["mktTax"], 5000)
         self.assertEqual(p.props["gap"], 2000)
+        self.assertEqual(p.props["share"], 60)  # round(100 * 3000 / 5000)
+
+    def test_share_rounds(self):
+        p = subject(1980)
+        p.props["tax"] = 1234
+        self.est.apply(p)
+        self.assertEqual(p.props["share"], round(100 * 1234 / 5000))
 
     def test_recent_base_year_has_no_gap(self):
         p = subject(config.RECENT_SALE_FROM, sale_ppsf=300)
         self.est.apply(p)
         self.assertEqual(p.props["gap"], 0)
         self.assertEqual(p.props["mktTax"], 3000)
+        self.assertEqual(p.props["share"], 100)
+
+    def test_no_rate_or_center_no_share(self):
+        no_rate, no_center = subject(1980), subject(1980)
+        no_rate.rate = 0
+        no_center.center = None
+        for p in (no_rate, no_center):
+            self.est.apply(p)
+            for key in parcels.ESTIMATE_KEYS:
+                self.assertNotIn(key, p.props)
 
     def test_comp_sqft_recorded(self):
         p = subject(1980)

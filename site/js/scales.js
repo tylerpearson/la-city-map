@@ -1,7 +1,7 @@
 // Color encodings shared by the map, legend and block view.
 //
 // One meaning for color: in the parcel modes, darker always means more Prop 13 advantage (a
-// bigger break, an older tax, less tax per sq ft). Neighborhood (tract) modes describe people,
+// bigger break, a smaller share of a new buyer's tax, an older tax, less tax per sq ft). Neighborhood (tract) modes describe people,
 // not the tax, so they get their own single-hue ramp. Both ramps were validated as ordinal
 // ramps against the basemap's land (#f7f4ee) with the dataviz validator: lightness falls at
 // every step and the light end clears the land.
@@ -10,6 +10,12 @@ import { money } from "./format.js";
 export const RAMP = ["#dfa03a", "#dc7b3b", "#c95148", "#a2355f", "#6f286c", "#3a1f5c"]; // amber -> plum -> indigo
 export const TRACT_RAMP = ["#78b7ad", "#5a9f97", "#3e8781", "#276e6b", "#145556", "#063b3e"]; // teal
 export const NO_DATA = "#c2beb6"; // 1.7:1 against the land, so gray parcels read as parcels
+// Burned lots (pipeline/fire.py) in every parcel mode: a cool ash (L* about 59, chroma about 2),
+// darker than NO_DATA (L* about 77) and apart from every ramp step by hue.
+export const BURNED = "#8c8f94";
+// A grid cell draws as burned when at least this percent of its parcels are burned lots.
+export const BURNED_CELL = 50;
+const cellBurned = [">=", ["coalesce", ["get", "burnedPct"], 0], BURNED_CELL];
 
 const pct = (n) => `${n}%`;
 
@@ -19,14 +25,24 @@ const pct = (n) => `${n}%`;
 // gray. `housesOnly` modes say nothing about other property kinds. `ok` names a tract's
 // reliability flag. `format` writes one value for tooltips. `source` is the map layer the
 // mode colors. A mode's `cells` overrides the scale where the map draws grid cells; cells the
-// mode has nothing to say about are left undrawn, so the cell scale has no gray.
+// mode has nothing to say about are left undrawn, so the cell scale has no gray. Modes that
+// share a `group` sit under one legend button (GROUPS), each named by its `choice` or `label`.
 export const MODES = {
   gap: {
-    label: "Tax break", source: "parcels", prop: "gap", housesOnly: true,
+    label: "Tax break", group: "break", choice: "Dollars", source: "parcels", prop: "gap", housesOnly: true,
     noData: "No estimate",
     breaks: [1000, 3000, 6000, 10000, 15000],
     ticks: ["$1k", "$3k", "$6k", "$10k", "$15k"],
     format: money,
+  },
+  share: {
+    label: "Share of new buyer's tax", group: "break", source: "parcels", prop: "share", housesOnly: true, darkLow: true,
+    noData: "No estimate",
+    breaks: [20, 35, 50, 70, 90],
+    ticks: ["20%", "35%", "50%", "70%", "90%"],
+    format: pct,
+    // A cell's median share bunches around 50%; its own breaks keep the contrast.
+    cells: { breaks: [40, 45, 50, 55, 65], ticks: ["40%", "45%", "50%", "55%", "65%"] },
   },
   year: {
     label: "Year tax set", source: "parcels", prop: "by", darkLow: true,
@@ -51,28 +67,28 @@ export const MODES = {
     format: (v) => `$${v.toFixed(2)}`,
   },
   income: {
-    label: "Income", source: "tracts", prop: "income", ok: "incomeOk",
+    label: "Income", group: "tracts", source: "tracts", prop: "income", ok: "incomeOk",
     noData: "Too few to say",
     breaks: [55000, 70000, 90000, 110000, 140000],
     ticks: ["$55k", "$70k", "$90k", "$110k", "$140k"],
     format: money,
   },
   seniors: {
-    label: "Owners 65+", source: "tracts", prop: "senior65Pct", ok: "seniorOk",
+    label: "Owners 65+", group: "tracts", source: "tracts", prop: "senior65Pct", ok: "seniorOk",
     noData: "Too few to say",
     breaks: [20, 26, 32, 38, 45],
     ticks: ["20%", "26%", "32%", "38%", "45%"],
     format: pct,
   },
   longtime: {
-    label: "Owners <1990", source: "tracts", prop: "prePct", ok: "preOk",
+    label: "Owners <1990", group: "tracts", source: "tracts", prop: "prePct", ok: "preOk",
     noData: "Too few to say",
     breaks: [8, 15, 22, 30, 40],
     ticks: ["8%", "15%", "22%", "30%", "40%"],
     format: pct,
   },
   renters: {
-    label: "Renters", source: "tracts", prop: "renterPct", ok: "renterOk",
+    label: "Renters", group: "tracts", source: "tracts", prop: "renterPct", ok: "renterOk",
     noData: "Too few to say",
     breaks: [30, 45, 60, 70, 80],
     ticks: ["30%", "45%", "60%", "70%", "80%"],
@@ -80,10 +96,35 @@ export const MODES = {
   },
 };
 
+export const GROUPS = { break: "Tax break", tracts: "Neighborhoods" };
+
 export const DEFAULT_MODE = "gap";
 const ALL_KINDS_MODE = "year";
 
 export const isTractMode = (mode) => MODES[mode].source === "tracts";
+
+// The legend's top-level buttons in MODES order: one per ungrouped mode, one per group.
+export function legendButtons() {
+  const out = [];
+  for (const [key, m] of Object.entries(MODES)) {
+    const group = m.group && out.find((b) => b.group === m.group);
+    if (group) group.modes.push(key);
+    else out.push(m.group ? { group: m.group, label: GROUPS[m.group], modes: [key] } : { mode: key, label: m.label });
+  }
+  return out;
+}
+
+// The props of the grouped modes a tooltip leaves out in `mode`: of each group, it shows only the
+// active mode's fact, or outside the group its first mode's.
+export function hiddenProps(mode) {
+  return new Set(legendButtons().filter((b) => b.group).flatMap((b) => {
+    const shown = b.modes.includes(mode) ? mode : b.modes[0];
+    return b.modes.filter((key) => key !== shown).map((key) => MODES[key].prop);
+  }));
+}
+
+// A grouped mode's sub-button text.
+export const choiceLabel = (mode) => MODES[mode].choice ?? MODES[mode].label;
 
 // The parcel mode that colors a house outside the map (the block row): the active mode, or
 // Year tax set while a neighborhood mode is on.
@@ -115,14 +156,22 @@ export function colorFor(mode, value, level = "parcels") {
   return colors[stepOf(breaks, value)];
 }
 
-// MapLibre expression equivalent of colorFor for one layer's level. Exempt parcels, features
+// A block house's color in a parcel mode: ash when it burned, else its value's.
+export const houseColor = (mode, x) => (x.burned ? BURNED : colorFor(mode, x[MODES[mode].prop]));
+
+// The features a mode draws over grid cells: those with its prop, and burned cells.
+export const cellFilter = (mode) => ["any", ["has", scaleFor(mode, "cells").prop], cellBurned];
+
+// MapLibre expression equivalent of colorFor for one layer's level. Burned lots, and cells at
+// least BURNED_CELL percent burned, draw as BURNED in every parcel mode. Exempt parcels, features
 // without the mode's prop (other kinds in a houses-only mode, cells with no inputs) and
 // unreliable tract estimates draw as no data.
 export function colorExpression(mode, level = "parcels") {
   const { prop, breaks, colors, ok } = scaleFor(mode, level);
   const ramp = ["step", ["get", prop], colors[0], ...breaks.flatMap((b, i) => [b, colors[i + 1]])];
-  const known = ok ? ["all", ["has", prop], ["to-boolean", ["get", ok]]] : ["has", prop];
-  return ["case", ["has", "ex"], NO_DATA, known, ramp, NO_DATA];
+  if (isTractMode(mode)) return ["case", ["all", ["has", prop], ["to-boolean", ["get", ok]]], ramp, NO_DATA];
+  if (level === "cells") return ["case", cellBurned, BURNED, ["has", prop], ramp, NO_DATA];
+  return ["case", ["has", "burned"], BURNED, ["has", "ex"], NO_DATA, ["has", prop], ramp, NO_DATA];
 }
 
 // The property-kind filter applies to parcels, in parcel modes that cover every kind.

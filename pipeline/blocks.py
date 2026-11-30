@@ -1,25 +1,55 @@
 """Block faces: comparable houses on one side of one hundred-block, in address order."""
+import statistics
 from collections import defaultdict
+
+import config
 
 MIN_HOUSES = 4
 
+# A face's newcomer premium needs at least this many houses bought at market since
+# config.RECENT_SALE_FROM and with tax set before config.PRE_YEAR, each with a tax per sq ft.
+# Three is the smallest group whose median one house can't set: with one or two newcomers, a
+# single lot or teardown sale (a small house on a big lot) set the figure on most faces.
+NEWCOMER_MIN, LONGTIME_MIN = 3, 3
+
+
+def _house_number(parcel):
+    first = parcel.props["addr"].split()[0]
+    return int(first) if first.isdigit() else 0
+
+
+def premium(parcels):
+    """{"new": median tax per sq ft of houses bought at market since config.RECENT_SALE_FROM,
+    "old": that of houses with tax set before config.PRE_YEAR}, each to the cent, or None with
+    too few of either or an old median of 0."""
+    new = [p.props["tpsf"] for p in parcels if p.sale_ppsf is not None and "tpsf" in p.props]
+    old = [p.props["tpsf"] for p in parcels
+           if (p.props.get("by") or 9999) < config.PRE_YEAR and "tpsf" in p.props]
+    if len(new) < NEWCOMER_MIN or len(old) < LONGTIME_MIN or statistics.median(old) <= 0:
+        return None
+    return {"new": round(statistics.median(new), 2), "old": round(statistics.median(old), 2)}
+
 
 def block_faces(parcels):
-    """{blockKey: block} for every side of a block with at least MIN_HOUSES comparable houses."""
+    """{blockKey: block} for every side of a block with at least MIN_HOUSES comparable houses.
+    `premium` is set only on faces that have one."""
     groups = defaultdict(list)
     for p in parcels:
         if "blk" in p.props:
-            groups[p.props["blk"]].append(p.props)
+            groups[p.props["blk"]].append(p)
     out = {}
-    for key, houses in groups.items():
-        if len(houses) < MIN_HOUSES:
+    drop = {"blk", "kind"}
+    for key, faces in groups.items():
+        if len(faces) < MIN_HOUSES:
             continue
-        houses.sort(key=lambda h: int(h["addr"].split()[0]) if h["addr"].split()[0].isdigit() else 0)
-        street = houses[0]["addr"].split(" ", 1)[1]
+        faces.sort(key=_house_number)
+        street = faces[0].props["addr"].split(" ", 1)[1]
         hundred, side = key.rsplit("-", 3)[-3:-1]
-        drop = {"blk", "kind"}
         out[key] = {"street": street, "hundred": int(hundred), "side": side,
-                    "houses": [{k: v for k, v in h.items() if k not in drop} for h in houses]}
+                    "houses": [{k: v for k, v in p.props.items() if k not in drop} for p in faces]}
+        medians = premium(faces)
+        if medians is not None:
+            out[key]["premium"] = medians
     return out
 
 

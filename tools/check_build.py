@@ -32,7 +32,8 @@ def read_build(path):
 
 def tour_errors(data):
     """Problems with the tour (site/content/tour.json, beside `data`): every stop must name, by
-    its exact key, a block this build has."""
+    its exact key, a block this build has, with no burned lot on it (its story is the fire, not
+    the stop's)."""
     path = data.parent / "content" / "tour.json"
     try:
         keys = [str(stop["block"]) for stop in json.loads(path.read_text())["stops"]]
@@ -42,8 +43,11 @@ def tour_errors(data):
     for key in keys:
         name = f"blocks/{key.rsplit('-', 1)[-1]}.json"
         zip_file = data / name
-        if not zip_file.is_file() or key not in json.loads(zip_file.read_text()):
+        block = json.loads(zip_file.read_text()).get(key) if zip_file.is_file() else None
+        if block is None:
             errors.append(f"tour stop {key} is not in {name}; fix site/content/tour.json or the build")
+        elif any(house.get("burned") for house in block.get("houses", [])):
+            errors.append(f"tour stop {key} has a burned lot; pick another block in site/content/tour.json")
     return errors
 
 

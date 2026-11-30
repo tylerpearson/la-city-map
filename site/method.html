@@ -4,6 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Method · Same Street, Different Bill</title>
+  <meta name="description" content="How the map computes each parcel's tax, a new buyer's tax and the tax break from the LA County Assessor's 2026 roll." />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Same Street, Different Bill" />
+  <meta property="og:title" content="Method · Same Street, Different Bill" />
+  <meta property="og:description" content="How the map computes each parcel's tax, a new buyer's tax and the tax break from the LA County Assessor's 2026 roll." />
+  <meta property="og:url" content="https://prop13.typearson.dev/method" />
+  <meta property="og:image" content="https://prop13.typearson.dev/og.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Houses in View Park, colored by Prop 13 tax break" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet" />
   <style>
     body { max-width: 640px; margin: 48px auto; padding: 0 20px; font: 16px/1.6 "Public Sans", system-ui, sans-serif; color: #1f1d1a; background: #fcfcfb; }
@@ -21,7 +32,7 @@
   <p>All of Los Angeles County: every parcel on the Assessor's 2026 roll, about 2.4 million, across the 88 cities and the unincorporated county. Addresses show the mailing city the roll gives, which can differ from the city the parcel is in.</p>
 
   <h2>Zoomed out</h2>
-  <p>Below street level the map shows squares instead of parcels: about 4 km across for the whole county, halving with each zoom step down to about 125 m, and parcels from neighborhood zoom on. Each square takes the median of the parcels inside it: the tax break over single-family houses and tax per square foot over parcels with a building. For year tax set, a square shows the share of its non-exempt parcels whose tax was set before 1990, since a median year flattens every square into the 1990s and 2000s.</p>
+  <p>Below street level the map shows squares instead of parcels: about 4 km across for the whole county, halving with each zoom step down to about 125 m, and parcels from neighborhood zoom on. Each square takes the median of the parcels inside it: the tax break over single-family houses and tax per square foot over parcels with a building. For year tax set, a square shows the share of its non-exempt parcels whose tax was set before 1990, since a median year flattens every square into the 1990s and 2000s. For share of a new buyer's tax, a square shows the median share over its houses with an estimate, on its own color steps, since the medians bunch around 50%. Every measure leaves out burned lots (see Burned lots).</p>
 
   <h2>Tax on value</h2>
   <p>Net taxable value from the LA County Assessor's 2026 roll, times the 2026–27 rate for the parcel's tax rate area from the Auditor-Controller: the 1% Prop 13 levy plus voter-approved debt, which varies by area (1.185825% for most of the City of Los Angeles). It is not the whole bill: flat charges such as sewer, lighting and parcel taxes add a few hundred dollars or more.</p>
@@ -41,11 +52,20 @@
     <li><strong>Assessed below market when built.</strong> The house was first assessed as new (tax set within 2 years of the year built) at a third or less of what its base year implies, after allowing for the estimate running high on houses bigger than their neighbors and low on smaller ones: price-restricted housing, or a house assessed before it was finished. Prop 13 doesn't explain it.</li>
   </ul>
 
+  <h2>Burned lots</h2>
+  <p>The Eaton and Palisades fires of January 2025 burned inside the perimeters CAL FIRE mapped. A parcel inside one is a burned lot when it is a house, condo or apartment, or a commercial or industrial building with a building size on record, and its roll lists under $10,000 in building value. Every map but Neighborhoods draws it in its own color. It keeps its tax on value and the year its tax was set, which an owner who rebuilds keeps. It gets no new buyer's tax and is never used to price other houses. CAL FIRE's damage inspections found a destroyed building on 99.7% of the burned lots they inspected. Zoomed out, a square is drawn burned when at least half its parcels are.</p>
+
   <h2>Tax break</h2>
   <p>A house's new buyer's tax minus its tax on value. The county total adds it up over every single-family house with an estimate, and it is net: houses that pay more than their estimate count against it. There is no estimate for apartments or commercial parcels.</p>
 
+  <h2>Share of a new buyer's tax</h2>
+  <p>A house's tax on value divided by its new buyer's tax. 100% means it pays about what a new buyer would; a house whose tax was set in 2024 or later at market is at 100%. Above 100% means it pays more than its estimate. Houses with no estimate (see No estimate) have none. Across the county the typical house pays 49% of what a new buyer would; in the poorest fifth of neighborhoods by median household income it pays 44%, in the richest 54%.</p>
+
   <h2>N×</h2>
   <p>The number between a block's two receipts. The receipts are the houses with the lowest and highest tax per square foot on that side of the block, and N× is how many times more the second pays per square foot. Comparing per square foot keeps a big house from being set against a small one on size alone. Each receipt divides the tax on value by the house's size, so the figure can be checked. Houses whose size on record is left out (see No estimate) are not compared.</p>
+
+  <h2>Tax set since 2024</h2>
+  <p>On a block, the median tax per square foot of houses whose tax was set by a sale at market in 2024 or later, beside the median of houses whose tax was set before 1990. Base years from 2024 on that were not set by a sale at market (see New buyer's tax) are left out. It shows only on blocks with at least three of each, so no one sale sets it. Across the county: $7.45 against $1.27 per square foot, 5.9 times as much.</p>
 
   <h2>Homeowner's exemption</h2>
   <p>Yes when the 2026 roll gives the house a homeowner's exemption, which an owner can claim on the home they live in. Many owners never claim it and recent buyers' claims lag, so "No" means no exemption claimed, not that no owner lives there.</p>
@@ -54,7 +74,7 @@
   <p>In 3D, each parcel's height is its tax per square foot of building, capped at the area's 98th percentile so a few outliers don't flatten the rest. Turning 3D on switches the color to the tax break, so height and color show different things. On the open block, a faint outline shows each house's height at a new buyer's tax.</p>
 
   <h2>Which houses are compared</h2>
-  <p>Single-family houses only (Assessor use codes 0100 and 0101), on one side of one hundred-block, in address order. Condos, exempt properties and lots without a building are left out of the block view.</p>
+  <p>Single-family houses only (Assessor use codes 0100 and 0101), on one side of one hundred-block, in address order. Condos and exempt properties are left out of the block view; burned lots show in their block but are not compared; other lots without a building are left out.</p>
 
   <h2>Houses, apartments, commercial</h2>
   <p>Houses are the single-family parcels above. Apartments are the Assessor's residential-income use type, commercial its commercial and industrial type. Exempt parcels are left out. Tax per square foot uses each parcel's main building area.</p>
@@ -68,6 +88,6 @@
 
 
   <h2>Sources</h2>
-  <p>LA County Assessor parcel data and parcel boundaries (County of Los Angeles eGIS). Tax rates: LA County Auditor-Controller, TRA rates 2026–27. U.S. Census Bureau, American Community Survey 2020–2024, via Census Reporter; tract boundaries from TIGERweb. Basemap © OpenStreetMap contributors, OpenFreeMap. Owner names are not used.</p>
+  <p>LA County Assessor parcel data and parcel boundaries (County of Los Angeles eGIS). Tax rates: LA County Auditor-Controller, TRA rates 2026–27. U.S. Census Bureau, American Community Survey 2020–2024, via Census Reporter; tract boundaries from TIGERweb. Fire perimeters: CAL FIRE FRAP, California Fire Perimeters (Eaton and Palisades, 2025). Damage inspections: CAL FIRE DINS, Eaton and Palisades 2025. Basemap © OpenStreetMap contributors, OpenFreeMap. Owner names are not used.</p>
 </body>
 </html>

@@ -6,10 +6,18 @@ Prop 13 property tax across LA County, house by house: https://prop13.typearson.
 
 ```bash
 python3 -I pipeline/fetch.py      # roll + parcel shapes -> data/raw/county.sqlite (resumable)
+python3 -I pipeline/fetch.py --only fires  # 2025 fire perimeters -> data/raw/fire/ (build.py needs them)
 python3 -I pipeline/build.py      # meta, blocks, search -> site/data/; parcels + cells -> data/build/
 pipeline/tiles.sh                 # site/data/cells.pmtiles, site/data/parcels/*.pmtiles
 python3 -I pipeline/census.py     # site/data/tracts.geojson (every LA County tract)
 python3 -I pipeline/fairness.py   # site/data/fairness.json; adds the break per house to tracts
+```
+
+To check the burned-lot rule against CAL FIRE's damage inspections after a build:
+
+```bash
+python3 -I pipeline/fetch.py --only dins  # damage inspections -> data/raw/fire/ (not read by the build)
+python3 -I tools/check_fire.py            # share of inspected burned lots with a destroyed building
 ```
 
 `fairness.py` adds to `tracts.geojson` in place, so run it again after every `census.py` run.
@@ -65,5 +73,7 @@ static file is over Cloudflare's 25 MiB limit.
 - LA County Assessor Parcel Data Roll 2026 and parcel boundaries (County of Los Angeles eGIS)
 - LA County Auditor-Controller tax rates by tax rate area, FY 2026-27
 - American Community Survey 2020–24 (U.S. Census Bureau)
+- Fire perimeters: CAL FIRE FRAP, California Fire Perimeters (Eaton and Palisades, 2025), by IRWIN incident id (`pipeline/fetch.py --only fires`)
+- Damage inspections: CAL FIRE DINS, Eaton and Palisades 2025 (`pipeline/fetch.py --only dins`, `tools/check_fire.py`)
 - Basemap: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors
 - Hillshade: Terrain Tiles (Mapzen, AWS Open Data)

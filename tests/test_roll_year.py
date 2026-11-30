@@ -3,6 +3,7 @@ import json
 import tempfile
 import zlib
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -76,8 +77,30 @@ class RowYear(unittest.TestCase):
             build.load_parcels(FakeStore([row("2025")]), self.RATES, (0, 0, 0, 0))
 
     def test_rows_from_the_configured_year_load(self):
-        out = build.load_parcels(FakeStore([row(str(config.ROLL_YEAR))]), self.RATES, None)
-        self.assertEqual(list(out), ["1234567890"])
+        out, unplaced = build.load_parcels(FakeStore([row(str(config.ROLL_YEAR))]), self.RATES, None)
+        self.assertEqual((list(out), list(unplaced)), ([], ["1234567890"]))  # no roll center
+
+    def test_rows_with_a_center_load(self):
+        r = row(str(config.ROLL_YEAR))
+        r.update(CENTER_LON=-118.2, CENTER_LAT=34.1)
+        out, unplaced = build.load_parcels(FakeStore([r]), self.RATES, None)
+        self.assertEqual((list(out), unplaced), (["1234567890"], {}))
+
+
+class Footprints(unittest.TestCase):
+    """A row with no roll center becomes a parcel at its shape's centroid."""
+
+    SQUARE = '{"type":"Polygon","coordinates":[[[0,0],[2,0],[2,2],[0,2],[0,0]]]}'
+
+    def test_unplaced_row_is_placed_by_its_shape(self):
+        store = SimpleNamespace(shapes=lambda: iter([("1", self.SQUARE), ("2", self.SQUARE), ("9", self.SQUARE)]))
+        parcels = {"1": "placed"}
+        placed = []
+        keys = build.footprints(store, parcels, {"2": {"AIN": "2"}},
+                                lambda r, c: placed.append((r["AIN"], c)) or "new")
+        self.assertEqual(sorted(keys), ["1", "2"])
+        self.assertEqual(parcels, {"1": "placed", "2": "new"})
+        self.assertEqual(placed, [("2", (0.8, 0.8))])  # vertex mean, closing vertex included
 
 
 if __name__ == "__main__":

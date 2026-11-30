@@ -1,5 +1,5 @@
 // Address autocomplete over the sharded index. An entry is
-//   [label, lon, lat, blockKey, kind, tax, by, mktTax, units]
+//   [label, lon, lat, blockKey, kind, tax, by, mktTax, units, nq, burned]
 // where a label is "{address}, {City}", blockKey is null for a parcel on no block face, and the
 // fields after it (the parcel's tile props) may be absent. `entriesFor(query)` resolves to the
 // entries that could match.
@@ -31,9 +31,9 @@ function splitLabel(label) {
   return comma === -1 ? { addr: label, city: null } : { addr: label.slice(0, comma), city: label.slice(comma + 2) };
 }
 
-// The pick callback's argument: { addr, city, lon, lat, block, kind, tax, by, mktTax, units }.
-export function parseEntry([label, lon, lat, block = null, kind, tax, by, mktTax, units, nq]) {
-  return { ...splitLabel(label), lon, lat, block, kind, tax, by, mktTax, units, nq };
+// The pick callback's argument: { addr, city, lon, lat, block, kind, tax, by, mktTax, units, nq, burned }.
+export function parseEntry([label, lon, lat, block = null, kind, tax, by, mktTax, units, nq, burned]) {
+  return { ...splitLabel(label), lon, lat, block, kind, tax, by, mktTax, units, nq, burned };
 }
 
 export function createSearch(input, list, entriesFor, onPick) {

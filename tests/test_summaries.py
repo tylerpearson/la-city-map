@@ -3,6 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from tests import _path  # noqa: F401
+import config
 import summaries
 
 
@@ -38,6 +39,13 @@ class Summaries(unittest.TestCase):
     def test_breakdown_by_exemption(self):
         out = summaries.breakdown([{"gap": 100, "hox": 1}, {"gap": 50}, {"gap": 20}, {"tax": 9}])
         self.assertEqual(out, {"exemption": {"houses": 1, "gap": 100}, "noExemption": {"houses": 2, "gap": 70}})
+
+    def test_by_kind_pre_year(self):
+        parcels = [{"kind": "h", "by": config.PRE_YEAR - 1, "tax": 1}, {"kind": "h", "by": config.PRE_YEAR, "tax": 2},
+                   {"kind": "h", "by": 1975, "tax": 3}, {"kind": "h", "by": 2020, "tax": 4},
+                   {"kind": "h", "by": 1970, "tax": 5, "ex": True}, {"kind": "a", "by": None, "tax": 6}]
+        self.assertEqual(summaries.by_kind(parcels),
+                         {"h": {"label": "Houses", "count": 4, "pre1990Pct": 50, "tax": 10}})
 
 
 if __name__ == "__main__":

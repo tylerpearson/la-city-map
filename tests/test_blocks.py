@@ -4,12 +4,24 @@ from types import SimpleNamespace
 
 from tests import _path  # noqa: F401
 import blocks
+import config
 
 KEY = "elm-st-100-odd-91101"
 
 
-def house(no, key=KEY):
-    return SimpleNamespace(props={"addr": f"{no} Elm St", "blk": key, "kind": "h", "tax": no})
+def house(no, key=KEY, *, by=None, tpsf=None, sale_ppsf=None):
+    props = {"addr": f"{no} Elm St", "blk": key, "kind": "h", "tax": no, "by": by}
+    if tpsf is not None:
+        props["tpsf"] = tpsf
+    return SimpleNamespace(props=props, sale_ppsf=sale_ppsf)
+
+
+def newcomer(no, tpsf):
+    return house(no, by=config.RECENT_SALE_FROM, tpsf=tpsf, sale_ppsf=500.0)
+
+
+def longtime(no, tpsf):
+    return house(no, by=config.PRE_YEAR - 10, tpsf=tpsf)
 
 
 class BlockFaces(unittest.TestCase):
@@ -28,9 +40,17 @@ class BlockFaces(unittest.TestCase):
             self.assertNotIn("blk", h)
             self.assertNotIn("kind", h)
 
+    def test_burned_lots_count_toward_min_houses(self):
+        burned = SimpleNamespace(props={"addr": "107 Elm St", "blk": KEY, "kind": "o", "tax": 900, "by": 1975,
+                                        "sqft": 0, "burned": "Eaton"}, sale_ppsf=None)
+        face = blocks.block_faces([house(n) for n in (101, 103, 105)] + [burned])[KEY]
+        self.assertEqual(len(face["houses"]), blocks.MIN_HOUSES)
+        self.assertEqual(face["houses"][3]["burned"], "Eaton")
+        self.assertNotIn("premium", face)
+
     def test_direction_prefixed_key(self):
         key = "n-dianthus-st-200-odd-90266"
-        parcels = [SimpleNamespace(props={"addr": f"{n} N Dianthus St", "blk": key, "kind": "h"})
+        parcels = [SimpleNamespace(props={"addr": f"{n} N Dianthus St", "blk": key, "kind": "h"}, sale_ppsf=None)
                    for n in (201, 203, 205, 207)]
         face = blocks.block_faces(parcels)[key]
         self.assertEqual(face["hundred"], 200)
@@ -40,6 +60,64 @@ class BlockFaces(unittest.TestCase):
         out = blocks.by_zip({KEY: 1, "elm-st-200-even-91101": 2, "oak-ave-0-even-90041": 3})
         self.assertEqual(out, {"91101": {KEY: 1, "elm-st-200-even-91101": 2},
                                "90041": {"oak-ave-0-even-90041": 3}})
+
+
+class Premium(unittest.TestCase):
+    """Median tax per sq ft of houses bought at market recently, and of houses with tax set before
+    config.PRE_YEAR, with at least three of each."""
+
+    OLD = [(103, 1.0), (105, 2.0), (107, 3.0)]
+
+    def face(self, parcels):
+        return blocks.block_faces(parcels)[KEY]
+
+    def longtime3(self):
+        return [longtime(n, t) for n, t in self.OLD]
+
+    def newcomers(self, *tpsfs):
+        return [newcomer(201 + 2 * i, t) for i, t in enumerate(tpsfs)]
+
+    def test_premium(self):
+        face = self.face(self.newcomers(6.0, 8.0, 40.0) + self.longtime3())
+        self.assertEqual(face["premium"], {"new": 8.0, "old": 2.0})
+
+    def test_one_outlier_sale_does_not_set_it(self):
+        self.assertEqual(blocks.premium(self.newcomers(6.0, 8.0, 900.0) + self.longtime3())["new"], 8.0)
+
+    def test_too_few_newcomers(self):
+        face = self.face(self.newcomers(6.0, 8.0) + self.longtime3())
+        self.assertNotIn("premium", face)
+
+    def test_too_few_longtime(self):
+        face = self.face(self.newcomers(6.0, 8.0, 9.0) + [longtime(103, 1.0), longtime(105, 2.0), house(107)])
+        self.assertNotIn("premium", face)
+
+    def test_non_market_recent_base_year_not_a_newcomer(self):
+        transfer = house(299, by=config.RECENT_SALE_FROM + 1, tpsf=8.0)  # sale_ppsf None: not at market
+        face = self.face(self.newcomers(6.0, 8.0) + [transfer] + self.longtime3())
+        self.assertNotIn("premium", face)
+
+    def test_houses_without_tpsf_not_counted(self):
+        unsized_new = house(299, by=config.RECENT_SALE_FROM, sale_ppsf=500.0)
+        face = self.face(self.newcomers(6.0, 8.0) + [unsized_new] + self.longtime3())
+        self.assertNotIn("premium", face)
+        face = self.face(self.newcomers(6.0, 8.0, 9.0) + [longtime(103, 1.0), longtime(105, 2.0),
+                                                           house(107, by=1980), house(109, by=1975)])
+        self.assertNotIn("premium", face)
+
+    def test_zero_longtime_median(self):
+        face = self.face(self.newcomers(6.0, 8.0, 9.0) + [longtime(103, 0.0), longtime(105, 0.0), longtime(107, 3.0)])
+        self.assertNotIn("premium", face)
+
+    def test_even_counts_round_to_the_cent(self):
+        got = blocks.premium(self.newcomers(7.0, 7.02, 7.04, 7.1) + [longtime(n, 0.9) for n in (103, 105, 107, 109)])
+        self.assertEqual(got, {"new": 7.03, "old": 0.9})
+
+    def test_houses_carry_no_parcel_fields(self):
+        face = self.face(self.newcomers(6.0, 8.0, 9.0) + self.longtime3())
+        for h in face["houses"]:
+            self.assertNotIn("sale_ppsf", h)
+        self.assertNotIn(None, face.values())
 
 
 if __name__ == "__main__":

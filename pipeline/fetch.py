@@ -1,10 +1,13 @@
-"""Download the assessor roll and parcel shapes for config.AREA into one SQLite store.
+"""Download the assessor roll and parcel shapes for config.AREA into one SQLite store, the fire
+perimeters (config.FIRES) into config.FIRE_FILE and the fires' damage inspections
+(config.DINS_LAYERS) into config.DINS_FILE.
 
 Both LA County services are paged by OBJECTID in parallel stripes. Progress is saved with
 every page, so an interrupted run picks up where it stopped. Rows and shapes are stored
-zlib-compressed JSON keyed by AIN.
+zlib-compressed JSON keyed by AIN. The fire perimeters are one request, fetched only with
+--only fires; the damage inspections are fetched only with --only dins.
 
-Usage: python3 -I pipeline/fetch.py [--workers N] [--only roll|shapes]
+Usage: python3 -I pipeline/fetch.py [--workers N] [--only roll|shapes|fires|dins]
 """
 import json
 import shutil
@@ -40,6 +43,13 @@ ROLL_FIELDS = [
     "SitusHouseNo", "SitusFraction", "SitusDirection", "SitusStreet", "SitusUnit", "SitusCity",
     "SitusZIP5", "CENTER_LAT", "CENTER_LON",
 ]
+# CAL FIRE FRAP, California Fire Perimeters (all).
+FIRE_URL = (
+    "https://services1.arcgis.com/jUJYIo9tSA7EHvfZ/arcgis/rest/services/"
+    "California_Historic_Fire_Perimeters/FeatureServer/0/query"
+)
+# CAL FIRE damage inspections (DINS), one layer per fire.
+DINS_URL = "https://services1.arcgis.com/jUJYIo9tSA7EHvfZ/arcgis/rest/services/{layer}/FeatureServer/0/query"
 PAGE = 1000
 MIN_FREE_BYTES = 4e9  # stop before the disk fills
 
@@ -143,7 +153,61 @@ def run_stripe(db, lock, name, stripe, hi, last, counter):
             return
 
 
+def write_atomic(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, separators=(",", ":")))
+    tmp.replace(path)
+
+
+def fetch_fires():
+    """Write the perimeters of config.FIRES to config.FIRE_FILE, after checking each id came back
+    exactly once."""
+    ids = ",".join(f"'{i}'" for i in config.FIRES)
+    data = get_json(FIRE_URL, {"where": f"IRWINID IN ({ids})", "outFields": "FIRE_NAME,YEAR_,IRWINID,GIS_ACRES",
+                               "outSR": 4326, "geometryPrecision": 6, "f": "geojson"})
+    found = [f["properties"]["IRWINID"] for f in data["features"]]
+    if sorted(found) != sorted(config.FIRES):
+        raise SystemExit(f"fire perimeters: expected one feature per id in config.FIRES, got {found}")
+    path = ROOT / config.FIRE_FILE
+    write_atomic(path, data)
+    for f in data["features"]:
+        p = f["properties"]
+        print(f"{config.FIRES[p['IRWINID']]}: {p['GIS_ACRES']:,} acres", file=sys.stderr)
+    print(f"fires: {path.relative_to(ROOT)}", file=sys.stderr)
+
+
+def fetch_dins():
+    """Write every damage-inspection point of config.DINS_LAYERS to config.DINS_FILE, each with its
+    fire's name as FIRE, after checking each layer's count came back."""
+    features = []
+    for name, layer in config.DINS_LAYERS.items():
+        url = DINS_URL.format(layer=layer)
+        want = get_json(url, {"where": "1=1", "returnCountOnly": "true", "f": "json"})["count"]
+        got = []
+        while len(got) < want:
+            page = get_json(url, {"where": "1=1", "outFields": "DAMAGE,STRUCTURETYPE", "orderByFields": "OBJECTID",
+                                  "resultOffset": len(got), "resultRecordCount": 4 * PAGE,
+                                  "outSR": 4326, "geometryPrecision": 6, "f": "geojson"})["features"]
+            if not page:
+                break
+            got += page
+        if len(got) != want:
+            raise SystemExit(f"damage inspections, {name}: expected {want:,} points, got {len(got):,}")
+        for f in got:
+            f["properties"]["FIRE"] = name
+        features += got
+        print(f"{name}: {want:,} inspected structures", file=sys.stderr)
+    path = ROOT / config.DINS_FILE
+    write_atomic(path, {"type": "FeatureCollection", "features": features})
+    print(f"dins: {path.relative_to(ROOT)}", file=sys.stderr)
+
+
 def main(workers=6, only=None):
+    if only == "fires":
+        return fetch_fires()
+    if only == "dins":
+        return fetch_dins()
     names = [only] if only else list(SOURCES)
     db = open_store()
     lock = threading.Lock()

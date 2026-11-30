@@ -22,5 +22,25 @@ STORE = "data/raw/county.sqlite"
 # base year is at least this recent.
 RECENT_SALE_FROM = 2024
 
+# "Before 1990" is the site's long-held tax: a cell's `pre`, the rail's by-kind share and a
+# block's newcomer premium all count base years before this one.
+PRE_YEAR = 1990
+
 # Nearest recent sales used to estimate a parcel's market $/sqft.
 COMPS_K = 15
+
+# The January 2025 fires: CAL FIRE FRAP perimeters, by IRWIN incident id (pipeline/fetch.py --only fires).
+# The id is stable across re-editions of the layer; fire names repeat across years.
+FIRE_FILE = "data/raw/fire/perimeters-2025.geojson"
+FIRES = {
+    "{72660ADC-B5EF-4D96-A33F-B4EA3740A4E3}": "Eaton",
+    "{A7EA5D21-F882-44B8-BF64-44AB11059DC1}": "Palisades",
+}
+# CAL FIRE damage inspections (DINS) of the same fires, by fire name: one point per structure.
+# Not read by the build; tools/check_fire.py checks the burned-lot rule against it
+# (pipeline/fetch.py --only dins).
+DINS_FILE = "data/raw/fire/dins-2025.geojson"
+DINS_LAYERS = {
+    "Eaton": "DINS_2025_Eaton_Public_View",
+    "Palisades": "DINS_2025_Palisades_Public_View",
+}

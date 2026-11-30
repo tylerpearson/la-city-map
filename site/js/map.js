@@ -3,7 +3,7 @@
 // pipeline/grid.py), assessor parcels from regional
 // PMTiles at and above it, and Census tracts. `render(map, state)` is the only way the rest of
 // the app changes what's drawn; `syncLevel` reports which of cells or parcels is showing.
-import { MODES, colorExpression, scaleFor } from "./scales.js";
+import { MODES, colorExpression, cellFilter } from "./scales.js";
 import { pmtilesSource, regionalSource, warmRegion } from "./tiles.js";
 
 const BASEMAP = "style/basemap.json";
@@ -89,7 +89,7 @@ export function addLayers(map, { parcelsDir, cellsUrl, tractsUrl, tpsfCap }) {
   const before = firstSymbolLayer(map);
   map.addSource(PARCELS, {
     type: "vector", url: regionalSource(PARCELS, parcelsDir),
-    attribution: "Parcels: LA County Assessor",
+    attribution: "Parcels: LA County Assessor · Fire perimeters: CAL FIRE",
   });
   map.addSource(CELLS, { type: "vector", url: pmtilesSource(cellsUrl) });
   warmParcelsNear(map);
@@ -144,8 +144,9 @@ export function render(map, state) {
     map.setPaintProperty("parcel-fill", "fill-color", colorExpression(state.mode, "parcels"));
     map.setPaintProperty("parcel-fill", "fill-opacity", parcelOpacity(state));
     map.setPaintProperty("cell-fill", "fill-color", colorExpression(state.mode, "cells"));
-    // A cell with nothing to say in this mode (no houses for the break) is left out, not gray.
-    map.setFilter("cell-fill", ["has", scaleFor(state.mode, "cells").prop]);
+    // A cell with nothing to say in this mode (no houses for the break) is left out, not gray,
+    // unless it is mostly burned lots.
+    map.setFilter("cell-fill", cellFilter(state.mode));
     map.setPaintProperty("cell-fill", "fill-opacity", parcelOpacity(state, { kinds: false }));
   }
   map.setFilter("block-outline", ["==", ["get", "blk"], state.block || ""]);
@@ -182,9 +183,10 @@ function parcelOpacity(state, options) {
 }
 
 // Extrusion height in metres for a tax-per-sq-ft expression, scaled by the rise animation.
-// Only parcels the active mode colors rise; the rest stay flat.
+// Only parcels the active mode colors rise; the rest, burned lots included, stay flat.
 function cliffHeight(state, tpsf, cap = cliffCap) {
-  const shown = ["all", ["!", ["has", "ex"]], ["has", MODES[state.mode].prop], ...(inFocus(state) ? [inFocus(state)] : [])];
+  const shown = ["all", ["!", ["has", "ex"]], ["!", ["has", "burned"]], ["has", MODES[state.mode].prop],
+    ...(inFocus(state) ? [inFocus(state)] : [])];
   return ["case", shown, ["*", growth * METRES_PER_DOLLAR, ["min", tpsf, cap]], 0];
 }
 

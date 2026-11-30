@@ -15,7 +15,8 @@ def house(*, sqft=1500, comp_sqft=1500.0, excess=1.0, by=1975, yb=1957, bd=3, ba
     """A comp-priced house whose estimate is `excess` times typical for its base year."""
     mkt = round(excess * RATIOS.get(by, 1.0) * assessed)
     props = {"kind": "h", "by": by, "yb": yb, "sqft": sqft, "bd": bd, "ba": ba, "tax": 1000,
-             "tpsf": round(1000 / sqft, 2), "mkt": mkt, "mktTax": mkt // 100, "gap": mkt // 100 - 1000}
+             "tpsf": round(1000 / sqft, 2), "mkt": mkt, "mktTax": mkt // 100, "gap": mkt // 100 - 1000,
+             "share": round(100 * 1000 / max(1, mkt // 100))}
     return SimpleNamespace(props=props, comp_sqft=comp_sqft, assessed=assessed)
 
 
@@ -48,7 +49,7 @@ class Assessed(unittest.TestCase):
         counts = quality.flag([p] + cohort(2023))
         self.assertEqual(counts["assessed"], 1)
         self.assertEqual(p.props["nq"], "assessed")
-        for key in ("mkt", "mktTax", "gap"):
+        for key in ("mkt", "mktTax", "gap", "share"):
             self.assertNotIn(key, p.props)
         self.assertIn("tpsf", p.props)
 
@@ -67,7 +68,7 @@ class Size(unittest.TestCase):
         self.assertEqual(quality.reason(p, RATIOS), "size")
         counts = quality.flag([p] + cohort(1975))
         self.assertEqual(counts["size"], 1)
-        for key in ("mkt", "mktTax", "gap", "tpsf"):
+        for key in ("mkt", "mktTax", "gap", "share", "tpsf"):
             self.assertNotIn(key, p.props)
         self.assertEqual(p.props["nq"], "size")
 
@@ -92,7 +93,7 @@ class Built(unittest.TestCase):
         counts = quality.flag([p] + cohort(2007))
         self.assertEqual(counts["built"], 1)
         self.assertEqual(p.props["nq"], "built")
-        for key in ("mkt", "mktTax", "gap"):
+        for key in ("mkt", "mktTax", "gap", "share"):
             self.assertNotIn(key, p.props)
         self.assertIn("tpsf", p.props)
 
@@ -138,6 +139,13 @@ class NeverFlagged(unittest.TestCase):
         p.props["by"] = None
         self.assertIsNone(quality.reason(p, RATIOS))
         self.assertEqual(quality.flag([p]), {})
+
+    def test_unflagged_keeps_estimate(self):
+        p = house()
+        quality.flag([p] + cohort(1975))
+        self.assertNotIn("nq", p.props)
+        for key in ("mkt", "mktTax", "gap", "share"):
+            self.assertIn(key, p.props)
 
 
 if __name__ == "__main__":

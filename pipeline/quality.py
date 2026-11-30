@@ -1,4 +1,4 @@
-"""Houses whose estimate the roll can't support: they get no new buyer's tax or gap, and props["nq"]
+"""Houses whose estimate the roll can't support: they get no new buyer's tax, gap or share, and props["nq"]
 says why ("assessed": the roll lists a placeholder value; "size": the size on record; "built":
 assessed below market when built).
 
@@ -9,6 +9,8 @@ market is its own estimate (ratio about 1), so a 2024+ house is measured against
 """
 import statistics
 from collections import Counter, defaultdict
+
+from parcels import ESTIMATE_KEYS
 
 REASONS = ("assessed", "size", "built")  # every value nq takes
 
@@ -84,7 +86,7 @@ def flag(parcels):
         why = reason(p, ratios)
         if not why:
             continue
-        for key in ("mkt", "mktTax", "gap") + (("tpsf",) if why == "size" else ()):
+        for key in ESTIMATE_KEYS + (("tpsf",) if why == "size" else ()):
             p.props.pop(key, None)
         p.props["nq"] = why
         counts[why] += 1

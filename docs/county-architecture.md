@@ -6,6 +6,14 @@ exact.
 
 ## Store (pipeline/fetch.py, done)
 
+`data/raw/fire/perimeters-2025.geojson` (`config.FIRE_FILE`, `fetch.py --only fires`): the
+CAL FIRE FRAP perimeters of `config.FIRES`, as fetched (round 4: fire). `build.py` refuses to run
+without it.
+
+`data/raw/fire/dins-2025.geojson` (`config.DINS_FILE`, `fetch.py --only dins`): CAL FIRE's damage
+inspection points for `config.DINS_LAYERS`, each tagged with its fire as `FIRE`. Read only by
+`tools/check_fire.py`.
+
 `data/raw/county.sqlite`:
 - `roll(ain TEXT PK, oid INT, data BLOB)` and `shapes(ain TEXT PK, oid INT, data BLOB)`.
 - `data` is zlib-compressed compact JSON.
@@ -24,13 +32,13 @@ All paths are relative to the repo root. `site/data/` is generated and git-ignor
 |---|---|
 | `data/build/parcels.ndjson` | One GeoJSON Feature per drawn parcel per line, with the tile properties below. `"id"` is an opaque integer (never the AIN). |
 | `data/build/cells.ndjson` | One Feature per grid cell (below). |
-| `site/data/meta.json` | Same keys as today (`area`, `rollYear`, `fiscalYear`, `recentSaleFrom`, `comps`, `parcels`, `blocks`, `totals`, `billByYear`, `byKind`, `tpsfCap`), now county-wide; later rounds add `breakdown` and `quality`. |
-| `site/data/blocks/<zip>.json` | `{ "<blockKey>": block }` for every block face whose key ends in that ZIP. The block shape is unchanged from today's `blocks.json`. |
-| `site/data/search/<shard>.json` | An array of `[label, lon, lat, blockKey, kind, tax, by, mktTax, units, nq]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `blockKey` is set only when that block face has a file. |
+| `site/data/meta.json` | Same keys as today (`area`, `rollYear`, `fiscalYear`, `recentSaleFrom`, `comps`, `parcels`, `blocks`, `totals`, `billByYear`, `byKind`, `tpsfCap`), now county-wide; later rounds add `breakdown`, `quality`, `preYear` and `premium`. |
+| `site/data/blocks/<zip>.json` | `{ "<blockKey>": block }` for every block face whose key ends in that ZIP. The block shape is today's `blocks.json` plus `premium` (round 4). |
+| `site/data/search/<shard>.json` | An array of `[label, lon, lat, blockKey, kind, tax, by, mktTax, units, nq, burned]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `blockKey` is set only when that block face has a file. |
 | `site/data/search/index.json` | `{ "shards": ["ab", "car", "avenuej", …] }`, listing the shard files that exist. Names are 2 to 8 characters (1 only for a one-character street); see Search label. |
 
-**Tile properties.** `TILE_PROPS`: `kind, addr, by, tax, tpsf, gap, blk, ex, units, hox, nq`
-(`hox` and `nq`: see round 3).
+**Tile properties.** `TILE_PROPS`: `kind, addr, by, tax, tpsf, gap, blk, ex, units, hox, nq, share, burned`
+(`hox` and `nq`: see round 3; `share` and `burned`: see round 4).
 
 **Block key.** `{dir-}{street-slug}-{hundred}-{even|odd}-{zip5}`, where `dir` is the street's
 lower-case N/S/E/W prefix and is left out (with its dash) when the roll has none. The ZIP is
@@ -72,11 +80,14 @@ A key with no block, such as a link shared before keys carried the direction, op
   are written.
 - Properties, matching the parcel mode props so the same color expressions work:
   - `gap`: median gap of houses that have one;
+  - `share`: median `share` of houses that have one (round 4);
   - `by`: median base year of non-exempt parcels;
   - `pre`: share (0–100, rounded) of those non-exempt parcels whose base year is before 1990.
     The map colors Year tax set by `pre` on cells, because a cell's median year regresses
     to the 1990s–2000s everywhere;
   - `tpsf`: median tax per sq ft;
+  - `burnedPct`: share (0–100, rounded) of the cell's parcels that are burned lots, left out
+    when 0 (round 4: fire). Burned lots count in `n` and nowhere else;
   - `houses`: number of houses that have a gap;
   - `gapSum`: summed gap of those houses;
   - `n`: parcel count.
@@ -233,3 +244,80 @@ improvements) ÷ the median of that ratio over every house with an estimate and 
   `totals.over` is `{houses, gap}` for those houses (`gap` is their negative sum).
 - `quality`: `{nonMarket, assessed, size, built}`, the counts of the rules above.
 - `breakdown` is `{ "exemption": {houses, gap}, "noExemption": {houses, gap} }`.
+
+## Additions (round 4, `DATA_VERSION` 4)
+
+**Tile props and block house records.** `share`: an integer, `round(100 * tax / mktTax)`, on
+houses with a new buyer's tax (`mktTax > 0`). It is part of the estimate
+(`parcels.ESTIMATE_KEYS`: `mkt`, `mktTax`, `gap`, `share`), set by `MarketEstimator.apply` and
+dropped with the rest by `quality.flag`, so a house with `nq` has none.
+- A recent sale at market has `share` 100.
+- It exceeds 100 when a house pays more than its estimate, and is not capped: the color scale's
+  top step takes those.
+- Block house records are the props minus `blk` and `kind`, so they carry it too.
+
+**Block field.** `premium`: `{"new": float, "old": float}` (`blocks.premium`), each to the cent:
+the median `tpsf` of the face's houses bought at market since `config.RECENT_SALE_FROM`
+(`Parcel.sale_ppsf` set, so a recent base year the estimator rejected as not at market doesn't
+count), and the median `tpsf` of its houses with tax set before `config.PRE_YEAR` (1990).
+- Present only when the face has at least `blocks.NEWCOMER_MIN` (3) such recent sales and
+  `blocks.LONGTIME_MIN` (3) such longtime houses, each with a `tpsf`, and the longtime median is
+  above 0. Left out otherwise, never null.
+- Three, because with one or two recent sales a single lot or teardown sale set the figure
+  (median of two is their mean). About 900 faces qualify.
+- The block panel shows the two medians in dollars, not as a multiple, so it never reads as a
+  second N× beside the receipts'.
+
+**Cells.** `share`: median `share` of the cell's houses that have one; left out when none do.
+`houses` still counts houses with a gap, the same set.
+
+**Config.** `config.PRE_YEAR` (1990) replaces `grid.PRE_YEAR` and the 1990 in
+`summaries.by_kind`.
+
+**meta.json:** new `preYear` (`config.PRE_YEAR`) beside `recentSaleFrom`; the block panel reads
+both cutoffs from meta. New `premium`: `blocks.premium` over every house in the county, the
+figures method.html quotes. Search entries unchanged.
+
+## Additions (round 4: fire)
+
+Same `DATA_VERSION` (4) as the round 4 additions above: both landed before a build carried 4.
+
+**Source.** CAL FIRE FRAP, California Fire Perimeters (all), layer 0 of
+`services1.arcgis.com/jUJYIo9tSA7EHvfZ/.../California_Historic_Fire_Perimeters/FeatureServer`,
+queried by IRWIN incident id (`config.FIRES`: Eaton `{72660ADC-…}`, Palisades `{A7EA5D21-…}`), which
+stays the same across re-editions of the layer. One request, written atomically to
+`config.FIRE_FILE`; the fetch checks each id comes back exactly once.
+
+**Burned lot** (`pipeline/fire.py`): a use with a building (`fire.had_building`: `UseType` SFR, CND or
+R-I, or C/I with `SQFTmain` over 0), `Roll_ImpValue` under `fire.BURNED_IMP` ($10,000), and the
+parcel's center inside a perimeter (even-odd, `shapes.even_odd`). C/I needs building area on record
+because many of its use codes have no building (parking lots, `2700`: 97% list none county-wide);
+residential uses don't, because the Assessor cleared the area on some destroyed houses. The center
+is the roll's `CENTER_LON`/`CENTER_LAT`; `build.load_parcels` sets a row without one apart, and
+`build.footprints` makes it a parcel at its shape's centroid, so every drawn parcel is tested.
+
+**Damage check** (`tools/check_fire.py`): joins CAL FIRE's damage inspections (DINS, one point per
+structure; `config.DINS_LAYERS`, fetched with `pipeline/fetch.py --only dins` to `config.DINS_FILE`)
+to the drawn parcels in `data/build/parcels.ndjson`, and prints how many inspected burned lots had a
+destroyed structure. The build doesn't read DINS.
+
+**Parcel props** (`parcels.from_row(row, rates, perimeters, center)`):
+- `burned`: the fire's display name, `"Eaton"` or `"Palisades"`, from `config.FIRES`. A tile prop,
+  in block house records, and the 11th search field. The site has no fire table.
+- A burned lot keeps no building facts: `sqft` 0, `yb`/`bd`/`ba` null, so no `tpsf`. It keeps
+  `tax`, `by`, `ex`, `units`.
+- It is never a comparable house (`is_comparable_house(row, burned)`): a burned SFR is kind `o`,
+  burned R-I and C/I keep `a` and `c` (so `byKind` counts their land tax). No estimate, no
+  `sale_ppsf`, so never a comp.
+- A burned lot with a house use code (0100, 0101) keeps `blk` and `hox`, so it sits on its block
+  face and counts toward `MIN_HOUSES`. It is never in a face's `premium` (no `tpsf`).
+
+**Cells.** `burnedPct` (above). `gap`, `share`, `by`, `pre` and `tpsf` describe standing parcels.
+
+**Site.** `scales.BURNED` (`#8c8f94`) is the first case of every parcel mode's color expression;
+a cell draws `BURNED` when `burnedPct >= scales.BURNED_CELL` (50) and is drawn then even with no
+mode prop. Burned lots stay flat in 3D. Tract modes are unchanged.
+
+**tools/check_build.py** refuses a tour stop whose block has a burned lot.
+
+**meta.json:** unchanged; the build log carries the burned counts per fire.

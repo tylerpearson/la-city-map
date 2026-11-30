@@ -11,8 +11,12 @@ tracts with a reliable estimate and at least MIN_HOUSES houses, weighted equally
 """
 import json
 import statistics
+import sys
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shapes  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PARCELS = ROOT / "data/build/parcels.ndjson"
@@ -43,13 +47,7 @@ def centroid(geom):
 
 def inside(pt, poly):
     """Even-odd test against a polygon's outer ring and holes."""
-    x, y = pt
-    hit = False
-    for ring in poly:
-        for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
-            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
-                hit = not hit
-    return hit
+    return shapes.even_odd(pt, (e for ring in poly for e in shapes.ring_edges(ring)))
 
 
 class TractIndex:

@@ -1,6 +1,8 @@
 """Area-level summaries the site's rail reads from meta.json."""
 import statistics
 
+import config
+
 # Assessment base-year buckets, oldest first. 1975 means "1975 or earlier" (Prop 13 rolled
 # every value back to the 1975 roll).
 BUCKETS = [
@@ -33,13 +35,13 @@ def bill_by_bucket(houses):
 
 
 def by_kind(parcels):
-    """Per property kind: parcel count, share locked in before 1990, and total tax."""
+    """Per property kind: parcel count, share locked in before config.PRE_YEAR, and total tax."""
     out = {}
     for kind, label in KINDS.items():
         group = [p for p in parcels if p["kind"] == kind and p["by"] is not None and not p.get("ex")]
         if not group:
             continue
-        old = sum(1 for p in group if p["by"] < 1990)
+        old = sum(1 for p in group if p["by"] < config.PRE_YEAR)
         out[kind] = {"label": label, "count": len(group), "pre1990Pct": round(100 * old / len(group)),
                      "tax": sum(p["tax"] for p in group)}
     return out

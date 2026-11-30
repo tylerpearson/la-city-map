@@ -21,3 +21,19 @@ def ring_centroid(geom):
     ring = geom["coordinates"][0] if geom["type"] == "Polygon" else geom["coordinates"][0][0]
     xs, ys = zip(*ring)
     return sum(xs) / len(xs), sum(ys) / len(ys)
+
+
+def ring_edges(ring):
+    """(x1, y1, x2, y2) for each edge of a ring, closing it if it isn't closed."""
+    return [(x1, y1, x2, y2) for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1])]
+
+
+def even_odd(pt, edges):
+    """True when a ray from pt crosses `edges` an odd number of times: pt is inside the rings
+    those edges come from (holes included), given every edge that spans pt's latitude."""
+    x, y = pt
+    hit = False
+    for x1, y1, x2, y2 in edges:
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            hit = not hit
+    return hit

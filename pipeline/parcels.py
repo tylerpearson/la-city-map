@@ -7,13 +7,18 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 import config
+import fire
 
 # Single-family houses that can be compared side by side. Other 01xx codes include
 # condos (010C) and variants the Assessor hasn't documented publicly.
 HOUSE_CODES = {"0100", "0101"}
 
 # Attributes carried into the map tiles; everything else lives in the block files.
-TILE_PROPS = ("kind", "addr", "by", "tax", "tpsf", "gap", "blk", "ex", "units", "hox", "nq")
+TILE_PROPS = ("kind", "addr", "by", "tax", "tpsf", "gap", "blk", "ex", "units", "hox", "nq", "share", "burned")
+
+# The market estimate's props: set together by MarketEstimator.apply, dropped together by
+# quality.flag. `share` is tax as a percent of mktTax.
+ESTIMATE_KEYS = ("mkt", "mktTax", "gap", "share")
 
 DEFAULT_TRA = "00004"  # City of Los Angeles, used when a parcel's rate area is unknown
 
@@ -26,10 +31,11 @@ NON_MARKET_SHARE = 0.25
 
 # ---------- row helpers ----------
 
-def is_comparable_house(row):
+def is_comparable_house(row, burned=False):
+    """A standing single-family house with a size and value on record: a burned lot is not one."""
     return (row["UseCode"] in HOUSE_CODES and (row["SQFTmain"] or 0) > 400
             and (row["Roll_ImpValue"] or 0) > 0 and not row["Roll_RealEstateExemp"]
-            and (row["Units"] or 1) <= 1)
+            and (row["Units"] or 1) <= 1 and not burned)
 
 
 def remodeled(row):
@@ -61,9 +67,9 @@ def city(row):
     return " ".join(words).title()
 
 
-def kind_of(row):
+def kind_of(row, burned=False):
     """h: comparable house, a: apartments, c: commercial/industrial, o: everything else."""
-    if is_comparable_house(row):
+    if is_comparable_house(row, burned):
         return "h"
     return {"R-I": "a", "C/I": "c"}.get(row["UseType"], "o")
 
@@ -76,6 +82,12 @@ def claims_homeowners_exemption(row):
 
 def assessed(row):
     return (row["Roll_LandValue"] or 0) + (row["Roll_ImpValue"] or 0)
+
+
+def roll_center(row):
+    """The roll's (lon, lat), or None when it has none."""
+    lon, lat = row["CENTER_LON"], row["CENTER_LAT"]
+    return (lon, lat) if lon and lat else None
 
 
 def zip5(row):
@@ -111,14 +123,22 @@ class Parcel:
     comp_sqft: float | None = None     # median sq ft of the sales that priced it
 
 
-def from_row(row, rates):
-    """A Parcel with everything but the market estimate, which needs every comp first."""
-    sqft = row["SQFTmain"] or 0
+def from_row(row, rates, perimeters=None, center=None):
+    """A Parcel with everything but the market estimate, which needs every comp first. `center`
+    (lon, lat) defaults to the roll's. With fire `perimeters` (fire.Perimeters), a burned lot
+    carries its fire's name as `burned` and keeps no building facts: no size (so no tax per sq ft),
+    year built, bedrooms or bathrooms. A burned house lot keeps its block key and homeowner's
+    exemption, so it shows on its block."""
+    center = center or roll_center(row)
+    burn = fire.burned(row, center, perimeters) if perimeters and center else None
+    sqft = 0 if burn else row["SQFTmain"] or 0
     rate = rates.get(row["TaxRateArea"], rates[DEFAULT_TRA]) / 100
     tax = round((row["netTaxableValue"] or 0) * rate)
-    props = {"kind": kind_of(row), "addr": address(row), "by": base_year(row), "tax": tax, "sqft": sqft,
-             "yb": int(row["YearBuilt"]) if (row["YearBuilt"] or "").isdigit() else None,
-             "bd": row["Bedrooms"], "ba": row["Bathrooms"]}
+    props = {"kind": kind_of(row, burn), "addr": address(row), "by": base_year(row), "tax": tax, "sqft": sqft,
+             "yb": int(row["YearBuilt"]) if (row["YearBuilt"] or "").isdigit() and not burn else None,
+             "bd": None if burn else row["Bedrooms"], "ba": None if burn else row["Bathrooms"]}
+    if burn:
+        props["burned"] = burn
     if props["kind"] == "a" and (row["Units"] or 0) > 1:
         props["units"] = row["Units"]
     if row["isTaxableParcel"] != "Y" or row["Roll_RealEstateExemp"]:
@@ -126,21 +146,21 @@ def from_row(row, rates):
     elif sqft > 400:
         props["tpsf"] = round(tax / sqft, 2)  # any building, not just comparable houses
     sale_ppsf = None
-    if props["kind"] == "h":
-        props["remod"] = remodeled(row)
+    if props["kind"] == "h" or (burn and row["UseCode"] in HOUSE_CODES):  # a house, standing or burned
         if claims_homeowners_exemption(row):
             props["hox"] = 1  # left out when false, to keep tiles and block files small
         key = block_key(row)
         if key:
             props["blk"] = key
+    if props["kind"] == "h":
+        props["remod"] = remodeled(row)
         if props["by"] and props["by"] >= config.RECENT_SALE_FROM:
             sale_ppsf = assessed(row) / sqft
-    lon, lat = row["CENTER_LON"], row["CENTER_LAT"]
     return Parcel(
         ain=row["AIN"], props=props, rate=rate,
         sort_key=(row["SitusStreet"] or "", row["SitusHouseNo"] or 0, row["AIN"]),
         house_no=row["SitusHouseNo"], city=city(row),
-        center=(lon, lat) if lon and lat else None, sale_ppsf=sale_ppsf, assessed=assessed(row),
+        center=center, sale_ppsf=sale_ppsf, assessed=assessed(row),
     )
 
 
@@ -200,22 +220,26 @@ class MarketEstimator:
                 statistics.median(p.props["sqft"] for p in near))
 
     def apply(self, parcel):
-        """Add the market value, the bill at that value and the gap to a comparable house. A
-        house whose tax was set by a recent sale at market already pays about a new buyer's tax:
-        its own taxable value is the market value and its gap is 0."""
+        """Add the market value, the bill at that value, the gap and the share (tax as a percent of
+        the bill at market) to a comparable house. A house whose tax was set by a recent sale at
+        market already pays about a new buyer's tax: its own taxable value is the market value,
+        its gap is 0 and its share 100."""
         props = parcel.props
         if props["kind"] != "h" or not parcel.center or parcel.rate <= 0:  # a few rate areas list no rate
             return
         if parcel.sale_ppsf is not None:
             props["mkt"] = int(round(props["tax"] / parcel.rate, -3))
             props["mktTax"], props["gap"] = props["tax"], 0
-            return
-        comps = self.comps(parcel.center)
-        if comps and comps[0]:
+        else:
+            comps = self.comps(parcel.center)
+            if not (comps and comps[0]):
+                return
             ppsf, parcel.comp_sqft = comps
             props["mkt"] = int(round(ppsf * props["sqft"], -3))
             props["mktTax"] = round(props["mkt"] * parcel.rate)
             props["gap"] = props["mktTax"] - props["tax"]
+        if props["mktTax"] > 0:
+            props["share"] = round(100 * props["tax"] / props["mktTax"])
 
 
 def tile_props(props):

@@ -1,8 +1,9 @@
-// "Same street, different bill": one side of a block. Two receipts set the houses with the lowest
-// and highest tax per square foot against each other, each worked as tax on value ÷ size; the row
-// below draws every house as a bar of its tax on value inside an outline of a new buyer's tax. A
-// table carries the same values.
-import { colorFor, MODES } from "./scales.js";
+// "Same street, different bill": one side of a block. Two receipts set the standing houses with the
+// lowest and highest tax per square foot against each other, each worked as tax on value ÷ size;
+// the row below draws every house as a bar of its tax on value inside an outline of a new buyer's
+// tax. A burned lot (pipeline/fire.py) keeps its place in the row and table, in ash, but is never
+// compared. A table carries the same values.
+import { houseColor } from "./scales.js";
 import { scale } from "./legend.js";
 import { money, newBuyerTax, gapWords, perSqft, times, taxYear, blockTitle, count } from "./format.js";
 import { h, s } from "./dom.js";
@@ -10,11 +11,13 @@ import { h, s } from "./dom.js";
 const houseNumber = (addr) => addr.split(" ")[0];
 const rate = (x) => x.tax / x.sqft;
 const built = (x) => `${x.yb ?? "—"}${x.remod ? " · remodeled" : ""}`;
+const standing = (houses) => houses.filter((x) => !x.burned);
 
 // `mode` is the parcel mode the bars are colored by (scales.houseMode). The row carries its own
 // key, shown (app.css) only while the panel has the "needs-key" class: when the map's legend
 // shows another scale.
-export function renderBlock(root, block, { onClose, focus, mode }) {
+// `years` are meta's recentSaleFrom and preYear, the newcomer line's two cutoffs.
+export function renderBlock(root, block, { onClose, focus, mode, years }) {
   const houses = block.houses.filter(Boolean);
   const pair = receiptPair(houses);
 
@@ -25,7 +28,8 @@ export function renderBlock(root, block, { onClose, focus, mode }) {
     tabs.forEach((t) => t.setAttribute("aria-pressed", String(t.textContent === label)));
     if (label === "Row") {
       const wrap = h("div", { class: "row-wrap" });
-      view.replaceChildren(h("div", { class: "row-key" }, scale(mode, "parcels", { titled: true })), wrap);
+      const key = scale(mode, "parcels", { titled: true, burned: houses.some((x) => x.burned) });
+      view.replaceChildren(h("div", { class: "row-key" }, key), wrap);
       drawRow(wrap, houses, { pair, focus, mode });
     } else {
       view.replaceChildren(houseTable(houses, focus));
@@ -37,7 +41,9 @@ export function renderBlock(root, block, { onClose, focus, mode }) {
     h("header", { class: "block-head" },
       h("div", {},
         h("h2", {}, blockTitle(block)),
-        blockGap(houses)),
+        burnedLine(houses),
+        blockGap(houses),
+        newcomerLine(block, years)),
       h("div", { class: "seg view", role: "group", "aria-label": "Show houses as" }, tabs),
       h("button", { class: "close", "aria-label": "Close", onclick: onClose }, "×")),
     ...[yourHouse(houses, focus)].filter(Boolean),
@@ -47,7 +53,16 @@ export function renderBlock(root, block, { onClose, focus, mode }) {
   show("Row");
 }
 
-// How much less the block's houses pay a year than new buyers of the same houses would.
+// "9 of 12 burned in the Eaton fire", on a block with burned lots.
+function burnedLine(houses) {
+  const burned = houses.filter((x) => x.burned);
+  if (!burned.length) return null;
+  const fires = [...new Set(burned.map((x) => x.burned))];
+  const where = fires.length > 1 ? `the ${fires.join(" and ")} fires` : `the ${fires[0]} fire`;
+  return h("p", { class: "range" }, `${burned.length} of ${houses.length}`, h("span", {}, ` burned in ${where}`));
+}
+
+// How much less the block's standing houses pay a year than new buyers of the same houses would.
 function blockGap(houses) {
   const priced = houses.filter((x) => x.mktTax != null);
   if (!priced.length) return null;
@@ -56,23 +71,39 @@ function blockGap(houses) {
   return h("p", { class: "range" }, amount, h("span", {}, words && ` a year${words}`));
 }
 
-// The pair the receipts compare: the lowest and highest tax per square foot on the block, so a
-// big house is never set against a small one on size alone. `ratio` is how many times more the
-// higher one pays per square foot. With fewer than two sized houses, the lowest and highest
-// bills, with no multiple. A house whose size on record is left out (no `tpsf`) is not compared.
+// The block's newcomer premium (pipeline/blocks.py), on blocks that have one: the median tax per
+// sq ft of houses bought since one year against that of houses with tax set before another. In
+// dollars, so it never reads as a second N× beside the receipts'.
+function newcomerLine(block, { recentSaleFrom, preYear }) {
+  if (block.premium == null) return null;
+  const { new: since, old: before } = block.premium;
+  return h("p", { class: "range" }, h("span", {}, `Tax set since ${recentSaleFrom}: `), perSqft(since),
+    h("span", {}, ` per sq ft; before ${preYear}: `), perSqft(before));
+}
+
+// The pair the receipts compare: the lowest and highest tax per square foot among the block's
+// standing houses, so a big house is never set against a small one on size alone. `ratio` is how
+// many times more the higher one pays per square foot. With fewer than two sized houses, the
+// lowest and highest bills, with no multiple. A house whose size on record is left out (no
+// `tpsf`) is not compared. Null with fewer than two standing houses: burned lots are never
+// compared.
 export function receiptPair(houses) {
-  const sized = houses.filter((x) => x.tpsf != null && x.tax != null && x.sqft > 0).sort((a, b) => rate(a) - rate(b));
+  const up = standing(houses);
+  if (up.length < 2) return null;
+  const sized = up.filter((x) => x.tpsf != null && x.tax != null && x.sqft > 0).sort((a, b) => rate(a) - rate(b));
   if (sized.length >= 2) {
     const low = sized[0];
     const high = sized.at(-1);
     return { low, high, ratio: rate(low) > 0 ? rate(high) / rate(low) : null };
   }
-  const byTax = [...houses].sort((a, b) => a.tax - b.tax);
+  const byTax = up.toSorted((a, b) => a.tax - b.tax);
   return { low: byTax[0], high: byTax.at(-1), ratio: null };
 }
 
 // Each receipt works the sum the multiple compares: tax on value ÷ size = tax per square foot.
-function receipts({ low, high, ratio }) {
+function receipts(pair) {
+  if (!pair) return null;
+  const { low, high, ratio } = pair;
   const line = (k, v) => h("div", { class: "line" }, h("span", {}, k), h("span", {}, v));
   // The shadow sits on the outer box: the torn-edge mask on the paper would clip it.
   const receipt = (x) => h("article", { class: "receipt" }, h("div", { class: "paper" },
@@ -89,11 +120,12 @@ function receipts({ low, high, ratio }) {
     low !== high ? receipt(high) : null);
 }
 
-// The searched house against its block: its tax, the block's typical tax, a new buyer's tax.
+// The searched house against its block: its tax, the typical tax of the block's standing houses
+// (none when every house burned), a new buyer's tax.
 function yourHouse(houses, focus) {
   const mine = houses.find((x) => x.addr === focus);
   if (!mine) return null;
-  const taxes = houses.map((x) => x.tax).sort((a, b) => a - b);
+  const taxes = standing(houses).map((x) => x.tax).sort((a, b) => a - b);
   const mid = taxes.length % 2 ? taxes[(taxes.length - 1) / 2]
     : Math.round((taxes[taxes.length / 2 - 1] + taxes[taxes.length / 2]) / 2);
   const fig = (label, value) => h("div", { class: "fig" }, h("span", {}, label), h("strong", {}, value));
@@ -101,7 +133,7 @@ function yourHouse(houses, focus) {
     h("div", { class: "yours-addr" }, mine.addr),
     fig("Tax on value", money(mine.tax)),
     fig("Tax set in", taxYear(mine.by)),
-    fig("Block typical", money(mid)),
+    taxes.length ? fig("Block typical", money(mid)) : null,
     fig("New buyer would pay", newBuyerTax(mine)));
 }
 
@@ -163,13 +195,13 @@ function drawRow(wrap, houses, { pair, focus, mode }) {
     const cx = AXIS + slot * i + slot / 2;
     const bx = cx - bw / 2;
     const tax = house.tax ?? 0;
-    const labeled = house === pair.low || house === pair.high || house.addr === focus;
+    const labeled = house === pair?.low || house === pair?.high || house.addr === focus;
 
     const g = s("g", { class: house.addr === focus ? "house focus" : "house", tabindex: 0,
       "aria-label": `${house.addr}, ${money(house.tax)} tax on value` },
       s("rect", { x: bx - 3, y: barBase, width: bw + 6, height: ground - barBase, rx: 1.5, class: "base" }),
       s("path", { d: barPath(bx, y(tax), bw, Math.max(2, barBase - y(tax))), class: "bar",
-        fill: colorFor(mode, house[MODES[mode].prop]) }),
+        fill: houseColor(mode, house) }),
       house.mktTax ? s("path", { d: barPath(bx, y(house.mktTax), bw, barBase - y(house.mktTax)), class: "ghost" }) : null,
       labeled ? s("text", { x: cx, y: y(tax) - 6, class: "val" }, money(house.tax)) : null,
       s("text", { x: cx, y: ground + 16, class: "num" }, houseNumber(house.addr)),
@@ -208,6 +240,7 @@ function tooltip(house) {
     h("dl", {},
       row("Tax set in", taxYear(house.by)),
       row("New buyer's tax", newBuyerTax(house)),
+      row("Share of new buyer's tax", house.share != null ? `${house.share}%` : "—"),
       row("Per sq ft", house.tpsf != null ? perSqft(house.tpsf) : "—")),
   ];
 }
@@ -224,6 +257,6 @@ function houseTable(houses, focus) {
           h("td", {}, newBuyerTax(x)),
           h("td", {}, taxYear(x.by)),
           h("td", {}, built(x)),
-          h("td", {}, count(x.sqft)),
+          h("td", {}, x.sqft ? count(x.sqft) : "—"),
           h("td", {}, exemption(x)))))));
 }

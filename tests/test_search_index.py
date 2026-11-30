@@ -40,6 +40,12 @@ class Entry(unittest.TestCase):
         self.assertEqual(e[-1], "built")
         self.assertIsNone(e[7])
 
+    def test_burned_is_the_eleventh_field(self):
+        e = search_index.entry(parcel("12 Elm St", kind="o", burned="Eaton"))
+        self.assertEqual(len(e), 11)
+        self.assertEqual(e[-1], "Eaton")
+        self.assertEqual(e[7:10], [None, None, None])
+
     def test_label_without_city(self):
         self.assertEqual(search_index.entry(parcel("12 Elm St", city=""))[0], "12 Elm St")
 

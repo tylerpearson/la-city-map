@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import blocks as block_files  # noqa: E402
 import config  # noqa: E402
+import fire  # noqa: E402
 import grid  # noqa: E402
 import parcels as parcel_records  # noqa: E402
 import quality  # noqa: E402
@@ -46,37 +47,50 @@ def log(start, msg):
 
 # ---------- passes over the store ----------
 
-def load_parcels(store, rates, bbox):
-    """Pass over the roll: one Parcel per row (inside bbox, when given), keyed by AIN. Every row,
-    inside the bbox or not, must be from config.ROLL_YEAR."""
+def load_perimeters():
+    path = ROOT / config.FIRE_FILE
+    if not path.is_file():
+        raise SystemExit(f"{config.FIRE_FILE} is missing: run python3 -I pipeline/fetch.py --only fires")
+    return fire.Perimeters.load(path)
+
+
+def load_parcels(store, rates, bbox, perimeters=None):
+    """Pass over the roll: one Parcel per row (inside bbox, when given), keyed by AIN, with burned
+    lots marked (fire.py). A row the roll gives no center is returned apart, as {AIN: row}, for
+    footprints() to place by its shape (none with a bbox). Every row, inside the bbox or not, must
+    be from config.ROLL_YEAR."""
     year, other, example = str(config.ROLL_YEAR), 0, None
-    out = {}
+    out, unplaced = {}, {}
     for row in store.roll():
         if str(row.get("RollYear")) != year:  # a missing RollYear is "None", a mismatch
             other += 1
             example = example or f"AIN {row.get('AIN')} RollYear {row.get('RollYear')!r}"
-        p = parcel_records.from_row(row, rates)
-        if bbox and not (p.center and bbox[0] <= p.center[0] <= bbox[2] and bbox[1] <= p.center[1] <= bbox[3]):
+        center = parcel_records.roll_center(row)
+        if bbox and not (center and bbox[0] <= center[0] <= bbox[2] and bbox[1] <= center[1] <= bbox[3]):
             continue
+        if center is None:
+            unplaced[row["AIN"]] = row
+            continue
+        p = parcel_records.from_row(row, rates, perimeters)
         out[p.ain] = p
     if other:
         raise SystemExit(f"{other:,} roll rows are from another roll year than config.ROLL_YEAR={config.ROLL_YEAR}"
                          f" (e.g. {example}); refetch the store")
-    return out
+    return out, unplaced
 
 
-def footprints(store, parcels):
-    """First pass over the shapes: a footprint key per parcel that has a shape. Parcels the roll
-    gives no center get one from their shape."""
+def footprints(store, parcels, unplaced, place):
+    """First pass over the shapes: a footprint key per parcel that has a shape. A roll row with no
+    center (`unplaced`) becomes a parcel here, at its shape's centroid: place(row, center) -> Parcel."""
     keys = {}
     for ain, text in store.shapes():
-        p = parcels.get(ain)
-        if p is None:
+        row = unplaced.get(ain)
+        if row is None and ain not in parcels:
             continue
         geom = json.loads(text)
         keys[ain] = shapes.footprint_key(geom)
-        if p.center is None:
-            p.center = shapes.ring_centroid(geom)
+        if row is not None:
+            parcels[ain] = place(row, shapes.ring_centroid(geom))
     return keys
 
 
@@ -164,13 +178,18 @@ def main(argv=None):
     build_info = manifest(args.limit_bbox)
     start = time.monotonic()
     rates = tra.load_rates(ROOT / config.TRA_FILE)
+    perimeters = load_perimeters()
     store = Store(args.store)
 
-    by_ain = load_parcels(store, rates, args.limit_bbox)
-    log(start, f"roll: {len(by_ain):,} parcels")
-    keys = footprints(store, by_ain)
+    by_ain, unplaced = load_parcels(store, rates, args.limit_bbox, perimeters)
+    log(start, f"roll: {len(by_ain) + len(unplaced):,} parcels, {len(unplaced):,} with no roll center")
+    keys = footprints(store, by_ain, unplaced,
+                      lambda row, center: parcel_records.from_row(row, rates, perimeters, center))
+    del unplaced
     by_ain = {ain: p for ain, p in by_ain.items() if ain in keys}  # only parcels with a shape
     log(start, f"shapes: {len(by_ain):,} parcels have one")
+    burned = Counter(p.props["burned"] for p in by_ain.values() if "burned" in p.props)
+    log(start, "fire: burned lots " + ", ".join(f"{name} {burned[name]:,}" for name in config.FIRES.values()))
 
     market = parcel_records.MarketEstimator(by_ain.values())
     for p in by_ain.values():
@@ -217,9 +236,10 @@ def main(argv=None):
     meta = {"build": build_info,
             "area": {k: config.AREA[k] for k in ("name", "center", "zoom")},
             "rollYear": config.ROLL_YEAR, "fiscalYear": config.FISCAL_YEAR,
-            "recentSaleFrom": config.RECENT_SALE_FROM, "comps": market.count,
+            "recentSaleFrom": config.RECENT_SALE_FROM, "preYear": config.PRE_YEAR, "comps": market.count,
             "parcels": len(drawn), "blocks": len(faces),
             "totals": summaries.gap_totals(house_parcels),
+            "premium": block_files.premium(house_parcels),
             "breakdown": summaries.breakdown(houses),
             "quality": {"nonMarket": market.non_market, **{k: flags[k] for k in quality.REASONS}},
             "billByYear": summaries.bill_by_bucket(houses),

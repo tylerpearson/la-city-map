@@ -11,7 +11,7 @@ import statistics
 from collections import defaultdict
 from dataclasses import dataclass
 
-PRE_YEAR = 1990  # `pre` is the share of parcels whose tax was set before this year
+import config
 
 
 @dataclass(frozen=True)
@@ -34,15 +34,22 @@ GRIDS = (
 
 
 class _Cell:
-    __slots__ = ("gaps", "years", "tpsfs", "n")
+    __slots__ = ("gaps", "shares", "years", "tpsfs", "n", "burned")
 
     def __init__(self):
-        self.gaps, self.years, self.tpsfs, self.n = [], [], [], 0
+        self.gaps, self.shares, self.years, self.tpsfs, self.n, self.burned = [], [], [], [], 0, 0
 
     def add(self, props):
+        """Count the parcel; a burned lot (fire.py) counts in nothing else, so a cell's measures
+        describe its standing parcels, as the parcels themselves do when zoomed in."""
         self.n += 1
+        if "burned" in props:
+            self.burned += 1
+            return
         if props["kind"] == "h" and "gap" in props:
             self.gaps.append(props["gap"])
+        if props["kind"] == "h" and "share" in props:
+            self.shares.append(props["share"])
         if props["by"] is not None and not props.get("ex"):
             self.years.append(props["by"])
         if "tpsf" in props:
@@ -71,11 +78,17 @@ def _summary(cell):
         out["gap"] = round(statistics.median(cell.gaps))
         out["houses"] = len(cell.gaps)
         out["gapSum"] = sum(cell.gaps)
+    if cell.shares:
+        # The typical house's share, like gap and tpsf; a summed ratio would let a cell's
+        # priciest houses set its color.
+        out["share"] = round(statistics.median(cell.shares))
     if cell.years:
         out["by"] = round(statistics.median(cell.years))
-        out["pre"] = round(100 * sum(y < PRE_YEAR for y in cell.years) / len(cell.years))
+        out["pre"] = round(100 * sum(y < config.PRE_YEAR for y in cell.years) / len(cell.years))
     if cell.tpsfs:
         out["tpsf"] = round(statistics.median(cell.tpsfs), 2)
+    if cell.burned:
+        out["burnedPct"] = round(100 * cell.burned / cell.n)
     out["n"] = cell.n
     return out
 

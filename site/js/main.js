@@ -111,8 +111,9 @@ async function drawBlock({ block: key, focus }) {
   const block = await data.block(key);
   const now = store.get();
   if (now.block !== key || now.focus !== focus || now.place) return; // superseded meanwhile
+  const { recentSaleFrom, preYear } = data.meta;
   showPanel(block && (() => renderBlock(panel, block, {
-    onClose: dismissPanel, focus, mode: houseMode(now.mode) })));
+    onClose: dismissPanel, focus, mode: houseMode(now.mode), years: { recentSaleFrom, preYear } })));
 }
 
 // Frames the open block once the panel is up, so the fit clears the part of the map it covers.

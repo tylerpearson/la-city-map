@@ -61,6 +61,10 @@ class Gate(unittest.TestCase):
     def test_one_full_build_passes(self):
         self.assertEqual(check_build.check(self.data, 3), ([], []))
 
+    def test_tour_stop_with_a_burned_lot(self):
+        self.write("blocks/90001.json", {STOP: {"houses": [{"addr": "1 Elm St"}, {"addr": "3 Elm St", "burned": "Eaton"}]}})
+        self.assertRefused(f"tour stop {STOP} has a burned lot")
+
     def test_missing_required_file(self):
         (self.data / "cells.pmtiles").unlink()
         self.assertRefused("missing cells.pmtiles")
