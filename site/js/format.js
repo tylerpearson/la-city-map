@@ -37,6 +37,12 @@ const KINDS = { h: "House", a: "Apartments", c: "Commercial", o: "Other" };
 export const kindLabel = (kind, units) =>
   `${KINDS[kind] ?? "—"}${units > 1 ? `, ${count(units)} units` : ""}`;
 
+// A large count in words: 1341274 -> "1.34 million".
+export function countWords(n) {
+  if (n == null) return "—";
+  return n >= 1e6 ? `${(n / 1e6).toFixed(2)} million` : count(n);
+}
+
 export function compactMoney(n) {
   if (n == null) return "—";
   if (n >= 1e9) return `$${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)}B`;

@@ -2,7 +2,7 @@
 // the bill-by-year chart. Each section is left out when its data is missing.
 import { h } from "./dom.js";
 import { columnChart } from "./chart.js";
-import { compactMoney, count } from "./format.js";
+import { compactMoney, count, countWords } from "./format.js";
 import { changed } from "./state.js";
 
 export function createRail(root, { meta, revenue, fairness, store }) {
@@ -38,7 +38,8 @@ const shortYears = (label) => label.replace(/^(≤?)19(\d\d)(?=–|$)/, "$1’$2
 function headline(totals) {
   return h("div", { class: "stat" },
     h("div", { class: "stat-value" }, compactMoney(totals.gap)),
-    h("div", { class: "stat-label" }, "less tax a year than new buyers would pay"));
+    h("div", { class: "stat-label" },
+      `less tax a year than new buyers would pay, across LA County's ${countWords(totals.houses)} houses`));
 }
 
 // The 1% levy part of the county-wide break (meta.totals.gapLevy; voter-approved debt rates
