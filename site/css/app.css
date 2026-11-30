@@ -298,7 +298,7 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
   .stage { height: auto; display: flex; flex-direction: column; }
   .map-frame { position: relative; inset: auto; height: 62vh; }
   .block-open .map-frame { order: 1; height: 34vh; }
-  .rail-body { padding: 0 16px 32px; }
+  .rail-body { padding: 24px 16px 32px; }
   .rail-links a { display: inline-flex; align-items: center; min-height: 40px; }
   .intro .rail-links { margin-top: 0; }
   .rail-section .seg button, .rail-source { min-height: 40px; }
