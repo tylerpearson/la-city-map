@@ -1,6 +1,5 @@
-"""Area-level summaries the site's rail and time-lapse read from meta.json."""
+"""Area-level summaries the site's rail reads from meta.json."""
 import statistics
-from collections import Counter
 
 # Assessment base-year buckets, oldest first. 1975 means "1975 or earlier" (Prop 13 rolled
 # every value back to the 1975 roll).
@@ -46,17 +45,29 @@ def by_kind(parcels):
     return out
 
 
-def houses_by_year(houses):
-    """House count per exact base year, for the time-lapse counter."""
-    counts = Counter(h["by"] for h in houses if h["by"] is not None)
-    return {str(y): n for y, n in sorted(counts.items())}
+LEVY = 0.01  # the Prop 13 general levy; the rest of a parcel's rate is voter-approved debt
 
 
 def gap_totals(houses):
+    """Totals over houses (Parcels) with a market estimate. gapLevy is the 1% levy's part of
+    the gap, the part the county's levy split applies to."""
+    priced = [p for p in houses if "gap" in p.props]
+    return {"houses": len(priced), "paid": sum(p.props["tax"] for p in priced),
+            "atMarket": sum(p.props["mktTax"] for p in priced),
+            "gap": sum(p.props["gap"] for p in priced),
+            "gapLevy": round(sum(p.props["gap"] * LEVY / p.rate for p in priced)),
+            "marketValue": sum(p.props["mkt"] for p in priced)}
+
+
+def breakdown(houses):
+    """Houses and summed gap by whether the owner lives there."""
+    groups = {"ownerOccupied": lambda h: h.get("oo"), "notOwnerOccupied": lambda h: not h.get("oo")}
     priced = [h for h in houses if "gap" in h]
-    return {"houses": len(priced), "paid": sum(h["tax"] for h in priced),
-            "atMarket": sum(h["mktTax"] for h in priced), "gap": sum(h["gap"] for h in priced),
-            "marketValue": sum(h["mkt"] for h in priced)}
+    out = {}
+    for name, test in groups.items():
+        group = [h for h in priced if test(h)]
+        out[name] = {"houses": len(group), "gap": sum(h["gap"] for h in group)}
+    return out
 
 
 def percentile(values, pct):
@@ -64,7 +75,7 @@ def percentile(values, pct):
     return values[min(len(values) - 1, round(pct / 100 * (len(values) - 1)))] if values else None
 
 
-def tpsf_cap(features):
-    """Tax per sq ft at the 98th percentile: the map's 3D heights stop growing above it, so a
-    few outliers don't flatten every other parcel."""
-    return percentile([f["properties"]["tpsf"] for f in features if "tpsf" in f["properties"]], 98)
+def tpsf_cap(values):
+    """Tax per sq ft at the 98th percentile of the drawn parcels' values: the map's 3D heights
+    stop growing above it, so a few outliers don't flatten every other parcel."""
+    return percentile(values, 98)

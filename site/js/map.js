@@ -1,13 +1,16 @@
-// Map view: a warm OSM basemap (style/basemap.json, served from data/ by pipeline/basemap.py),
-// assessor parcels from PMTiles, and Census tracts. `render(map, state)` is the only way
-// the rest of the app changes what's drawn.
-import { MODES, NOT_YET, colorExpression } from "./scales.js";
-import { loadStyle, pmtilesSource } from "./tiles.js";
+// Map view: a warm OSM basemap (style/basemap.json), ~250 m grid cells summarizing parcels
+// below PARCEL_ZOOM, assessor parcels from regional PMTiles at and above it, and Census
+// tracts. `render(map, state)` is the only way the rest of the app changes what's drawn.
+import { MODES, colorExpression } from "./scales.js";
+import { pmtilesSource, regionalSource } from "./tiles.js";
 
 const BASEMAP = "style/basemap.json";
 const PARCELS = "parcels";
 const LAYER = "parcels"; // tippecanoe --layer in pipeline/tiles.sh
+const CELLS = "cells";
+const CELL_LAYER = "cells";
 const TRACTS = "tracts";
+export const PARCEL_ZOOM = 14; // parcels draw from here; cells below
 const INK = "#1f1d1a";
 
 // 3D "tax cliffs": parcels extruded by tax per sq ft, capped at the area's 98th percentile.
@@ -21,10 +24,11 @@ const TILT = { pitch: 58, bearing: -20 };
 let cliffCap = Infinity;
 let growth = 1; // 0 -> 1 while the cliffs rise
 let drawn = null; // last state rendered, for animation frames
+let pin = null; // marker on a searched address outside any block
 
-export async function createMap(container, { center, zoom }) {
+export function createMap(container, { center, zoom }) {
   const map = new maplibregl.Map({
-    container, style: await loadStyle(BASEMAP), center, zoom, minZoom: 11, maxZoom: 19,
+    container, style: BASEMAP, center, zoom, minZoom: 8, maxZoom: 19,
     attributionControl: { compact: true },
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -33,25 +37,26 @@ export async function createMap(container, { center, zoom }) {
 
 const firstSymbolLayer = (map) => map.getStyle().layers.find((l) => l.type === "symbol")?.id;
 
-export function addLayers(map, { parcelsUrl, tractsUrl, tpsfCap }) {
+export function addLayers(map, { parcelsDir, cellsUrl, tractsUrl, tpsfCap }) {
   cliffCap = tpsfCap ?? Infinity;
   const before = firstSymbolLayer(map);
   map.addSource(PARCELS, {
-    type: "vector", url: pmtilesSource(parcelsUrl),
+    type: "vector", url: regionalSource(PARCELS, parcelsDir),
     attribution: "Parcels: LA County Assessor",
   });
+  map.addSource(CELLS, { type: "vector", url: pmtilesSource(cellsUrl) });
   map.addSource(TRACTS, { type: "geojson", data: tractsUrl, attribution: "ACS 2020–24, U.S. Census Bureau" });
 
-  const parcel = (layer) => map.addLayer({ source: PARCELS, "source-layer": LAYER, ...layer }, before);
+  map.addLayer({ id: "cell-fill", type: "fill", source: CELLS, "source-layer": CELL_LAYER, maxzoom: PARCEL_ZOOM,
+    paint: { "fill-color": colorExpression("gap"), "fill-outline-color": "rgba(0, 0, 0, 0)" } }, before);
+
+  const parcel = (layer) => map.addLayer({ source: PARCELS, "source-layer": LAYER, minzoom: PARCEL_ZOOM, ...layer }, before);
   parcel({ id: "parcel-fill", type: "fill", paint: { "fill-color": colorExpression("gap") } });
   // Surface-colored seams between lots once they're big enough to read individually.
   parcel({
-    id: "parcel-seam", type: "line", minzoom: 14,
+    id: "parcel-seam", type: "line",
     paint: { "line-color": "#f7f4ee", "line-width": ["interpolate", ["linear"], ["zoom"], 14, 0.2, 17, 1.2] },
   });
-  // Time-lapse: lots whose value was reset in the current year.
-  parcel({ id: "parcel-flash", type: "line", filter: ["==", ["get", "by"], -1],
-    paint: { "line-color": INK, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 16, 2] } });
   parcel({ id: "block-outline", type: "line", filter: ["==", ["get", "blk"], ""],
     paint: { "line-color": INK, "line-width": ["interpolate", ["linear"], ["zoom"], 14, 1.5, 18, 3] } });
   parcel({ id: "parcel-hover", type: "line",
@@ -60,7 +65,7 @@ export function addLayers(map, { parcelsUrl, tractsUrl, tpsfCap }) {
 
   // Cliffs: every parcel the active mode colors; the open block also gets a translucent ghost
   // of its height at today's prices.
-  const cliff = (id, paint, filter) => parcel({ id, type: "fill-extrusion", minzoom: 13, ...(filter && { filter }),
+  const cliff = (id, paint, filter) => parcel({ id, type: "fill-extrusion", ...(filter && { filter }),
     layout: { visibility: "none" }, paint: { "fill-extrusion-vertical-gradient": true, ...paint } });
   cliff("cliffs", { "fill-extrusion-opacity": 0.92 });
   cliff("cliffs-block", { "fill-extrusion-opacity": 0.95 }, ["==", ["get", "blk"], ""]);
@@ -74,13 +79,13 @@ export function addLayers(map, { parcelsUrl, tractsUrl, tpsfCap }) {
 
 const ready = (map) => !!map.getLayer("parcel-fill");
 
-// Draw the map for a state: color mode, time-lapse year, chart range, property kind, block.
+// Draw the map for a state: color mode, chart range, property kind, block, searched place.
 export function render(map, state) {
   if (!ready(map)) return;
   const tracts = MODES[state.mode].source === "tracts";
   const show = (id, on) => map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   ["tract-fill", "tract-line"].forEach((id) => show(id, tracts));
-  ["parcel-fill", "parcel-seam", "parcel-flash"].forEach((id) => show(id, !tracts));
+  ["cell-fill", "parcel-fill", "parcel-seam"].forEach((id) => show(id, !tracts));
 
   const cliffs = state.cliffs && !tracts;
   CLIFF_LAYERS.forEach((id) => show(id, cliffs));
@@ -88,11 +93,15 @@ export function render(map, state) {
   if (tracts) {
     map.setPaintProperty("tract-fill", "fill-color", colorExpression(state.mode));
   } else {
-    map.setPaintProperty("parcel-fill", "fill-color", parcelColor(state));
+    // Cells carry the same props as parcels (medians), so the same expression colors them.
+    const color = colorExpression(state.mode);
+    map.setPaintProperty("parcel-fill", "fill-color", color);
     map.setPaintProperty("parcel-fill", "fill-opacity", parcelOpacity(state));
-    map.setFilter("parcel-flash", ["==", ["get", "by"], state.year ?? -1]);
+    map.setPaintProperty("cell-fill", "fill-color", color);
+    map.setPaintProperty("cell-fill", "fill-opacity", parcelOpacity(state, { kinds: false }));
   }
   map.setFilter("block-outline", ["==", ["get", "blk"], state.block || ""]);
+  drawPin(map, state.place);
   if (cliffs && !drawn?.cliffs) growth = reducedMotion() ? 1 : 0; // rise from the ground
   drawn = state;
   if (cliffs) paintCliffs(map, state);
@@ -100,34 +109,35 @@ export function render(map, state) {
 
 const byYear = ["coalesce", ["get", "by"], 0];
 
-// The active color mode; during the time-lapse, parcels not yet reset are blank.
-function parcelColor(state) {
-  const color = colorExpression(state.year != null ? "year" : state.mode);
-  return state.year != null ? ["case", [">", byYear, state.year], NOT_YET, color] : color;
+function drawPin(map, place) {
+  if (!place) {
+    pin?.remove();
+    pin = null;
+    return;
+  }
+  pin ??= new maplibregl.Marker({ color: INK });
+  pin.setLngLat([place.lon, place.lat]).addTo(map);
 }
 
 // Parcels outside the chart's highlighted range or the isolated property kind recede: they
-// fade in 2D and drop flat in 3D.
-function inFocus({ range, kind }) {
+// fade in 2D and drop flat in 3D. Cells mix kinds, so only the range applies to them.
+function inFocus({ range, kind }, { kinds = true } = {}) {
   const tests = [];
   if (range) tests.push([">=", byYear, range[0]], ["<=", byYear, range[1]]);
-  if (kind) tests.push(["==", ["get", "kind"], kind]);
+  if (kind && kinds) tests.push(["==", ["get", "kind"], kind]);
   return tests.length ? ["all", ...tests] : null;
 }
 
-function parcelOpacity(state) {
-  const focus = inFocus(state);
+function parcelOpacity(state, options) {
+  const focus = inFocus(state, options);
   return focus ? ["case", focus, 0.92, 0.12] : ["interpolate", ["linear"], ["zoom"], 12, 0.85, 15, 0.92, 18, 0.8];
 }
 
 // Extrusion height in metres for a tax-per-sq-ft expression, scaled by the rise animation.
 // Only parcels the active mode colors rise; the rest stay flat.
 function cliffHeight(state, tpsf, cap = cliffCap) {
-  const mode = state.year != null ? "year" : state.mode;
-  const shown = ["all", ["!", ["has", "ex"]], ["has", MODES[mode].prop], ...(inFocus(state) ? [inFocus(state)] : [])];
-  let height = ["case", shown, ["*", growth * METRES_PER_DOLLAR, ["min", tpsf, cap]], 0];
-  if (state.year != null) height = ["case", [">", byYear, state.year], 0, height];
-  return height;
+  const shown = ["all", ["!", ["has", "ex"]], ["has", MODES[state.mode].prop], ...(inFocus(state) ? [inFocus(state)] : [])];
+  return ["case", shown, ["*", growth * METRES_PER_DOLLAR, ["min", tpsf, cap]], 0];
 }
 
 function paintCliffs(map, state) {
@@ -135,7 +145,7 @@ function paintCliffs(map, state) {
   // Tax per sq ft at today's prices scales today's by (tax + gap) / tax.
   const atMarket = ["*", tpsf, ["/", ["+", ["get", "tax"], ["get", "gap"]], ["max", ["get", "tax"], 1]]];
   const block = ["==", ["get", "blk"], state.block || ""];
-  const color = parcelColor(state);
+  const color = colorExpression(state.mode);
   map.setFilter("cliffs", state.block ? ["!", block] : null);
   map.setFilter("cliffs-block", block);
   map.setFilter("cliffs-market", ["all", block, ["has", "gap"]]);
@@ -197,19 +207,10 @@ export function onParcelClick(map, handler) {
   map.on("click", PICKABLE, (e) => handler(e.features[0].properties));
 }
 
-// Sum of the Prop 13 gap over comparable houses currently drawn on screen.
-export function gapInView(map) {
-  if (!ready(map) || map.getLayoutProperty("parcel-fill", "visibility") === "none") return null;
-  const seen = new Set();
-  let gap = 0;
-  let houses = 0;
-  for (const f of map.queryRenderedFeatures({ layers: ["parcel-fill"] })) {
-    if (seen.has(f.id) || f.properties.gap == null) continue;
-    seen.add(f.id);
-    gap += f.properties.gap;
-    houses += 1;
-  }
-  return { gap, houses };
+export function onCellClick(map, handler) {
+  map.on("click", "cell-fill", (e) => handler(e.lngLat));
+  map.on("mouseenter", "cell-fill", () => { map.getCanvas().style.cursor = "zoom-in"; });
+  map.on("mouseleave", "cell-fill", () => { map.getCanvas().style.cursor = ""; });
 }
 
 // Frames a block above `covered` pixels of panel at the map's bottom, at the 3D tilt if on.

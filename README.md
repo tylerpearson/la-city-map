@@ -1,19 +1,24 @@
 # Same Street, Different Bill
 
-Prop 13 property tax in Northeast LA, house by house.
+Prop 13 property tax across LA County, house by house.
 
 ## Build the data
 
 ```bash
-for z in 90041 90042 90065 90039 90032 90031; do python3 -I pipeline/fetch.py $z data/raw/$z; done
-python3 -I pipeline/build.py      # blocks, search, meta; data/build/parcels.geojson
-pipeline/tiles.sh                 # site/data/parcels.pmtiles
-python3 -I pipeline/census.py     # site/data/tracts.geojson
-python3 -I pipeline/basemap.py    # basemap and terrain tiles, label glyphs
+python3 -I pipeline/fetch.py      # roll + parcel shapes -> data/raw/county.sqlite (resumable)
+python3 -I pipeline/build.py      # meta, blocks, search -> site/data/; parcels + cells -> data/build/
+pipeline/tiles.sh                 # site/data/cells.pmtiles, site/data/parcels/*.pmtiles
+python3 -I pipeline/census.py     # site/data/tracts.geojson (every LA County tract)
+python3 -I pipeline/fairness.py   # site/data/fairness.json; adds the break per house to tracts
 ```
 
+`fairness.py` adds to `tracts.geojson` in place, so run it again after every `census.py` run.
+
 `pipeline/config.py` holds the area, roll year, tax rates by tax rate area, and comp settings.
-`pipeline/basemap.py` needs `pmtiles` and `tile-join` (tippecanoe) on the path.
+`pipeline/tiles.sh` needs `tippecanoe` and `pmtiles` on the path. `docs/county-architecture.md`
+describes every output file.
+
+The store is 1–2 GB and the tile build streams through it, so leave a few GB of disk free.
 
 ## Run the site
 
@@ -21,18 +26,20 @@ python3 -I pipeline/basemap.py    # basemap and terrain tiles, label glyphs
 python3 tools/serve.py
 ```
 
-Then open http://localhost:5174. `site/` is fully static and serves its own basemap, so it can
-be deployed as-is to any static host. Range requests are used when the host supports them.
+Then open http://localhost:5174. The basemap, glyphs and terrain load from OpenFreeMap and AWS.
 
-## Publish as a claude.ai artifact
+## Deploy
+
+`site/data/` is generated and not tracked on `main`. It lives on the orphan branch `site-data`:
 
 ```bash
-python3 -I tools/package_artifact.py
+tools/publish_data.sh             # one commit of site/data/, force-pushed to origin site-data
+gh workflow run pages.yml         # deploy main + site-data to GitHub Pages
 ```
 
-This writes `dist/artifact/`: `index.html` without its document wrapper, stylesheets inlined, and
-tile archives and glyphs packed as base64 text. `dist/artifact/files.json` lists the files to
-publish alongside the page.
+`publish_data.sh` refuses to run when `site/data/` is missing a required file or a file over
+GitHub's 100 MB limit, or when `site/` is over the 1 GB Pages limit. Pushes to `main` deploy on
+their own with the last published data. Pages must be set to deploy from GitHub Actions.
 
 ## Sources
 

@@ -2,19 +2,22 @@
 //   mode   color mode key from scales.MODES
 //   block  open block key, or null
 //   focus  searched address inside the open block, or null
-//   year   time-lapse cursor (show only parcels whose tax was set by this year), or null
+//   place  searched address outside any block (a search.parseEntry result), or null
 //   range  [lo, hi] base-year range highlighted on the map (chart hover or pin), or null
 //   pinned [lo, hi] base-year range the reader clicked in the chart, or null
 //   kind   property kind to isolate: "h" | "a" | "c", or null
 //   cliffs 3D view on: parcels extruded by tax per sq ft
-export function createStore(initial) {
+//
+// `normalize(next, prev)` returns the state to keep for a change, so rules that tie keys
+// together hold no matter which view made the change.
+export function createStore(initial, normalize = (next) => next) {
   let state = { ...initial };
   const subscribers = new Set();
   return {
     get: () => state,
     set(patch) {
-      const next = { ...state, ...patch };
-      if (Object.keys(patch).every((k) => Object.is(next[k], state[k]))) return;
+      const next = normalize({ ...state, ...patch }, state);
+      if (Object.keys(next).every((k) => Object.is(next[k], state[k]))) return;
       const prev = state;
       state = next;
       subscribers.forEach((fn) => fn(state, prev));

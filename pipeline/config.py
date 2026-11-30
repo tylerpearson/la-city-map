@@ -7,13 +7,16 @@ FISCAL_YEAR = "2026-27"
 TRA_FILE = "data/raw/tra/x/TRA-2026-2027.csv"
 
 AREA = {
-    "name": "Northeast LA",
-    # Eagle Rock, Highland Park/Garvanza, Glassell Park/Mt Washington/Cypress Park,
-    # Atwater Village, El Sereno, Lincoln Heights/Montecito Heights.
-    "zips": ["90041", "90042", "90065", "90039", "90032", "90031"],
-    "center": [-118.215, 34.11],
-    "zoom": 12.6,
+    "name": "LA County",
+    # Every parcel on the county roll; null-AIN rows are history duplicates.
+    "roll_where": "AIN IS NOT NULL",
+    "shape_where": "1=1",
+    "center": [-118.3, 34.05],
+    "zoom": 10.2,
 }
+
+# Downloaded roll rows and shapes (pipeline/fetch.py).
+STORE = "data/raw/county.sqlite"
 
 # A parcel counts as a recent sale (its assessment ~= market value) when its land
 # base year is at least this recent.

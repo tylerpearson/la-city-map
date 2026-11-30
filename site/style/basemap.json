@@ -3,18 +3,22 @@
  "sources": {
   "openmaptiles": {
    "type": "vector",
-   "url": "pmtiles://data/basemap.pmtiles",
+   "url": "https://tiles.openfreemap.org/planet",
    "attribution": "<a href=\"https://openfreemap.org\" target=\"_blank\">OpenFreeMap</a> <a href=\"https://www.openmaptiles.org/\" target=\"_blank\">&copy; OpenMapTiles</a> Data from <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap</a>"
   },
   "terrain": {
    "type": "raster-dem",
    "encoding": "terrarium",
-   "url": "pmtiles://data/terrain.pmtiles",
+   "tiles": [
+    "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+   ],
    "tileSize": 256,
+   "maxzoom": 15,
    "attribution": "<a href=\"https://registry.opendata.aws/terrain-tiles/\" target=\"_blank\">Terrain Tiles</a> (Mapzen, AWS Open Data)"
   }
  },
- "glyphs": "data/fonts/{fontstack}/{range}.pbf",
+ "sprite": "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
+ "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
  "layers": [
   {
    "id": "background",

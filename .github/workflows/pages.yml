@@ -1,4 +1,7 @@
-# Publishes site/ (fully static) to GitHub Pages on every push to main.
+# Publishes site/ to GitHub Pages. The code comes from main; the generated data
+# comes from the orphan branch site-data (written by tools/publish_data.sh) and
+# is checked out into site/data/. Runs on every push to main; after publishing
+# new data, run it by hand: gh workflow run pages.yml
 name: Pages
 
 on:
@@ -23,6 +26,20 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: site-data
+          path: site/data
+          persist-credentials: false
+      # Pages publishes at most 1 GB; fail here with a clear message instead.
+      - name: Check site size
+        run: |
+          rm -rf site/data/.git
+          mb=$(du -sm site | cut -f1)
+          echo "site/ is ${mb} MB"
+          [ "$mb" -le 1024 ] || { echo "::error::site/ is ${mb} MB; GitHub Pages allows 1024 MB"; exit 1; }
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

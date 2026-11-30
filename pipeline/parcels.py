@@ -1,0 +1,184 @@
+"""One display record per roll row: what kind of property it is, its tax bill, and (for
+comparable houses) its bill at an estimated market value."""
+import math
+import statistics
+from collections import defaultdict
+from dataclasses import dataclass
+
+import config
+
+# Single-family houses that can be compared side by side. Other 01xx codes include
+# condos (010C) and variants the Assessor hasn't documented publicly.
+HOUSE_CODES = {"0100", "0101"}
+
+# Attributes carried into the map tiles; everything else lives in the block files.
+TILE_PROPS = ("kind", "addr", "by", "tax", "tpsf", "gap", "blk", "ex", "units", "oo")
+
+DEFAULT_TRA = "00004"  # City of Los Angeles, used when a parcel's rate area is unknown
+
+
+# ---------- row helpers ----------
+
+def is_comparable_house(row):
+    return (row["UseCode"] in HOUSE_CODES and (row["SQFTmain"] or 0) > 400
+            and (row["Roll_ImpValue"] or 0) > 0 and not row["Roll_RealEstateExemp"]
+            and (row["Units"] or 1) <= 1)
+
+
+def remodeled(row):
+    yb, eff = row["YearBuilt"] or "", row["EffectiveYearBuilt"] or ""
+    return yb.isdigit() and eff.isdigit() and int(eff) > int(yb) + 10
+
+
+def base_year(row):
+    try:
+        return int(row["Roll_LandBaseYear"])
+    except (TypeError, ValueError):
+        return None
+
+
+def address(row):
+    parts = [str(row["SitusHouseNo"] or ""), (row["SitusFraction"] or "").strip(),
+             (row["SitusDirection"] or "").strip(), (row["SitusStreet"] or "").strip()]
+    unit = (row["SitusUnit"] or "").strip()
+    text = " ".join(p for p in parts if p).title()
+    return f"{text} #{unit}" if unit else text
+
+
+def city(row):
+    """SitusCity in title case, without the trailing state ("LOS ANGELES CA" -> "Los Angeles")."""
+    words = (row["SitusCity"] or "").split()
+    if words and words[-1] == "CA":
+        words.pop()
+    return " ".join(words).title()
+
+
+def kind_of(row):
+    """h: comparable house, a: apartments, c: commercial/industrial, o: everything else."""
+    if is_comparable_house(row):
+        return "h"
+    return {"R-I": "a", "C/I": "c"}.get(row["UseType"], "o")
+
+
+def owner_occupied(row):
+    """The roll's homeowner's exemption, which an owner claims on the home they live in.
+    (RecordingDate can't show a transfer without a reset: it also moves on refinances.)"""
+    return (row["Roll_HomeOwnersExemp"] or 0) > 0
+
+
+def assessed(row):
+    return (row["Roll_LandValue"] or 0) + (row["Roll_ImpValue"] or 0)
+
+
+def zip5(row):
+    z = (row["SitusZIP5"] or "").strip()
+    return z if len(z) == 5 and z.isdigit() else None
+
+
+def block_key(row):
+    """{street-slug}-{hundred}-{even|odd}-{zip5}; the ZIP is always the last part."""
+    n, street, z = row["SitusHouseNo"], (row["SitusStreet"] or "").strip(), zip5(row)
+    if not n or not street or not z:
+        return None
+    side = "even" if n % 2 == 0 else "odd"
+    return f"{street.lower().replace(' ', '-')}-{(n // 100) * 100}-{side}-{z}"
+
+
+# ---------- records ----------
+
+@dataclass(slots=True)
+class Parcel:
+    ain: str
+    props: dict                        # display record; TILE_PROPS go into the tiles
+    rate: float                        # ad valorem rate as a fraction
+    sort_key: tuple                    # (street, house number, AIN): public ids follow this order
+    house_no: int | None
+    city: str
+    center: tuple | None = None        # (lon, lat)
+    sale_ppsf: float | None = None     # assessed $/sqft when this is a recent house sale
+
+
+def from_row(row, rates):
+    """A Parcel with everything but the market estimate, which needs every comp first."""
+    sqft = row["SQFTmain"] or 0
+    rate = rates.get(row["TaxRateArea"], rates[DEFAULT_TRA]) / 100
+    tax = round((row["netTaxableValue"] or 0) * rate)
+    props = {"kind": kind_of(row), "addr": address(row), "by": base_year(row), "tax": tax, "sqft": sqft,
+             "yb": int(row["YearBuilt"]) if (row["YearBuilt"] or "").isdigit() else None,
+             "bd": row["Bedrooms"], "ba": row["Bathrooms"]}
+    if props["kind"] == "a" and (row["Units"] or 0) > 1:
+        props["units"] = row["Units"]
+    if row["isTaxableParcel"] != "Y" or row["Roll_RealEstateExemp"]:
+        props["ex"] = True
+    elif sqft > 400:
+        props["tpsf"] = round(tax / sqft, 2)  # any building, not just comparable houses
+    sale_ppsf = None
+    if props["kind"] == "h":
+        props["remod"] = remodeled(row)
+        if owner_occupied(row):
+            props["oo"] = 1  # left out when false, to keep tiles and block files small
+        key = block_key(row)
+        if key:
+            props["blk"] = key
+        if props["by"] and props["by"] >= config.RECENT_SALE_FROM:
+            sale_ppsf = assessed(row) / sqft
+    lon, lat = row["CENTER_LON"], row["CENTER_LAT"]
+    return Parcel(
+        ain=row["AIN"], props=props, rate=rate,
+        sort_key=(row["SitusStreet"] or "", row["SitusHouseNo"] or 0, row["AIN"]),
+        house_no=row["SitusHouseNo"], city=city(row),
+        center=(lon, lat) if lon and lat else None, sale_ppsf=sale_ppsf,
+    )
+
+
+# ---------- market estimate ----------
+
+class MarketEstimator:
+    """Median assessed $/sqft of the K nearest recent house sales, on a coarse grid."""
+
+    CELL = 0.004  # degrees, roughly 400 m
+
+    def __init__(self, parcels):
+        self.grid = defaultdict(list)
+        self.count = 0
+        for p in parcels:
+            if p.sale_ppsf is not None and p.center:
+                self.grid[self._cell(p.center)].append((p.center, p.sale_ppsf))
+                self.count += 1
+        self.kx = math.cos(math.radians(34.1))
+
+    def _cell(self, c):
+        return int(c[0] // self.CELL), int(c[1] // self.CELL)
+
+    def ppsf(self, c):
+        cx, cy = self._cell(c)
+        for reach in (1, 2, 4):
+            near = [p for dx in range(-reach, reach + 1) for dy in range(-reach, reach + 1)
+                    for p in self.grid.get((cx + dx, cy + dy), ())]
+            if len(near) >= config.COMPS_K:
+                break
+        if not near:
+            return None
+        near.sort(key=lambda p: ((c[0] - p[0][0]) * self.kx) ** 2 + (c[1] - p[0][1]) ** 2)
+        return statistics.median(v for _, v in near[: config.COMPS_K])
+
+    def apply(self, parcel):
+        """Add the market value, the bill at that value and the gap to a comparable house. A
+        house whose tax was set recently already pays about a new buyer's tax: its own taxable
+        value is the market value and its gap is 0."""
+        props = parcel.props
+        if props["kind"] != "h" or not parcel.center or parcel.rate <= 0:  # a few rate areas list no rate
+            return
+        if props["by"] and props["by"] >= config.RECENT_SALE_FROM:
+            props["mkt"] = int(round(props["tax"] / parcel.rate, -3))
+            props["mktTax"], props["gap"] = props["tax"], 0
+            return
+        ppsf = self.ppsf(parcel.center)
+        if ppsf:
+            props["mkt"] = int(round(ppsf * props["sqft"], -3))
+            props["mktTax"] = round(props["mkt"] * parcel.rate)
+            props["gap"] = props["mktTax"] - props["tax"]
+
+
+def tile_props(props):
+    return {k: props[k] for k in TILE_PROPS if props.get(k) is not None}

@@ -1,19 +1,50 @@
 #!/usr/bin/env bash
-# Tile the built parcels into one PMTiles file the map streams by viewport.
+# Tile the build output (pipeline/build.py) for the map:
+#   site/data/cells.pmtiles             z8-13 grid cells, layer "cells"
+#   site/data/parcels/<x>-<y>.pmtiles   z14-15 parcels, one archive per z10 region, layer "parcels"
+#   site/data/parcels/index.json        which regional archives exist
+# Nothing is dropped at any zoom. Needs tippecanoe and pmtiles on the path.
 # Usage: pipeline/tiles.sh
-# Limits are off so no parcel drops out at low zoom. That's fine at neighborhood scale;
-# a county-wide build will need aggregated low-zoom layers instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-tippecanoe \
-  --output=site/data/parcels.pmtiles --force \
-  --layer=parcels \
-  --minimum-zoom=11 --maximum-zoom=16 \
-  --quiet \
-  --no-feature-limit --no-tile-size-limit \
-  --no-tiny-polygon-reduction \
-  --hilbert \
-  data/build/parcels.geojson
+BUILD=data/build
+OUT=site/data
+TMP="$PWD/$BUILD/tiles-tmp"  # absolute: tippecanoe requires it
+MAX_ARCHIVE_BYTES=90000000  # stay well under GitHub's 100 MB file limit
 
-ls -lh site/data/parcels.pmtiles
+rm -rf "$TMP"
+mkdir -p "$TMP/regions" "$OUT/parcels"
+trap 'rm -rf "$TMP"' EXIT
+
+# Keep every feature at every zoom; spill to the temp dir so cleanup covers it.
+TIPPECANOE_OPTS=(--temporary-directory="$TMP" --drop-rate=1 --no-feature-limit --no-tile-size-limit --no-tiny-polygon-reduction)
+
+echo "cells.pmtiles" >&2
+tippecanoe --output="$OUT/cells.pmtiles" --force --quiet --read-parallel \
+  --layer=cells --minimum-zoom=8 --maximum-zoom=13 "${TIPPECANOE_OPTS[@]}" \
+  "$BUILD/cells.ndjson"
+
+echo "parcels: tiling" >&2
+tippecanoe --output="$TMP/parcels.mbtiles" --force --quiet --read-parallel \
+  --layer=parcels --minimum-zoom=14 --maximum-zoom=15 "${TIPPECANOE_OPTS[@]}" --hilbert \
+  "$BUILD/parcels.ndjson"
+
+echo "parcels: splitting by z10 region" >&2
+python3 -I pipeline/split_tiles.py "$TMP/parcels.mbtiles" "$TMP/regions"
+rm "$TMP/parcels.mbtiles"
+
+rm -f "$OUT"/parcels/*.pmtiles "$OUT/parcels/index.json"
+for src in "$TMP"/regions/*.mbtiles; do
+  dest="$OUT/parcels/$(basename "$src" .mbtiles).pmtiles"
+  pmtiles convert --quiet --tmpdir="$TMP" "$src" "$dest"
+  rm "$src"
+  size=$(stat -f %z "$dest" 2>/dev/null || stat -c %s "$dest")
+  if (( size >= MAX_ARCHIVE_BYTES )); then
+    echo "error: $dest is $size bytes (limit $MAX_ARCHIVE_BYTES)" >&2
+    exit 1
+  fi
+done
+mv "$TMP/regions/index.json" "$OUT/parcels/index.json"
+
+ls -lh "$OUT/cells.pmtiles" "$OUT"/parcels/ >&2

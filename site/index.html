@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Same Street, Different Bill</title>
-  <meta name="description" content="Prop 13 property tax, house by house, in Northeast LA." />
+  <meta name="description" content="Prop 13 property tax, house by house, across LA County." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
@@ -17,6 +17,13 @@
   <aside class="rail">
     <header class="rail-head">
       <h1>Same Street,<br />Different Bill</h1>
+      <div class="intro">
+        <p>California's Prop 13 taxes a home on what it last sold for, plus at most 2% a year, not on what it's worth today. So next-door neighbors in similar houses can pay bills many times apart.</p>
+        <nav class="rail-links">
+          <a href="prop13.html">What is Prop 13?</a>
+          <a href="method.html">Method</a>
+        </nav>
+      </div>
       <div class="search">
         <input id="q" type="search" placeholder="Your address" autocomplete="off" aria-label="Search address" />
         <ul id="q-list" hidden></ul>
@@ -29,7 +36,6 @@
     <div id="map"></div>
     <div id="legend" class="legend"></div>
     <div class="map-tools">
-      <div id="timelapse" class="timelapse"></div>
       <div id="toggle3d"></div>
     </div>
     <section id="block" class="block" hidden></section>

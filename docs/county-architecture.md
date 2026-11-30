@@ -1,0 +1,135 @@
+# LA County build: data contract
+
+The site covers every parcel on the LA County roll (about 2.43M). This file is the contract
+between the pipeline (`pipeline/`), the site (`site/`) and hosting. Field names here are
+exact.
+
+## Store (pipeline/fetch.py, done)
+
+`data/raw/county.sqlite`:
+- `roll(ain TEXT PK, oid INT, data BLOB)` and `shapes(ain TEXT PK, oid INT, data BLOB)`.
+- `data` is zlib-compressed compact JSON.
+  - `roll.data`: the `ROLL_FIELDS` dict from `fetch.py`, which includes `TaxRateArea_CITY`,
+    `SitusCity`, `SitusZIP5`, `CENTER_LAT` and `CENTER_LON`.
+  - `shapes.data`: a GeoJSON geometry in EPSG:4326 with 6 decimals.
+- Read with `sqlite3`, and decode with `json.loads(zlib.decompress(blob))`.
+- The store can be large (about 1–2 GB). Stream it; don't load all shapes at once.
+
+## Build outputs (pipeline/build.py)
+
+All paths are relative to the repo root. `site/data/` is generated and git-ignored on `main`
+(see Hosting).
+
+| File | Contents |
+|---|---|
+| `data/build/parcels.ndjson` | One GeoJSON Feature per drawn parcel per line, with the tile properties below. `"id"` is an opaque integer (never the AIN). |
+| `data/build/cells.ndjson` | One Feature per grid cell (below). |
+| `site/data/meta.json` | Same keys as today (`area`, `rollYear`, `fiscalYear`, `recentSaleFrom`, `comps`, `parcels`, `blocks`, `totals`, `billByYear`, `byKind`, `housesByYear`, `tpsfCap`), now county-wide. |
+| `site/data/blocks/<zip>.json` | `{ "<blockKey>": block }` for every block face whose key ends in that ZIP. The block shape is unchanged from today's `blocks.json`. |
+| `site/data/search/<shard>.json` | An array of `[label, lon, lat, blockKey, kind, tax, by, mktTax, units]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `blockKey` is set only when that block face has a file. |
+| `site/data/search/index.json` | `{ "shards": ["ab", "ac", …] }`, listing the shard files that exist. |
+
+**Tile properties.** These are today's `TILE_PROPS`, unchanged: `kind, addr, by, tax, tpsf, gap,
+blk, ex, units`.
+
+**Block key.** Unchanged: `{street-slug}-{hundred}-{even|odd}-{zip5}`. The ZIP is always the
+last `-`-separated part, so the site finds a block's file from its key alone.
+
+**Search label.**
+- Format: `"{address}, {City}"`. For example, `"4817 Lockhaven Ave, Los Angeles"`, where
+  `City` is `SitusCity` in title case.
+- Shard: the first two characters, `[a-z0-9]`, of the normalized street name. To normalize,
+  lower-case the name and drop any leading directional token (`n`, `s`, `e`, `w`) and the
+  house number and fraction. For example, `"1234 N Figueroa St"` → `"fi"`.
+- The site derives the shard from the typed query the same way: strip a leading number,
+  then an optional single-letter direction, and take the next two letters.
+
+**Grid cells (`cells.ndjson`).**
+- Geometry: about 250 m squares, aligned to a fixed grid of `0.0025°` lon × `0.00225°` lat.
+- Only cells containing at least one parcel are written.
+- Properties, matching the parcel mode props so the same color expressions work:
+  - `gap`: median gap of houses that have one;
+  - `by`: median base year of non-exempt parcels;
+  - `tpsf`: median tax per sq ft;
+  - `houses`: number of houses that have a gap;
+  - `gapSum`: summed gap of those houses;
+  - `n`: parcel count.
+- Omit a mode prop when it has no inputs.
+
+## Tiles (pipeline/tiles.sh)
+
+| Archive | Zooms | Notes |
+|---|---|---|
+| `site/data/cells.pmtiles` | z8–13 | layer `cells`, from `cells.ndjson`; no feature drops |
+| `site/data/parcels/<z10x>-<z10y>.pmtiles` | z14–15 | layer `parcels`; split by each tile's z10 ancestor |
+| `site/data/parcels/index.json` | – | `{ "zoom": 10, "minzoom": 14, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …] }` |
+
+To build the parcel archives:
+1. Run tippecanoe once over `parcels.ndjson` into a temporary `.mbtiles`.
+2. Split its rows by z10 ancestor (`x >> (z-10)`, `y >> (z-10)`, using XYZ y) into one
+   `.mbtiles` per region, then `pmtiles convert` each.
+3. Every archive must be under 90 MB.
+4. Delete the temporary files.
+
+Disk is tight (about 12 GB free), so stream data and clean up as you go.
+
+## Site
+
+- **Parcel tiles** come from one MapLibre vector source. Its URL is `regional://parcels`, and
+  a custom protocol in `site/js/tiles.js` routes each `z/x/y` to the archive named by its z10
+  ancestor. It reads `data/parcels/index.json` first. A tile outside every archive returns
+  empty.
+- **Cells** are a second vector source (`pmtiles://…/data/cells.pmtiles`). Cell layers draw
+  below z14 and parcel layers from z14. Both are colored by the same `colorExpression(mode)`.
+- **Blocks** load with `data.block(key)`, which becomes `async`. It fetches
+  `data/blocks/<zip>.json` once per ZIP and caches it.
+- **Search** loads `search/index.json` up front. Each shard file is fetched on first need and
+  cached.
+- **Headline**: always the county total from `meta.totals`; the block panel carries local
+  totals. (The "in view" total was dropped, so cells need no feature id.)
+- **Basemap**: OpenFreeMap tiles, glyphs and sprite over the network, plus AWS terrain tiles,
+  as in the original style. The self-hosted basemap, `pipeline/basemap.py`, the artifact
+  packager and the packed-asset path all go away. The site is hosted on GitHub Pages, not as
+  a claude.ai artifact.
+
+## Hosting
+
+- `site/data/` is git-ignored on `main`.
+- `tools/publish_data.sh` copies `site/data/` into an orphan branch `site-data` as a single
+  commit and force-pushes it.
+- `.github/workflows/pages.yml` checks out `main` and `site-data` (into `site/data`), then
+  uploads `site/` to Pages.
+
+## Additions (round 2)
+
+**Parcel tile props** (houses only; omitted when false or unknown):
+- `oo: 1`: the owner lives there (the roll's homeowner's exemption is > 0).
+- No transfer flag: `RecordingDate` also moves on refinances and other recorded documents
+  (it spikes in the 2020–21 refinance boom, and a quarter of houses have one before their base
+  year), so it can't identify inherited houses or transfers without a reset.
+
+**Block house records** in `blocks/<zip>.json` carry the same `oo`.
+
+**New buyer's tax for recent buyers.** A house whose base year is at or after
+`config.RECENT_SALE_FROM` already pays about a new buyer's tax, so its `mktTax` equals its
+`tax`, its `gap` is 0 and its `mkt` is its taxable value (`tax / rate`).
+
+**meta.json** adds:
+- `totals.gapLevy`: the summed gap at the 1% levy only, Σ gap × 1% ÷ the parcel's rate, for
+  the revenue split.
+- `breakdown`, shaped
+  `{ "ownerOccupied": {houses, gap}, "notOwnerOccupied": {houses, gap} }`
+  with summed gaps over houses that have a gap.
+- `housesByYear` is removed, along with the time-lapse.
+
+**New files.**
+- `site/data/fairness.json` (`pipeline/fairness.py`):
+  `{ byIncome: [{from, to, tracts, houses, breakMed}×5], byOwnerAge: [...], minHouses }`.
+- `site/content/` is hand-built and tracked: `history.json`, `states.json` and `revenue.json`.
+  - `revenue.json`: `{ fiscalYear, levy, shares: [{key, label, pct}], note, source: {name, url} }`.
+  - The site loads these from `content/`, not `data/`.
+
+**Tracts** (`tracts.geojson`) add:
+- `senior65Pct` and `seniorOk`;
+- `income` and `incomeOk`;
+- after `fairness.py`: `houses` and `breakMed`.

@@ -1,0 +1,17 @@
+{
+  "title": "Who gets LA County's 1% property tax",
+  "fiscalYear": "2025-26",
+  "levy": 22122616089,
+  "shares": [
+    { "key": "schools", "label": "Schools and colleges", "pct": 39.92 },
+    { "key": "county", "label": "LA County", "pct": 24.03 },
+    { "key": "cities", "label": "Cities", "pct": 15.23 },
+    { "key": "rda", "label": "Former redevelopment agencies", "pct": 14.28 },
+    { "key": "special", "label": "Special districts", "pct": 6.55 }
+  ],
+  "note": "County-wide split of the 1% general levy. Each tax rate area splits it differently, so apply it to county-wide totals only.",
+  "source": {
+    "name": "LA County Auditor-Controller, 1% Property Tax Revenue Allocation Summary",
+    "url": "https://auditor.lacounty.gov/revenue-allocation-summary/"
+  }
+}
