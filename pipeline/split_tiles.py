@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-REGION_ZOOM = 11  # small enough that every archive fits Cloudflare's 25 MiB asset limit
+REGION_ZOOM = 11  # small archives: a first parcel read fetches a small directory
 
 
 def build_id():

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Deploy site/ (code and the generated site/data/) to Cloudflare as a static-assets Worker
-# (wrangler.jsonc): https://prop13.typearson.dev
+# Deploy to Cloudflare (wrangler.jsonc): https://prop13.typearson.dev. site/ is served as static
+# assets, except the PMTiles archives, which tools/upload_tiles.sh puts in R2 for worker/index.js.
 #
 # Usage: tools/deploy.sh [--dry-run]
 # Needs `npx wrangler login` once. Refuses to deploy when site/data/ is not one complete, full
@@ -24,14 +24,16 @@ python3 -I tools/check_build.py site/data "$want_version" \
 stray=$(git ls-files --others site | grep -v -e '^site/data/' -e '/\.' -e '^site/\.' || true)
 [ -z "$stray" ] || die "untracked files under site/ would be published:"$'\n'"$stray"
 
-big=$(find site -type f -size +"$MAX_FILE_BYTES"c)
+# Static assets: everything but the archives (site/.assetsignore), which R2 holds.
+big=$(find site -type f ! -name '*.pmtiles' ! -path '*/.*' -size +"$MAX_FILE_BYTES"c)
 [ -z "$big" ] || die "files over 25 MiB (Cloudflare asset limit):"$'\n'"$big"
-files=$(find site -type f | wc -l | tr -d ' ')
+files=$(find site -type f ! -name '*.pmtiles' ! -path '*/.*' | wc -l | tr -d ' ')
 [ "$files" -le "$MAX_FILES" ] || die "$files files; Cloudflare allows $MAX_FILES"
 
 echo "deploy: $files files, $(du -sh site | cut -f1)" >&2
 if [ "${1:-}" = "--dry-run" ]; then
   npx -y wrangler@4 deploy --dry-run
 else
+  tools/upload_tiles.sh
   npx -y wrangler@4 deploy
 fi

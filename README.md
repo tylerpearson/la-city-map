@@ -45,15 +45,16 @@ Then open http://localhost:5174. The basemap, glyphs and terrain load from OpenF
 
 ## Deploy
 
-The site runs on Cloudflare at https://prop13.typearson.dev, as a static-assets Worker
-(`wrangler.jsonc`) serving `site/` with its generated data:
+The site runs on Cloudflare at https://prop13.typearson.dev (`wrangler.jsonc`). `site/` is served
+as static assets, except the PMTiles archives: static assets can't answer byte-range requests,
+so `tools/upload_tiles.sh` puts the archives in the R2 bucket `prop13-map-data` and
+`worker/index.js` serves them from there:
 
 ```bash
 tools/deploy.sh                   # checks the build and Cloudflare's limits, then wrangler deploy
 ```
 
-It needs `npx wrangler login` once. Cloudflare serves files up to 25 MiB, which is why parcels
-are split by z11 region. A copy also runs on GitHub Pages, which publishes from `main` and the
+It needs `npx wrangler login` once. Static files must be under 25 MiB. A copy also runs on GitHub Pages, which publishes from `main` and the
 `site-data` branch (`site/data/` is generated and not tracked on `main`):
 
 ```bash

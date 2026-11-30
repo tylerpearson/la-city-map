@@ -94,7 +94,8 @@ To build the parcel archives:
 1. Run tippecanoe once over `parcels.ndjson` into a temporary `.mbtiles`.
 2. Split its rows by z11 ancestor (`x >> (z-11)`, `y >> (z-11)`, using XYZ y) into one
    `.mbtiles` per region, then `pmtiles convert` each.
-3. Every archive must be under 25 MiB, Cloudflare's static asset limit (`tools/deploy.sh`).
+3. Every archive must be under 90 MB (GitHub's file limit, for the Pages copy). On Cloudflare the
+   archives live in R2 and `worker/index.js` serves them by byte range.
 4. Delete the temporary files.
 
 Disk is tight (about 12 GB free), so stream data and clean up as you go.

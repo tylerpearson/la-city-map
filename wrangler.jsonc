@@ -1,14 +1,18 @@
-// Same Street, Different Bill on Cloudflare: a static-assets-only Worker serving site/ (code and
-// the generated site/data/) at prop13.typearson.dev. Deploy with tools/deploy.sh, which checks
-// the build and Cloudflare's file limits first.
+// Same Street, Different Bill on Cloudflare at prop13.typearson.dev. Deploy with tools/deploy.sh.
+// site/ (code, blocks, search, tracts) is served as static assets. The PMTiles archives are read
+// by byte range, which static assets cannot serve, so *.pmtiles paths run the Worker
+// (worker/index.js) first and come from the R2 bucket prop13-map-data.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "prop13-map",
+  "main": "worker/index.js",
   "compatibility_date": "2026-11-30",
   "assets": {
     "directory": "./site",
-    "not_found_handling": "none"
+    "not_found_handling": "none",
+    "run_worker_first": ["/data/*.pmtiles", "/data/parcels/*.pmtiles"]
   },
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "prop13-map-data" }],
   "routes": [{ "pattern": "prop13.typearson.dev", "custom_domain": true }],
   "workers_dev": false
 }
