@@ -56,7 +56,7 @@ A key with no block, such as a link shared before keys carried the direction, op
   county-wide, `"123 carm"` finds Carmona Ave.
 
 **Grid cells (`cells.ndjson`, `pipeline/grid.py`).**
-- Five resolutions (`grid.GRIDS`), each half the last, so every zoom step refines the map
+- Six resolutions (`grid.GRIDS`), each half the last, so every zoom step refines the map
   instead of only enlarging it. Each feature carries `"tippecanoe": {"minzoom", "maxzoom"}` for
   the zooms it draws at:
 
@@ -66,7 +66,8 @@ A key with no block, such as a link shared before keys carried the direction, op
   | about 2 km | `0.02°` × `0.018°` | z8 |
   | about 1 km | `0.01°` × `0.009°` | z9 |
   | about 500 m | `0.005°` × `0.0045°` | z10 |
-  | about 250 m | `0.0025°` × `0.00225°` | z11–12 |
+  | about 250 m | `0.0025°` × `0.00225°` | z11 |
+  | about 125 m | `0.00125°` × `0.001125°` | z12 |
 - A parcel falls in the cell holding its center. Only cells containing at least one parcel
   are written.
 - Properties, matching the parcel mode props so the same color expressions work:

@@ -1,5 +1,5 @@
 // Map view: a warm OSM basemap (style/basemap.json), grid cells summarizing parcels below
-// PARCEL_ZOOM (halving in size each zoom, from about 4 km at z7 to 250 m at z11-12; see
+// PARCEL_ZOOM (halving in size each zoom, from about 4 km at z7 to 125 m at z12; see
 // pipeline/grid.py), assessor parcels from regional
 // PMTiles at and above it, and Census tracts. `render(map, state)` is the only way the rest of
 // the app changes what's drawn; `syncLevel` reports which of cells or parcels is showing.

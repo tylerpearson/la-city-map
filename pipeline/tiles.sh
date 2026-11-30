@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tile the build output (pipeline/build.py) for the map:
 #   site/data/cells.pmtiles             z6-12 grid cells, layer "cells" (each cell carries its
-#                                       own zoom range: 4 km z6-7, 2 km z8, 1 km z9, 500 m z10, 250 m z11-12)
+#                                       own zoom range: 4 km z6-7, 2 km z8, 1 km z9, 500 m z10, 250 m z11, 125 m z12)
 #   site/data/parcels/<x>-<y>.pmtiles   z13-15 parcels, one archive per z10 region, layer "parcels"
 #   site/data/parcels/index.json        which regional archives exist
 # Nothing is dropped at any zoom. Needs tippecanoe and pmtiles on the path.

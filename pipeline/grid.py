@@ -3,7 +3,7 @@
 Several resolutions go into one tile layer, each tagged with the zooms it draws at. Each tier
 halves the cell size of the one before, one tier per zoom level, so a cell stays about 8 screen
 pixels wide and every zoom step refines the map: about 4 km at z6-7, 2 km at z8, 1 km at z9,
-500 m at z10 and 250 m at z11-12 (parcels from z13). The map opens on the whole county, which on
+500 m at z10, 250 m at z11 and 125 m at z12 (parcels from z13). The map opens on the whole county, which on
 a phone needs zooms below 8.
 """
 import math
@@ -28,7 +28,8 @@ GRIDS = (
     Grid(0.02, 0.018, 8, 8),        # about 1.8 km x 2 km
     Grid(0.01, 0.009, 9, 9),        # about 920 m x 1000 m
     Grid(0.005, 0.0045, 10, 10),    # about 460 m x 500 m
-    Grid(0.0025, 0.00225, 11, 12),  # about 230 m x 250 m
+    Grid(0.0025, 0.00225, 11, 11),  # about 230 m x 250 m
+    Grid(0.00125, 0.001125, 12, 12),  # about 115 m x 125 m
 )
 
 
