@@ -4,7 +4,7 @@ Usage: python3 -I pipeline/build.py [--limit-bbox=W,S,E,N] [--store PATH]
 
 Writes (see docs/county-architecture.md):
   data/build/parcels.ndjson      one Feature per drawn parcel, tiled by tiles.sh
-  data/build/cells.ndjson        grid cells for low zooms, 4 km to 125 m by zoom (grid.GRIDS)
+  data/build/cells.ndjson        grid cells for low zooms, 2 km to 62.5 m by zoom (grid.GRIDS)
   site/data/blocks/<zip>.json    block faces, one file per ZIP
   site/data/search/<shard>.json  address index, one file per street-name prefix
   site/data/search/index.json    the shard list and the area names search entries cite

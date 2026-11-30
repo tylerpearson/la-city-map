@@ -73,12 +73,12 @@ A key with no block, such as a link shared before keys carried the direction, op
 
   | Cell | Grid (lon × lat) | Zooms |
   |---|---|---|
-  | about 4 km | `0.04°` × `0.036°` | z6–7 (the county view on a phone needs zooms below 8) |
-  | about 2 km | `0.02°` × `0.018°` | z8 |
-  | about 1 km | `0.01°` × `0.009°` | z9 |
-  | about 500 m | `0.005°` × `0.0045°` | z10 |
-  | about 250 m | `0.0025°` × `0.00225°` | z11 |
-  | about 125 m | `0.00125°` × `0.001125°` | z12 |
+  | about 2 km | `0.02°` × `0.018°` | z6–7 (the county view on a phone needs zooms below 8) |
+  | about 1 km | `0.01°` × `0.009°` | z8 |
+  | about 500 m | `0.005°` × `0.0045°` | z9 |
+  | about 250 m | `0.0025°` × `0.00225°` | z10 |
+  | about 125 m | `0.00125°` × `0.001125°` | z11 |
+  | about 62.5 m | `0.000625°` × `0.0005625°` | z12 |
 - A parcel falls in the cell holding its center. Only cells containing at least one parcel
   are written.
 - Properties, matching the parcel mode props so the same color expressions work:
