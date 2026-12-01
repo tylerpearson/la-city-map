@@ -1,10 +1,10 @@
-"""build.manifest: the build stamp written to meta.json and data/build/build.json."""
+"""stage.manifest: the build stamp of a stage (data/build/<id>/build.json) and of the merge."""
 import re
 import unittest
 from unittest.mock import patch
 
 from tests import _path  # noqa: F401
-import build
+import stage as build
 
 
 class Manifest(unittest.TestCase):
@@ -17,6 +17,9 @@ class Manifest(unittest.TestCase):
         self.assertRegex(m["id"], r"^\d{8}T\d{6}Z$")
         self.assertEqual(m["dataVersion"], int((build.ROOT / "DATA_VERSION").read_text()))
         self.assertIsInstance(m["dirty"], bool)
+
+    def test_stage_names_its_county(self):
+        self.assertEqual(build.manifest(None, "la")["county"], "la")
 
     def test_limit_bbox_is_recorded_as_a_list(self):
         m = build.manifest((1, 2, 3, 4))

@@ -3,16 +3,18 @@ import unittest
 from types import SimpleNamespace
 
 from tests import _path  # noqa: F401
-import config
 import summaries
+from counties.la.config import COUNTY as LA
+
+B = LA.buckets
 
 
 class Summaries(unittest.TestCase):
     def test_bucket_of(self):
-        self.assertEqual(summaries.bucket_of(1975), 0)
-        self.assertEqual(summaries.bucket_of(1900), 0)
-        self.assertEqual(summaries.bucket_of(1976), 1)
-        self.assertEqual(summaries.bucket_of(2025), 6)
+        self.assertEqual(summaries.bucket_of(1975, B), 0)
+        self.assertEqual(summaries.bucket_of(1900, B), 0)
+        self.assertEqual(summaries.bucket_of(1976, B), 1)
+        self.assertEqual(summaries.bucket_of(2025, B), 6)
 
     def test_percentile(self):
         self.assertIsNone(summaries.percentile([], 98))
@@ -21,7 +23,7 @@ class Summaries(unittest.TestCase):
 
     def test_bill_by_bucket_skips_unknown_year(self):
         out = summaries.bill_by_bucket([{"by": 1970, "tax": 1000}, {"by": 1972, "tax": 3000},
-                                        {"by": None, "tax": 9999}, {"by": 2021, "tax": 8000}])
+                                        {"by": None, "tax": 9999}, {"by": 2021, "tax": 8000}], B)
         self.assertEqual(out["count"], [2, 0, 0, 0, 0, 0, 1])
         self.assertEqual(out["median"], [2000, None, None, None, None, None, 8000])
         self.assertEqual(len(out["labels"]), len(out["ranges"]))
@@ -41,11 +43,11 @@ class Summaries(unittest.TestCase):
         self.assertEqual(out, {"exemption": {"houses": 1, "gap": 100}, "noExemption": {"houses": 2, "gap": 70}})
 
     def test_by_kind_pre_year(self):
-        parcels = [{"kind": "h", "by": config.PRE_YEAR - 1, "tax": 1}, {"kind": "h", "by": config.PRE_YEAR, "tax": 2},
+        parcels = [{"kind": "h", "by": LA.pre_year - 1, "tax": 1}, {"kind": "h", "by": LA.pre_year, "tax": 2},
                    {"kind": "h", "by": 1975, "tax": 3}, {"kind": "h", "by": 2020, "tax": 4},
                    {"kind": "h", "by": 1970, "tax": 5, "ex": True}, {"kind": "a", "by": None, "tax": 6}]
-        self.assertEqual(summaries.by_kind(parcels),
-                         {"h": {"label": "Houses", "count": 4, "pre1990Pct": 50, "tax": 10}})
+        self.assertEqual(summaries.by_kind(parcels, LA),
+                         {"h": {"label": "Houses", "count": 4, "prePct": 50, "tax": 10}})
 
 
 if __name__ == "__main__":

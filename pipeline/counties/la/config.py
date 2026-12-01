@@ -1,0 +1,75 @@
+"""LA County: roll year, sources and the county's settings (counties.base.CountyConfig)."""
+from counties.base import CensusSource, CountyConfig
+
+ROLL_YEAR = 2026
+FISCAL_YEAR = "2026-27"
+
+# Auditor-Controller ad valorem rates by tax rate area for FISCAL_YEAR.
+TRA_FILE = "data/raw/tra/x/TRA-2026-2027.csv"
+DEFAULT_TRA = "00004"  # City of Los Angeles, used when a parcel's rate area is unknown
+
+# Every parcel on the county roll; null-AIN rows are history duplicates.
+ROLL_WHERE = "AIN IS NOT NULL"
+SHAPE_WHERE = "1=1"
+
+# Downloaded roll rows and shapes (counties/la/fetch.py).
+STORE = "data/raw/county.sqlite"
+
+# Single-family houses that can be compared side by side. Other 01xx codes include
+# condos (010C) and variants the Assessor hasn't documented publicly.
+HOUSE_CODES = {"0100", "0101"}
+
+# The roll's UseType, as the shared use groups (counties.base.RollRecord.use_group).
+USE_GROUPS = {"SFR": "sfr", "CND": "condo", "R-I": "res_income", "C/I": "ci"}
+
+# The January 2025 fires: CAL FIRE FRAP perimeters, by IRWIN incident id (fetch.py --county la --only fires).
+# The id is stable across re-editions of the layer; fire names repeat across years.
+FIRE_FILE = "data/raw/fire/perimeters-2025.geojson"
+FIRES = {
+    "{72660ADC-B5EF-4D96-A33F-B4EA3740A4E3}": "Eaton",
+    "{A7EA5D21-F882-44B8-BF64-44AB11059DC1}": "Palisades",
+}
+# CAL FIRE damage inspections (DINS) of the same fires, by fire name: one point per structure.
+# Not read by the build; tools/check_fire.py checks the burned-lot rule against it
+# (fetch.py --county la --only dins).
+DINS_FILE = "data/raw/fire/dins-2025.geojson"
+DINS_LAYERS = {
+    "Eaton": "DINS_2025_Eaton_Public_View",
+    "Palisades": "DINS_2025_Palisades_Public_View",
+}
+
+# LA County Countywide Statistical Areas (CSA): city, LA/Long Beach community or unincorporated area
+# (fetch.py --county la --only areas). counties/la/areas.py turns them into display names.
+AREAS_FILE = "data/raw/areas/csa.geojson"
+
+# Assessment base-year buckets, oldest first. 1975 means "1975 or earlier" (Prop 13 rolled
+# every value back to the 1975 roll).
+BUCKETS = (
+    ("≤1975", 0, 1975), ("1976–79", 1976, 1979), ("1980s", 1980, 1989), ("1990s", 1990, 1999),
+    ("2000s", 2000, 2009), ("2010s", 2010, 2019), ("2020s", 2020, 9999),
+)
+
+COUNTY = CountyConfig(
+    id="la",
+    name="LA County",
+    roll_year=ROLL_YEAR,
+    fiscal_year=FISCAL_YEAR,
+    # A parcel counts as a recent sale (its assessment ~= market value) when its land base year
+    # is at least this recent.
+    recent_sale_from=2024,
+    # "Before 1990" is the site's long-held tax: a cell's `pre`, the rail's by-kind share and a
+    # block's newcomer premium all count base years before this one.
+    pre_year=1990,
+    year_floor=1975,
+    base_year_estimated=False,
+    latitude=34.1,
+    id_base=0,
+    buckets=BUCKETS,
+    # A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales wasn't
+    # set by a sale at market (a base-value transfer, a family transfer). 0.25 is the top of the
+    # trough between the county's two modes of that ratio.
+    non_market_share=0.25,
+    census=CensusSource(state="06", county="037",
+                        acs_cache="data/raw/census/acs_la_tracts_v2.json",
+                        tiger_cache="data/raw/census/tiger_county_tracts.geojson"),
+)

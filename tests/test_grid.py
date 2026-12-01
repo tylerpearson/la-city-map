@@ -3,8 +3,8 @@ import unittest
 from types import SimpleNamespace
 
 from tests import _path  # noqa: F401
-import config
 import grid
+from counties.la.config import COUNTY as LA
 
 ONE = (grid.Grid(1.0, 1.0, 6, 7),)
 
@@ -14,7 +14,7 @@ def parcel(**props):
 
 
 def summary(parcels):
-    [feature] = grid.cell_features(parcels, ONE)
+    [feature] = grid.cell_features(parcels, LA, ONE)
     return feature["properties"]
 
 
@@ -46,7 +46,7 @@ class Burned(unittest.TestCase):
 
     def test_all_burned(self):
         out = summary([parcel(kind="o", by=1975, burned="Palisades") for _ in range(3)])
-        self.assertEqual(out, {"burnedPct": 100, "n": 3})
+        self.assertEqual(out, {"burnedPct": 100, "n": 3, "rg": "la"})
 
     def test_absent_without_burned_lots(self):
         self.assertNotIn("burnedPct", summary([parcel(by=1980)]))
@@ -54,7 +54,7 @@ class Burned(unittest.TestCase):
 
 class Pre(unittest.TestCase):
     def test_counts_years_before_pre_year(self):
-        parcels = [parcel(by=config.PRE_YEAR - 1), parcel(by=config.PRE_YEAR), parcel(by=1975),
+        parcels = [parcel(by=LA.pre_year - 1), parcel(by=LA.pre_year), parcel(by=1975),
                    parcel(by=2020), parcel(by=1970, ex=True)]
         self.assertEqual(summary(parcels)["pre"], 50)
 

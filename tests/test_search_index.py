@@ -10,7 +10,6 @@ import search_index
 CASES = json.loads((Path(__file__).parent / "fixtures/shard_cases.json").read_text())
 
 
-AREA_IDS = {"Pasadena": 0, "Altadena": 1}
 
 
 def parcel(addr, house_no=1, center=(-118.25, 34.05), city="Pasadena", area="Pasadena", **props):
@@ -19,7 +18,7 @@ def parcel(addr, house_no=1, center=(-118.25, 34.05), city="Pasadena", area="Pas
 
 
 def entry(p):
-    return search_index.entry(p, AREA_IDS)
+    return search_index.entry(p, p.area)
 
 
 class FindShard(unittest.TestCase):
@@ -36,14 +35,14 @@ class FindShard(unittest.TestCase):
 class Entry(unittest.TestCase):
     def test_drops_trailing_nones(self):
         e = entry(parcel("12 Elm St", blk="elm-st-0-even-91101"))
-        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, 0, "elm-st-0-even-91101", "h", 5000, 1990])
+        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, "Pasadena", "elm-st-0-even-91101", "h", 5000, 1990])
 
     def test_exempt_nulls_tax_and_base_year(self):
         e = entry(parcel("12 Elm St", ex=True, units=4, kind="a", area="Altadena"))
-        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, 1, None, "a", None, None, None, 4])
+        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, "Altadena", None, "a", None, None, None, 4])
 
     def test_area_is_the_fourth_field(self):
-        self.assertEqual(entry(parcel("12 Elm St", area="Altadena"))[3], 1)
+        self.assertEqual(entry(parcel("12 Elm St", area="Altadena"))[3], "Altadena")
 
     def test_no_area_keeps_its_slot(self):
         e = entry(parcel("12 Elm St", area=None))
@@ -64,11 +63,24 @@ class Entry(unittest.TestCase):
         self.assertEqual(entry(parcel("12 Elm St", city=""))[0], "12 Elm St")
 
 
+class ToIds(unittest.TestCase):
+    def test_area_name_becomes_its_index(self):
+        e = entry(parcel("12 Elm St", area="Altadena"))
+        self.assertEqual(search_index.to_ids(e, {"Pasadena": 0, "Altadena": 1})[3], 1)
+
+    def test_unknown_or_missing_area_is_null(self):
+        e = entry(parcel("12 Elm St", area=None))
+        self.assertIsNone(search_index.to_ids(e, {"Pasadena": 0})[3])
+
+    def test_trailing_nulls_dropped(self):
+        self.assertEqual(search_index.to_ids(["a", 1, 2, None], {}), ["a", 1, 2])
+
+
 class Shards(unittest.TestCase):
     def test_sorted_by_label_and_skips_unnumbered(self):
         parcels = [parcel("9 Elm St"), parcel("10 Elm St"), parcel("Elm St", house_no=None),
                    parcel("4 Oak Ave", center=None), parcel("12 W 5th St")]
-        out = search_index.shards(parcels, AREA_IDS)
+        out = search_index.shards(search_index.keyed(parcels))
         self.assertEqual(sorted(out), ["5t", "el"])
         self.assertEqual([e[0] for e in out["el"]], ["10 Elm St, Pasadena", "9 Elm St, Pasadena"])
 
@@ -83,18 +95,18 @@ class Shards(unittest.TestCase):
 
     def test_bucket_under_cap_keeps_two_chars(self):
         addrs = ["1 Elm St", "2 Elm St", "3 Elk Ave"]
-        out = search_index.shards([parcel(a) for a in addrs], AREA_IDS, max_shard=3)
+        out = search_index.shards(search_index.keyed([parcel(a) for a in addrs]), max_shard=3)
         self.assertEqual(sorted(out), ["el"])
 
     def test_bucket_over_cap_splits_by_one_char(self):
         addrs = ["1 Carmona Ave", "2 Carmona Ave", "3 Cabrillo Ave", "4 Casiano Rd"]
-        out = search_index.shards([parcel(a) for a in addrs], AREA_IDS, max_shard=3)
+        out = search_index.shards(search_index.keyed([parcel(a) for a in addrs]), max_shard=3)
         self.assertEqual(sorted(out), ["cab", "car", "cas"])
         self.assert_partition(addrs, out)
 
     def test_exact_prefix_keeps_the_prefix(self):
         addrs = ["1 Ca", "2 Carmona Ave", "3 Carmona Ave", "4 Cabrillo Ave"]
-        out = search_index.shards([parcel(a) for a in addrs], AREA_IDS, max_shard=3)
+        out = search_index.shards(search_index.keyed([parcel(a) for a in addrs]), max_shard=3)
         self.assertEqual(sorted(out), ["ca", "cab", "car"])
         self.assertEqual([e[0] for e in out["ca"]], ["1 Ca, Pasadena"])
         self.assert_partition(addrs, out)
@@ -102,14 +114,14 @@ class Shards(unittest.TestCase):
     def test_avenues_split_past_four_chars(self):
         addrs = ([f"{n} W Avenue J" for n in range(1, 5)] + [f"{n} E Avenue K" for n in range(1, 5)]
                  + ["9 Avenue 33", "8 Avenida Cesar Chavez", "7 Ave 64"])
-        out = search_index.shards([parcel(a) for a in addrs], AREA_IDS, max_shard=3)
+        out = search_index.shards(search_index.keyed([parcel(a) for a in addrs]), max_shard=3)
         self.assertEqual(sorted(out), ["ave6", "aveni", "avenue3", "avenuej", "avenuek"])
         self.assertEqual(search_index.find_shard("avenue j", set(out)), "avenuej")
         self.assert_partition(addrs, out)
 
     def test_splitting_stops_at_max_prefix(self):
         addrs = [f"{n} Avenue J-8" for n in range(1, 5)] + [f"{n} Avenue J-9" for n in range(1, 3)]
-        out = search_index.shards([parcel(a) for a in addrs], AREA_IDS, max_shard=3)
+        out = search_index.shards(search_index.keyed([parcel(a) for a in addrs]), max_shard=3)
         self.assertEqual(sorted(out), ["avenuej8", "avenuej9"])
         self.assertEqual(len(out["avenuej8"]), 4)  # over the cap, but 8 characters is the limit
         self.assert_partition(addrs, out)

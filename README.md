@@ -4,37 +4,62 @@ Prop 13 property tax across LA County, house by house: https://prop13.typearson.
 
 ## Build the data
 
-```bash
-python3 -I pipeline/fetch.py      # roll + parcel shapes -> data/raw/county.sqlite (resumable)
-python3 -I pipeline/fetch.py --only fires  # 2025 fire perimeters -> data/raw/fire/ (build.py needs them)
-python3 -I pipeline/build.py      # meta, blocks, search -> site/data/; parcels + cells -> data/build/
-pipeline/tiles.sh                 # site/data/cells.pmtiles, site/data/parcels/*.pmtiles
-python3 -I pipeline/census.py     # site/data/tracts.geojson (every LA County tract)
-python3 -I pipeline/fairness.py   # site/data/fairness.json; adds the break per house to tracts
-```
-
-To check the burned-lot rule against CAL FIRE's damage inspections after a build:
+Each county has an adapter under `pipeline/counties/<id>/` (`la`, `sf`). A county stage turns its
+roll into region outputs under `data/build/<id>/`; the merge combines every region into `site/data/`.
 
 ```bash
-python3 -I pipeline/fetch.py --only dins  # damage inspections -> data/raw/fire/ (not read by the build)
-python3 -I tools/check_fire.py            # share of inspected burned lots with a destroyed building
+python3 -I pipeline/fetch.py --county la                # roll + parcel shapes -> data/raw/county.sqlite (resumable)
+python3 -I pipeline/fetch.py --county la --only fires   # 2025 fire perimeters -> data/raw/fire/ (the LA stage needs them)
+python3 -I pipeline/fetch.py --county la --only areas   # statistical areas -> data/raw/areas/
+python3 -I pipeline/fetch.py --county sf --only TARGET  # SF sources -> data/raw/sf/ (targets: --help)
+
+python3 -I pipeline/build.py --county la   # LA stage -> data/build/la/
+python3 -I pipeline/build.py --county sf   # SF stage -> data/build/sf/
+python3 -I pipeline/build.py --merge       # meta, blocks, search -> site/data/; manifest -> data/build/build.json
+pipeline/tiles.sh                          # every region -> site/data/cells.pmtiles, site/data/parcels/*.pmtiles
+python3 -I pipeline/census.py --county la  # LA tracts -> data/build/la/tracts.geojson
+python3 -I pipeline/census.py --county sf  # SF tracts -> data/build/sf/tracts.geojson
+python3 -I pipeline/counties/sf/validate.py  # SF figures -> data/build/sf/validation.json (needs SF tracts)
+python3 -I pipeline/fairness.py            # site/data/{tracts.geojson, tracts.meta.json, fairness.json}
+python3 -I tools/check_build.py site/data "$(cat DATA_VERSION)"
 ```
 
-`fairness.py` adds to `tracts.geojson` in place, so run it again after every `census.py` run.
+`validate.py` exits 1 when San Francisco misses a target. Its deciles set the SF scales in
+`site/content/regions.json` (sources cited in `site/content/README.md`), and `method.html` quotes
+its figures, so rerun it after every SF stage or SF census run.
 
-`pipeline/config.py` holds the area, roll year, tax rates by tax rate area, and comp settings.
-The data-quality rules (non-market base years in `parcels.py`, houses with no estimate in
-`pipeline/quality.py`) have their constants beside them; `site/method.html` explains each.
-`pipeline/tiles.sh` needs `tippecanoe` and `pmtiles` on the path. `docs/county-architecture.md`
-describes every output file.
+`python3 -I pipeline/build.py` with no arguments runs every stage and then the merge. A stage
+takes `--limit-bbox=W,S,E,N` for quick runs; `--merge --regions la` merges only the regions
+named, for a build before every county has a stage.
 
-The store is 1–2 GB and the tile build streams through it, so leave a few GB of disk free.
+To check the burned-lot rule against CAL FIRE's damage inspections after an LA stage:
+
+```bash
+python3 -I pipeline/fetch.py --county la --only dins  # damage inspections -> data/raw/fire/ (not read by the build)
+python3 -I tools/check_fire.py                        # share of inspected burned lots with a destroyed building
+```
+
+To check that LA's outputs match a reference LA build (another checkout's `data/build` and
+`site/data`):
+
+```bash
+python3 -I tools/regress_la.py REF_ROOT .   # [--checks 1,2,...]
+```
+
+`pipeline/config.py` holds what every region shares (comps, region order). Each county's
+`counties/<id>/config.py` holds its `CountyConfig` (roll year, cutoffs, buckets, census FIPS) and
+its sources. The data-quality rules (non-market base years in `parcels.py`, houses with no
+estimate in `pipeline/quality.py`) have their constants beside them; `site/method.html` explains
+each. `pipeline/tiles.sh` needs `tippecanoe` and `pmtiles` on the path.
+`docs/county-architecture.md` describes the adapter interface and every output file.
+
+The LA store is 1–2 GB and the stage streams through it, so leave a few GB of disk free.
 
 ### New roll year
 
-Set `ROLL_YEAR`, `FISCAL_YEAR`, `TRA_FILE` and `RECENT_SALE_FROM` in `pipeline/config.py`, move
-`data/raw/county.sqlite` aside, then fetch again. `fetch.py` refuses a store from another year
-and `build.py` refuses rows from another year.
+LA: set `ROLL_YEAR`, `FISCAL_YEAR` and `TRA_FILE` (and `recent_sale_from`) in
+`pipeline/counties/la/config.py`, move `data/raw/county.sqlite` aside, then fetch again. The LA
+fetch refuses a store from another year and every stage refuses rows from another year.
 
 ## Test
 
@@ -73,7 +98,7 @@ static file is over Cloudflare's 25 MiB limit.
 - LA County Assessor Parcel Data Roll 2026 and parcel boundaries (County of Los Angeles eGIS)
 - LA County Auditor-Controller tax rates by tax rate area, FY 2026-27
 - American Community Survey 2020–24 (U.S. Census Bureau)
-- Fire perimeters: CAL FIRE FRAP, California Fire Perimeters (Eaton and Palisades, 2025), by IRWIN incident id (`pipeline/fetch.py --only fires`)
-- Damage inspections: CAL FIRE DINS, Eaton and Palisades 2025 (`pipeline/fetch.py --only dins`, `tools/check_fire.py`)
+- Fire perimeters: CAL FIRE FRAP, California Fire Perimeters (Eaton and Palisades, 2025), by IRWIN incident id (`pipeline/fetch.py --county la --only fires`)
+- Damage inspections: CAL FIRE DINS, Eaton and Palisades 2025 (`pipeline/fetch.py --county la --only dins`, `tools/check_fire.py`)
 - Basemap: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors
 - Hillshade: Terrain Tiles (Mapzen, AWS Open Data)

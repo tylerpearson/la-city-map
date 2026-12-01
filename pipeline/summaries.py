@@ -1,48 +1,39 @@
 """Area-level summaries the site's rail reads from meta.json."""
 import statistics
 
-import config
-
-# Assessment base-year buckets, oldest first. 1975 means "1975 or earlier" (Prop 13 rolled
-# every value back to the 1975 roll).
-BUCKETS = [
-    ("≤1975", 0, 1975), ("1976–79", 1976, 1979), ("1980s", 1980, 1989), ("1990s", 1990, 1999),
-    ("2000s", 2000, 2009), ("2010s", 2010, 2019), ("2020s", 2020, 9999),
-]
-
 KINDS = {"h": "Houses", "a": "Apartments", "c": "Commercial"}
 
 
-def bucket_of(year):
-    for i, (_, lo, hi) in enumerate(BUCKETS):
+def bucket_of(year, buckets):
+    for i, (_, lo, hi) in enumerate(buckets):
         if lo <= year <= hi:
             return i
     return None
 
 
-def bill_by_bucket(houses):
-    """Median house bill and house count per base-year bucket."""
-    groups = [[] for _ in BUCKETS]
+def bill_by_bucket(houses, buckets):
+    """Median house bill and house count per base-year bucket (CountyConfig.buckets)."""
+    groups = [[] for _ in buckets]
     for h in houses:
         if h["by"] is not None:
-            groups[bucket_of(h["by"])].append(h["tax"])
+            groups[bucket_of(h["by"], buckets)].append(h["tax"])
     return {
-        "labels": [b[0] for b in BUCKETS],
-        "ranges": [[b[1], b[2]] for b in BUCKETS],
+        "labels": [b[0] for b in buckets],
+        "ranges": [[b[1], b[2]] for b in buckets],
         "median": [round(statistics.median(g)) if g else None for g in groups],
         "count": [len(g) for g in groups],
     }
 
 
-def by_kind(parcels):
-    """Per property kind: parcel count, share locked in before config.PRE_YEAR, and total tax."""
+def by_kind(parcels, cfg):
+    """Per property kind: parcel count, share locked in before cfg.pre_year, and total tax."""
     out = {}
     for kind, label in KINDS.items():
         group = [p for p in parcels if p["kind"] == kind and p["by"] is not None and not p.get("ex")]
         if not group:
             continue
-        old = sum(1 for p in group if p["by"] < config.PRE_YEAR)
-        out[kind] = {"label": label, "count": len(group), "pre1990Pct": round(100 * old / len(group)),
+        old = sum(1 for p in group if p["by"] < cfg.pre_year)
+        out[kind] = {"label": label, "count": len(group), "prePct": round(100 * old / len(group)),
                      "tax": sum(p["tax"] for p in group)}
     return out
 

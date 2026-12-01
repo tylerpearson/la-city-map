@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 from tests import _path  # noqa: F401
-import areas
+import merge
+from counties.la import areas
 
 
 def csa(city, community="", city_type="City"):
@@ -152,7 +153,7 @@ class Load(unittest.TestCase):
 
 class Ids(unittest.TestCase):
     def test_most_parcels_first_then_by_name(self):
-        names, ids = areas.ids({"B": 5, "A": 5, "C": 9})
+        names, ids = merge.ids({"B": 5, "A": 5, "C": 9})
         self.assertEqual(names, ["C", "A", "B"])
         self.assertEqual(ids, {"C": 0, "A": 1, "B": 2})
 

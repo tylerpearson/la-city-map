@@ -11,9 +11,6 @@ import statistics
 from collections import defaultdict
 from dataclasses import dataclass
 
-import config
-
-
 @dataclass(frozen=True)
 class Grid:
     lon_step: float
@@ -22,7 +19,8 @@ class Grid:
     maxzoom: int
 
 
-# Steps are about square at LA's latitude (cos 34° ≈ 0.83); each tier nests in the one before.
+# Steps are about square at 34° latitude (cos 34° ≈ 0.83); each tier nests in the one before. Every
+# region shares them, so a region nearer the pole gets cells a little less square (about 5% at 37.8°).
 GRIDS = (
     Grid(0.02, 0.018, 6, 7),           # about 1.8 km x 2 km
     Grid(0.01, 0.009, 8, 8),           # about 920 m x 1000 m
@@ -56,8 +54,9 @@ class _Cell:
             self.tpsfs.append(props["tpsf"])
 
 
-def cell_features(parcels, grids=GRIDS):
-    """One GeoJSON Feature per cell, per grid, holding at least one parcel (by parcel center)."""
+def cell_features(parcels, cfg, grids=GRIDS):
+    """One GeoJSON Feature per cell, per grid, holding at least one parcel (by parcel center). Props
+    end with the region id, `rg`; `pre` counts base years before cfg.pre_year."""
     cells = [defaultdict(_Cell) for _ in grids]
     for p in parcels:
         if not p.center:
@@ -69,10 +68,10 @@ def cell_features(parcels, grids=GRIDS):
         zooms = {"minzoom": grid.minzoom, "maxzoom": grid.maxzoom}
         for (x, y), cell in sorted(grid_cells.items()):
             yield {"type": "Feature", "tippecanoe": zooms, "geometry": _square(x, y, grid),
-                   "properties": _summary(cell)}
+                   "properties": _summary(cell, cfg)}
 
 
-def _summary(cell):
+def _summary(cell, cfg):
     out = {}
     if cell.gaps:
         out["gap"] = round(statistics.median(cell.gaps))
@@ -84,12 +83,13 @@ def _summary(cell):
         out["share"] = round(statistics.median(cell.shares))
     if cell.years:
         out["by"] = round(statistics.median(cell.years))
-        out["pre"] = round(100 * sum(y < config.PRE_YEAR for y in cell.years) / len(cell.years))
+        out["pre"] = round(100 * sum(y < cfg.pre_year for y in cell.years) / len(cell.years))
     if cell.tpsfs:
         out["tpsf"] = round(statistics.median(cell.tpsfs), 2)
     if cell.burned:
         out["burnedPct"] = round(100 * cell.burned / cell.n)
     out["n"] = cell.n
+    out["rg"] = cfg.id
     return out
 
 

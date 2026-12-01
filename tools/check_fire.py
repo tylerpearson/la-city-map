@@ -1,8 +1,8 @@
 """Check the burned-lot rule (pipeline/fire.py) against CAL FIRE's damage inspections (DINS).
 
-Usage: python3 -I tools/check_fire.py [data/build/parcels.ndjson]
+Usage: python3 -I tools/check_fire.py [data/build/la/parcels.ndjson]
 
-Joins each inspected structure (config.DINS_FILE, from pipeline/fetch.py --only dins) to the drawn
+Joins each inspected structure (config.DINS_FILE, from pipeline/fetch.py --county la --only dins) to the drawn
 parcel that holds it and prints, per fire: how many burned lots were inspected and how many of
 those had a destroyed structure, and how many parcels with a destroyed structure are not burned
 lots, by kind. Reads only the build output and the raw fire files.
@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
-import config  # noqa: E402
+from counties.la import config  # noqa: E402
 import fire  # noqa: E402
 import shapes  # noqa: E402
 
@@ -58,7 +58,7 @@ def parcel_at(grid, pt):
 
 
 def main(path):
-    perimeters = fire.Perimeters.load(ROOT / config.FIRE_FILE)
+    perimeters = fire.Perimeters.load(ROOT / config.FIRE_FILE, config.FIRES)
     boxes = [p.bbox for p in perimeters.perimeters]
     pad = 0.01
     bbox = (min(b[0] for b in boxes) - pad, min(b[1] for b in boxes) - pad,
@@ -99,4 +99,4 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "data/build/parcels.ndjson")
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "data/build/la/parcels.ndjson")

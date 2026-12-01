@@ -1,8 +1,9 @@
-// "Places to start": a short tour of blocks worth opening first, from content/tour.json
-// ({ stops: [{ block, line }] }). A stop is a plain #block-key link, so the browser keeps
-// the history and main.js opens it like any shared link. The block panel names the stop's area
-// (block.js), so the card doesn't. The card holds no state of its own: it
-// shows a stop whenever the open block is one, however it was opened, and the start link otherwise.
+// "Places to start": a short tour of blocks worth opening first, one per region, from
+// content/<id>/tour.json ({ stops: [{ block, line }] }). A stop is a plain #block-key link, so the
+// browser keeps the history and main.js opens it like any shared link. The block panel names the
+// stop's area (block.js), so the card doesn't. The card holds no state of its own: it shows the
+// region in view's tour (store.region), a stop whenever the open block is one, however it was
+// opened, and the start link otherwise.
 import { h } from "./dom.js";
 import { changed } from "./state.js";
 
@@ -16,14 +17,13 @@ export function tourStep(stops, blockKey) {
 
 export const stepCount = (index, total) => `${index + 1} of ${total}`;
 
-// Draws the card into `root` and keeps it in step with store.block. `onStep` runs when the
-// reader follows one of the card's links. `root` is hidden when there are no stops.
-export function createTour(root, { stops, store, onStep }) {
-  root.hidden = !stops.length;
-  if (!stops.length) return;
+// Draws the card into `root` and keeps it in step with store.region and store.block.
+// `stopsFor(regionId)` gives a region's stops. `onStep` runs when the reader follows one of the
+// card's links. `root` is hidden while the region has no stops.
+export function createTour(root, { stopsFor, store, onStep }) {
   const link = (attrs, text) =>
     h("a", { ...attrs, onclick: (e) => e.currentTarget.hasAttribute("href") && onStep() }, text);
-  const start = link({ class: "tour-start", href: `#${stops[0].block}` }, "Places to start");
+  const start = link({ class: "tour-start" }, "Places to start");
   const place = h("span", { class: "tour-place" }, "Places to start");
   const count = h("span", { class: "tour-count" });
   const prev = link({ class: "tour-step back", role: "link", "aria-label": "Previous place" });
@@ -41,7 +41,11 @@ export function createTour(root, { stops, store, onStep }) {
   };
   const live = (a) => a.hasAttribute("href") && !a.closest("[hidden]");
 
-  const draw = ({ block }) => {
+  const draw = ({ block, region }) => {
+    const stops = stopsFor(region);
+    root.hidden = !stops.length;
+    if (!stops.length) return;
+    start.setAttribute("href", `#${stops[0].block}`);
     const step = tourStep(stops, block);
     const held = root.contains(document.activeElement) ? document.activeElement : null;
     start.hidden = !!step;
@@ -55,6 +59,6 @@ export function createTour(root, { stops, store, onStep }) {
     // Keyboard focus stays in the card when the link it was on goes away.
     if (held) [held, next, prev, start].find(live)?.focus();
   };
-  store.subscribe((state, was) => changed(state, was, "block") && draw(state));
+  store.subscribe((state, was) => changed(state, was, "block", "region") && draw(state));
   draw(store.get());
 }

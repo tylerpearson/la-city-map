@@ -1,0 +1,16 @@
+{
+  "stops": [
+    { "block": "arbor-st-0-odd-94131",
+      "line": "Houses not reassessed in nearly two decades sit a few doors from recently reassessed ones paying many times more." },
+    { "block": "belvedere-st-400-odd-94117",
+      "line": "The largest house on this block pays far less tax than a newer buyer's house half its size." },
+    { "block": "rhode-island-st-500-odd-94107",
+      "line": "Two houses here have the same floor area, and the one whose tax was set later pays many times more." },
+    { "block": "wool-st-100-odd-94110",
+      "line": "The three newest buyers on this block pay more tax than all their neighbors combined." },
+    { "block": "15th-ave-1500-odd-94122",
+      "line": "No house here has been reassessed in nearly two decades, so the block pays a fraction of new-buyer tax." },
+    { "block": "summit-way-0-even-94132",
+      "line": "Every house here was reassessed within ten years, and the block pays about what new buyers would." }
+  ]
+}

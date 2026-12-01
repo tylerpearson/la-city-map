@@ -44,19 +44,46 @@ def label(parcel):
     return f"{addr}, {parcel.city}" if parcel.city else addr
 
 
-def entry(p, area_ids):
+def entry(p, area_name):
     """[label, lon, lat, area, blockKey, kind, tax, by, mktTax, units, nq, burned], trailing nulls
-    dropped. `area` is the index of p.area in `area_ids` ({name: index}, index.json's "areas"), or
-    null. An exempt parcel keeps its kind with tax and by null."""
+    dropped. `area` is `area_name` as given: a county stage writes the name, and the merge replaces
+    it with its index in index.json's "areas" (to_ids). An exempt parcel keeps its kind with tax and
+    by null."""
     props = p.props
     exempt = props.get("ex")
     lon, lat = p.center
-    row = [label(p), round(lon, 6), round(lat, 6), area_ids.get(p.area), props.get("blk"), props["kind"],
+    row = [label(p), round(lon, 6), round(lat, 6), area_name, props.get("blk"), props["kind"],
            None if exempt else props["tax"], None if exempt else props["by"],
            props.get("mktTax"), props.get("units"), props.get("nq"), props.get("burned")]
-    while row[-1] is None:
+    return _trim(row)
+
+
+def _trim(row):
+    while row and row[-1] is None:
         row.pop()
     return row
+
+
+AREA = 3  # an entry's area field
+
+
+def keyed(parcels):
+    """(street chars, entry) for every parcel with a numbered address and a center, in order; the
+    entry's area is the parcel's area name."""
+    for p in parcels:
+        if not (p.props["addr"] and p.house_no and p.center):
+            continue
+        chars = street_chars(p.props["addr"])
+        if chars:
+            yield chars, entry(p, p.area)
+
+
+def to_ids(row, area_ids):
+    """An entry with its area name replaced by its index in `area_ids` ({name: index}), or null."""
+    row = list(row)
+    if len(row) > AREA:
+        row[AREA] = area_ids.get(row[AREA]) if row[AREA] is not None else None
+    return _trim(row)
 
 
 def split(keyed, max_shard=MAX_SHARD):
@@ -82,17 +109,10 @@ def split(keyed, max_shard=MAX_SHARD):
     return out
 
 
-def shards(parcels, area_ids, max_shard=MAX_SHARD):
-    """{shard: [entry, ...] sorted by label}; see entry() and the module docstring."""
-    keyed = []
-    for p in parcels:
-        if not (p.props["addr"] and p.house_no and p.center):
-            continue
-        chars = street_chars(p.props["addr"])
-        if not chars:
-            continue
-        keyed.append((chars, entry(p, area_ids)))
-    out = split(keyed, max_shard)
+def shards(keyed_entries, max_shard=MAX_SHARD):
+    """{shard: [entry, ...] sorted by label (stable)} for (street chars, entry) pairs; see the
+    module docstring."""
+    out = split(keyed_entries, max_shard)
     for entries in out.values():
         entries.sort(key=lambda e: e[0])
     return out

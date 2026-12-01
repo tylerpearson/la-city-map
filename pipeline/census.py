@@ -1,24 +1,24 @@
-"""Census tract context layer for the map.
+"""Census tract context layer for one county's region.
 
-Run:  python3 -I pipeline/census.py [--refresh]
+Run:  python3 -I pipeline/census.py --county ID [--refresh]
 
-Inputs
+Inputs (the county's CountyConfig.census: state and county FIPS, cache paths)
   Census Reporter API           ACS 5-year tables B25038, B25003, B25007 and
-                                B19013 for all LA
-                                County tracts (no API key needed)
-  Census TIGERweb (ACS 2024)    LA County (FIPS 06037) tract polygons as GeoJSON
+                                B19013 for every tract in the county (no API key needed)
+  Census TIGERweb (ACS 2024)    the county's tract polygons as GeoJSON
 
-Downloads are cached (untrusted data) in data/raw/census/; --refresh refetches.
+Downloads are cached (untrusted data) at the config's cache paths. A cache that exists is never
+refetched unless --refresh is passed.
 
-Coverage: every LA County tract with land. Water-only tracts (no land area,
+Coverage: every tract in the county with land. Water-only tracts (no land area,
 no households) are left out so the ocean isn't drawn as "no data".
 
-Outputs
-  site/data/tracts.geojson   one feature per tract with geoid, name, prePct,
-                             renterPct, owners, households, preOk, renterOk,
-                             senior65Pct, seniorOk, income, incomeOk;
-                             geometry simplified to TOLERANCE and rounded
-  site/data/tracts.meta.json release, tables, fetch date, source URLs
+Outputs (fairness.py combines every region's into site/data/)
+  data/build/<id>/tracts.geojson   one feature per tract with geoid, name, prePct,
+                                   renterPct, owners, households, preOk, renterOk,
+                                   senior65Pct, seniorOk, income, incomeOk, rg;
+                                   geometry simplified to TOLERANCE and rounded
+  data/build/<id>/tracts.meta.json release, tables, fetch date, source URLs
 
 Shares are neighborhood context only:
   prePct     = B25038_008 / B25038_002  (owners who moved in 1989 or earlier)
@@ -28,6 +28,7 @@ Shares are neighborhood context only:
 A share is "ok" when its denominator >= MIN_DENOM and its CV <= MAX_CV; the median
 income is "ok" when its CV <= MAX_CV.
 """
+import argparse
 import datetime
 import json
 import math
@@ -37,17 +38,15 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-RAW = ROOT / "data/raw/census"
-ACS_CACHE = "acs_la_tracts_v2.json"  # bump when TABLES changes
-TIGER_CACHE = "tiger_county_tracts.geojson"
-OUT = ROOT / "site/data/tracts.geojson"
-META = ROOT / "site/data/tracts.meta.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402
+import counties  # noqa: E402
 
-STATE_FIPS, COUNTY_FIPS = "06", "037"
-TABLES = ["B25038", "B25003", "B25007", "B19013"]
+ROOT = Path(__file__).resolve().parent.parent
+
+TABLES = ["B25038", "B25003", "B25007", "B19013"]  # bump the configs' acs_cache names when this changes
 CR_URL = ("https://api.censusreporter.org/1.0/data/show/latest"
-          f"?table_ids={','.join(TABLES)}&geo_ids=140%7C05000US{STATE_FIPS}{COUNTY_FIPS}")
+          "?table_ids={tables}&geo_ids=140%7C05000US{state}{county}")
 TIGER_URL = ("https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/"
              "tigerWMS_ACS2024/MapServer/8/query")
 EXPECTED_YEARS = "2020-2024"
@@ -69,26 +68,33 @@ def http_get(url, timeout=120):
         return r.read()
 
 
-def cached_json(name, fetch, refresh):
-    """Return (JSON, fetch date) from data/raw/census/<name>, fetching it first if needed."""
-    path = RAW / name
+def acs_url(source):
+    return CR_URL.format(tables=",".join(TABLES), state=source.state, county=source.county)
+
+
+def cached_json(relative, fetch, refresh):
+    """Return (JSON, fetch date) from the repo-relative cache path, fetching it first if it is
+    missing (or with refresh)."""
+    path = ROOT / relative
     if refresh or not path.exists():
-        RAW.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(json.dumps(fetch()).encode())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".part")
+        tmp.write_bytes(json.dumps(fetch()).encode())
+        tmp.replace(path)
     fetched = datetime.date.fromtimestamp(path.stat().st_mtime).isoformat()
     return json.loads(path.read_text()), fetched
 
 
-def fetch_acs():
-    return json.loads(http_get(CR_URL))
+def fetch_acs(source):
+    return json.loads(http_get(acs_url(source)))
 
 
-def fetch_tiger():
+def fetch_tiger(source):
     """Page through every TIGERweb tract in the county."""
     feats, offset = [], 0
     while True:
         q = {
-            "where": f"STATE='{STATE_FIPS}' AND COUNTY='{COUNTY_FIPS}'",
+            "where": f"STATE='{source.state}' AND COUNTY='{source.county}'",
             "outSR": "4326",
             "outFields": "GEOID,BASENAME,AREALAND",
             "orderByFields": "GEOID",
@@ -215,13 +221,13 @@ def land_tracts(tiger):
     return sorted(kept, key=lambda f: f["properties"]["GEOID"])
 
 
-def build_feature(tract, acs):
+def build_feature(tract, acs, region_id):
     p = tract["properties"]
     geoid = p["GEOID"]
     row = acs["data"].get("14000US" + geoid)
     if row is None:
         raise SystemExit(f"No ACS row for tract {geoid}")
-    props = {"geoid": geoid, "name": f"Tract {p['BASENAME']}", **tract_stats(row)}
+    props = {"geoid": geoid, "name": f"Tract {p['BASENAME']}", **tract_stats(row), "rg": region_id}
     return {"type": "Feature", "properties": props, "geometry": light_geom(tract["geometry"])}
 
 
@@ -248,24 +254,30 @@ def summarize(feats):
         print(f"{key} false: {sum(not f['properties'][key] for f in feats)}")
 
 
-def main():
-    refresh = "--refresh" in sys.argv
-    acs, acs_date = cached_json(ACS_CACHE, fetch_acs, refresh)
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--county", required=True, choices=counties.REGISTRY)
+    ap.add_argument("--refresh", action="store_true")
+    args = ap.parse_args(argv)
+    cfg = counties.get(args.county).config
+    source = cfg.census
+    acs, acs_date = cached_json(source.acs_cache, lambda: fetch_acs(source), args.refresh)
     release = check_release(acs)
-    tiger, tiger_date = cached_json(TIGER_CACHE, fetch_tiger, refresh)
+    tiger, tiger_date = cached_json(source.tiger_cache, lambda: fetch_tiger(source), args.refresh)
 
-    feats = [build_feature(t, acs) for t in land_tracts(tiger)]
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
-                              separators=(",", ":")))
-    META.write_text(json.dumps({
+    feats = [build_feature(t, acs, cfg.id) for t in land_tracts(tiger)]
+    out_dir = ROOT / config.BUILD_DIR / cfg.id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "tracts.geojson"
+    out.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":")))
+    (out_dir / "tracts.meta.json").write_text(json.dumps({
         "release": release, "tables": TABLES, "fetched": max(acs_date, tiger_date),
         "boundaries": "TIGERweb ACS 2024 vintage, layer 8 (Census Tracts)",
-        "sources": [CR_URL, TIGER_URL],
+        "sources": [acs_url(source), TIGER_URL],
         "rules": {"minDenominator": MIN_DENOM, "maxCvPct": MAX_CV, "z": Z90},
     }, indent=2))
-    print(f"{len(tiger['features'])} county tracts, {len(feats)} with land, "
-          f"{OUT.stat().st_size} bytes")
+    print(f"{cfg.id}: {len(tiger['features'])} county tracts, {len(feats)} with land, "
+          f"{out.stat().st_size} bytes")
     summarize(feats)
 
 

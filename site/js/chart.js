@@ -21,7 +21,9 @@ function columnPath(x, y, w, hgt) {
   return `M${x} ${y + hgt}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + hgt}Z`;
 }
 
-// data: { labels: string[], values: number[], notes?: string[] }
+// data: { labels: string[], values: number[], notes?: string[], edges?: string[] }. With `edges`
+// (one more than the columns) the axis labels the bounds between columns, as a histogram does,
+// instead of each column; `labels` still names each column in its tooltip and the table.
 export function columnChart({ title, data, selected = null, onHover, onSelect }) {
   const W = 300;
   const H = 168;
@@ -52,7 +54,7 @@ export function columnChart({ title, data, selected = null, onHover, onSelect })
       "aria-pressed": String(selected === i), "aria-label": `${data.labels[i]}: ${money(v)}` },
       v != null ? s("path", { d: columnPath(cx - bw / 2, y(v), bw, BASE - y(v)), class: "column" }) : null,
       v === hi || v === lo ? s("text", { x: cx, y: y(v) - 6, class: "val" }, money(v)) : null,
-      s("text", { x: cx, y: H - 6, class: "cat" }, data.labels[i]),
+      data.edges ? null : s("text", { x: cx, y: H - 6, class: "cat" }, data.labels[i]),
       s("rect", { x: AXIS + slot * i, y: 0, width: slot, height: H, class: "hit" }));
     const enter = () => {
       tip.replaceChildren(h("strong", {}, money(v)), h("span", {}, `${data.labels[i]}${data.notes ? ` · ${data.notes[i]}` : ""}`));
@@ -78,6 +80,11 @@ export function columnChart({ title, data, selected = null, onHover, onSelect })
       }
     });
     svg.append(col);
+  });
+
+  data.edges?.forEach((label, i) => {
+    const anchor = i === 0 ? "first" : i === data.edges.length - 1 ? "last" : "";
+    svg.append(s("text", { x: AXIS + slot * i, y: H - 6, class: anchor ? `cat ${anchor}` : "cat" }, label));
   });
 
   // A table won't shrink to the 1px sr-only box, so a div carries the class.

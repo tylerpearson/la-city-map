@@ -1,57 +1,271 @@
-# LA County build: data contract
+# Multi-region build: data contract
 
-The site covers every parcel on the LA County roll (about 2.43M). This file is the contract
-between the pipeline (`pipeline/`), the site (`site/`) and hosting. Field names here are
-exact.
+The site covers every parcel of LA County (about 2.43M on the roll) and San Francisco (City and
+County), on one map. This file is the contract between the county adapters
+(`pipeline/counties/<id>/`), the shared pipeline (`pipeline/`), the site (`site/`) and hosting.
+Field names here are exact. `DATA_VERSION` 6 is the first multi-region contract.
 
-## Store (pipeline/fetch.py, done)
+## Regions
 
-`data/raw/fire/perimeters-2025.geojson` (`config.FIRE_FILE`, `fetch.py --only fires`): the
-CAL FIRE FRAP perimeters of `config.FIRES`, as fetched (round 4: fire). `build.py` refuses to run
-without it.
+`pipeline/config.py` `REGIONS = ("la", "sf")` is the build order and the site's order
+(`meta.regions`, the region switch, `site/content/regions.json`). A region's id is written as `rg`
+on its parcel tile props, cell props, block objects and tract features. Search entries and block
+house records carry none: an entry's region follows from its lon/lat and the regions' disjoint
+`bbox`, and a house record from its block.
 
-`data/raw/areas/csa.geojson` (`config.AREAS_FILE`, `fetch.py --only areas`): LA County's
-Countywide Statistical Areas, as fetched (round 5: area). `build.py` refuses to run without it.
+No shared module reads a county's raw fields or constants, and none contains a region test. County
+facts reach the shared code in two ways: per record (`RollRecord`) and per region (`CountyConfig`).
 
-`data/raw/fire/dins-2025.geojson` (`config.DINS_FILE`, `fetch.py --only dins`): CAL FIRE's damage
-inspection points for `config.DINS_LAYERS`, each tagged with its fire as `FIRE`. Read only by
-`tools/check_fire.py`.
+## County adapters (`pipeline/counties/`)
 
-`data/raw/county.sqlite`:
-- `roll(ain TEXT PK, oid INT, data BLOB)` and `shapes(ain TEXT PK, oid INT, data BLOB)`.
-- `data` is zlib-compressed compact JSON.
-  - `roll.data`: the `ROLL_FIELDS` dict from `fetch.py`, which includes `TaxRateArea_CITY`,
-    `SitusCity`, `SitusZIP5`, `CENTER_LAT` and `CENTER_LON`.
-  - `shapes.data`: a GeoJSON geometry in EPSG:4326 with 6 decimals.
-- Read with `sqlite3`, and decode with `json.loads(zlib.decompress(blob))`.
-- The store can be large (about 1–2 GB). Stream it; don't load all shapes at once.
+- `counties/base.py` defines the interface: `CensusSource`, `CountyConfig`, `RollRecord`,
+  `AreaIndex`, `CountyInputs` and `County`.
+- `counties/__init__.py`: `REGISTRY` and `get(id)`, which imports `counties.<id>.adapter` only when
+  asked for it and returns its `COUNTY`. One county's half-built adapter can't break another's
+  build.
+- A county package holds `config.py` (its `CountyConfig` as `COUNTY`, plus its sources),
+  `adapter.py` (`COUNTY`: fetch targets, `fetch(only, workers)`, `open(store)`), and whatever it
+  needs to read its sources.
 
-## Build outputs (pipeline/build.py)
+**`CountyConfig`** (one per region; see `base.py` for the field comments):
 
-All paths are relative to the repo root. `site/data/` is generated and git-ignored on `main`
-(see Hosting).
+| Field | LA | SF |
+|---|---|---|
+| `id`, `name` | `la`, LA County | `sf`, San Francisco |
+| `roll_year`, `fiscal_year` | 2026, 2026-27 | 2026, 2026-27 |
+| `recent_sale_from` | 2024 | 2024 |
+| `pre_year` (long-held: `by < pre_year`) | 1990 | 2008 |
+| `year_floor` (`by == year_floor` reads "or earlier") | 1975 | 2007 |
+| `base_year_estimated` | false | true |
+| `latitude` (comps x-scale) | 34.1 | 37.76 |
+| `id_base` (feature ids are `id_base + 1…`) | 0 | 100,000,000 |
+| `buckets` (`billByYear`, contiguous 0–9999) | ≤1975 … 2020s | ≤2007 … 2023+ |
+| `non_market_share` | 0.25 | 0.25 until the SF evidence |
+| `census` | 06 / 037 | 06 / 075 |
+
+**`RollRecord`**: one per roll row, in a deterministic order. `pid` is the roll's parcel id
+(AIN, SF parcel number). It never reaches an output. The shared rules read only these fields:
+
+- comparable house: `house_use and sqft > 400 and imp > 0 and not re_exempt and (units or 1) <= 1`,
+  and not burned;
+- kind: comparable house `h`, else `res_income` → `a`, `ci` → `c`, else `o`;
+- exempt (`ex`): `not taxable or re_exempt`; tax: `round(net_taxable × rate)`;
+- recent sale at market (a comp): kind `h`, `base_year >= recent_sale_from` and `market_reset`;
+- remodeled: `eff_yb > yb + 10`;
+- had a building (fire): `use_group` sfr, condo or res_income, or ci with `sqft > 0`;
+- public id order: `(street, house_no or 0, pid)`, on the situs strings as the roll has them.
+
+**`CountyInputs`** (`County.open(store)`; SystemExit naming the missing
+`fetch.py --county X --only Y`): `records()`, `shapes()` (`(pid, geometry JSON text)`, iterable
+twice in the same order), `areas.at((lon, lat))` → area name or None, `perimeters`
+(`fire.Perimeters` or None) and `close()`.
+
+### LA adapter (`counties/la/`)
+
+`config.py` (sources, `HOUSE_CODES`, `USE_GROUPS`, `FIRES`, `BUCKETS`, `COUNTY`), `adapter.py`
+(the field mapping), `fetch.py` (targets `roll`, `shapes`, `fires`, `dins`, `areas`), `areas.py`
+(CSA names) and `tra.py` (rates by tax rate area). Mapping:
+
+| Field | LA source |
+|---|---|
+| `use_group` | `UseType`: SFR→sfr, CND→condo, R-I→res_income, C/I→ci, else other |
+| `house_use` | `UseCode` 0100 or 0101 |
+| `sqft`, `land`, `imp`, `net_taxable` | `SQFTmain`, `Roll_LandValue`, `Roll_ImpValue`, `netTaxableValue` (None → 0) |
+| `taxable`, `re_exempt`, `hox` | `isTaxableParcel == "Y"`, `Roll_RealEstateExemp` truthy, `Roll_HomeOwnersExemp > 0` |
+| `units`, `beds`, `baths` | `Units`, `Bedrooms`, `Bathrooms` |
+| `yb`, `eff_yb` | `YearBuilt`, `EffectiveYearBuilt` when all digits |
+| `base_year`, `market_reset` | `Roll_LandBaseYear`; always true |
+| `house_no`, `fraction`, `direction`, `street`, `unit` | `SitusHouseNo`, `SitusFraction`, `SitusDirection`, `SitusStreet`, `SitusUnit` (None → "") |
+| `city`, `zip5`, `center` | `SitusCity` in title case without "CA", `SitusZIP5`, `CENTER_LON`/`CENTER_LAT` |
+| `rate` | the `TaxRateArea`'s total rate (default 00004) / 100 |
+
+`records()` and `shapes()` follow store order (SQLite rowid), which keeps comps deterministic.
+
+**Store.** `data/raw/county.sqlite`: `roll(ain TEXT PK, oid INT, data BLOB)` and
+`shapes(ain TEXT PK, oid INT, data BLOB)`, `data` zlib-compressed compact JSON (the `ROLL_FIELDS`
+dict; a GeoJSON geometry in EPSG:4326 with 6 decimals). `county_store.py` reads it. LA raw files:
+`data/raw/fire/perimeters-2025.geojson`, `data/raw/fire/dins-2025.geojson`,
+`data/raw/areas/csa.geojson`, `data/raw/tra/x/TRA-2026-2027.csv`, `data/raw/census/`.
+
+### SF adapter (`counties/sf/`)
+
+`config.py` (sources, `RATE`, `INFLATION`, `USE_GROUPS`, the house classes, `BUCKETS`, `COUNTY`),
+`adapter.py` (the field mapping), `sources.py` (raw-file readers), `fetch.py`, `xlsx.py` (a stdlib
+reader for one named XLSX sheet), `situs.py` (`PROPLOC`), `base_year.py` (the estimate), `areas.py`
+(neighborhoods) and `validate.py` (`data/build/sf/validation.json`, run after the SF stage and `census.py --county sf`).
+
+**Sources** (all DataSF or sf.gov, PDDL), under `data/raw/sf/`, fetched by
+`fetch.py --county sf --only TARGET`; each write is atomic and a verified file is skipped:
+
+| Target | Source | Writes |
+|---|---|---|
+| `rolls` | Assessor Historical Secured Property Tax Rolls `wv5m-vpq2`, closed rolls 2007–2025 (21 fields, `$order=parcel_number,row_id`) | `rolls/roll-Y.csv.gz`, `rolls/manifest.json`; row counts checked against `config.ROLL_COUNTS` |
+| `roll` | the FY2026-27 secured roll XLSX (sf.gov), sheet "Roll Data 2026-2027" chosen by name | `xlsx/roll-2026.xlsx`, `xlsx/roll-2026.csv.gz` (212,228 rows, header checked) |
+| `shapes` | Parcels – Active and Retired `acdm-wktn`, active rows | `parcels.ndjson.gz` (`blklot`, `mapblklot`, centroid, shape at 6 decimals) |
+| `addresses` | EAS Addresses with Units `ramy-di5m` | `addresses.csv.gz` (parcel number, number, street, type, unit, ZIP) |
+| `areas` | Analysis Neighborhoods `j2bu-swwd` (41) | `areas/neighborhoods.geojson` |
+
+**Base year** (`base_year.py`; the rolls publish none). Each parcel's history is
+`{roll_year: (land, imp, sale)}` from the DataSF rolls 2007–2025 (`current_sales_date`) and the
+FY2026-27 roll (`RP1LNDVAL`, `RP1IMPVAL`, `RECURRSALD`). Land trends by the BOE factor
+(`config.INFLATION`, Letter to Assessors 2026/002); a rise off that trend is a reassessment, dated
+by a recorded sale near it (`SALE_LAG`, `LOOKAHEAD`) or else the roll year minus 1. Prop 8 cuts and
+their recapture are not events; a staged second step keeps the first year; a jump that returns to
+the old trend is undone; a sale with an off-trend fall is an event (`sale-down`); a new parcel
+number starts at its sale or its creation year minus 1. A sale dated in or after 2026 is ignored:
+the last roll is valued at its 1 Jan 2026 lien date, so no roll reflects it. `base_year = max(by, 2007)`,
+2007 reading "2007 or earlier". `market_reset` is a revaluing event (`jump+sale`, `jump`, `sale-down`,
+`sale-change`, any `+staged`/`+reverted`) on a parcel one owner of record holds whole (`OWNRPRCNT` 1;
+the roll doesn't say how much the transfer covered). Most recent ones (2025 above all) are `jump`s
+with no sale date on any roll: `validation.json → recentSales.bySource/byYear`.
+
+| Field | SF source |
+|---|---|
+| `use_group` | (`PropertyUse`, `PropertyType`, `ComplexType`) through `config.USE_GROUPS`; else other |
+| `house_use` | 2025 roll `property_class_code` D **and** 2026 Single Family Residence with no complex type |
+| `sqft` | `SQFT`, else the 2025 `property_area` |
+| `land`, `imp` | `RP1LNDVAL`, `RP1IMPVAL` |
+| `net_taxable` | max(0, land + imp + `RP1FXTVAL` + `RP1PPTVAL` − `RP1EXMVL1` (homeowner's) − `RP1EXMVL2` (misc)) |
+| `taxable` | `TaxableStatus` Taxable or Taxable Senior Lien |
+| `hox`, `re_exempt` | `EXEMPTYPE` 11; `EXEMPTYPE` other than blank and 11 |
+| `units`, `yb`, `eff_yb`, `beds`, `baths` | `UNITS`, `YRBLT` (0 → None), None, `BEDS`, `BATHS` |
+| `base_year`, `market_reset` | the estimate (above) |
+| `house_no`, `street`, `unit` | `PROPLOC` (`situs.py`): the second number; street with its type spelled as EAS does (`AV` → `AVE`), ordinals unpadded; the 4-character unit without leading zeros. `fraction`, `direction` "" |
+| `city`, `zip5` | "San Francisco"; the EAS ZIP of the address matching the situs, else the parcel's most common |
+| `center` | the 2025 roll's `the_geom`, else the Parcels centroid, else None (shape centroid) |
+| `rate`, `roll_year` | `config.RATE` (1.18162182%, Resolution No. 524-26, every rate area); 2000 + `ROLLYEAR` |
+
+`records()` and `shapes()` follow parcel-number order. `shapes()` gives each roll parcel its own
+`blklot` polygon, else its `mapblklot` lot's, so condo units stack on their lot. `areas.at()` names
+the Analysis Neighborhood holding the center, `"{nhood}, San Francisco"`. `perimeters` is None.
+
+`validate.py` writes the counts, base-year agreement with recorded sales, the levy check against the
+Assessor-Recorder's published roll, deciles for the site's scales and a scan of every stage file for
+1,000 random parcel numbers; it exits 1 on a missed target.
+
+## Pipeline
+
+```
+python3 -I pipeline/build.py --county ID [--limit-bbox=W,S,E,N] [--store PATH]   # stage
+python3 -I pipeline/build.py --merge [--regions la,sf]                           # merge
+pipeline/tiles.sh
+python3 -I pipeline/census.py --county ID
+python3 -I pipeline/fairness.py
+```
+
+### Stage (`stage.py`) → `data/build/<id>/`
+
+Every record's `roll_year` must equal the config's, or the stage stops. A record with no center is
+placed at its shape's vertex mean; only parcels with a shape are kept. Then areas, fires, the
+market estimate and the quality flags; parcels sorted by the public id order get ids
+`id_base + 1…`; stacked condos; block faces.
 
 | File | Contents |
 |---|---|
-| `data/build/parcels.ndjson` | One GeoJSON Feature per drawn parcel per line, with the tile properties below. `"id"` is an opaque integer (never the AIN). |
-| `data/build/cells.ndjson` | One Feature per grid cell (below). |
-| `site/data/meta.json` | Same keys as today (`area`, `rollYear`, `fiscalYear`, `recentSaleFrom`, `comps`, `parcels`, `blocks`, `totals`, `billByYear`, `byKind`, `tpsfCap`), now county-wide; later rounds add `breakdown`, `quality`, `preYear` and `premium`. |
-| `site/data/blocks/<zip>.json` | `{ "<blockKey>": block }` for every block face whose key ends in that ZIP. The block shape is today's `blocks.json` plus `premium` (round 4). |
-| `site/data/search/<shard>.json` | An array of `[label, lon, lat, area, blockKey, kind, tax, by, mktTax, units, nq, burned]`, sorted by label. Trailing nulls are dropped; an exempt parcel has `tax` and `by` null. `area` indexes `index.json`'s `areas` (round 5), null outside every area. `blockKey` is set only when that block face has a file. |
-| `site/data/search/index.json` | `{ "shards": ["ab", "car", "avenuej", …], "areas": ["Santa Clarita", …] }`: the shard files that exist, and the area names search entries cite (round 5). Shard names are 2 to 8 characters (1 only for a one-character street); see Search label. |
+| `build.json` | `{id, dataVersion, source, dirty, builtAt, bbox, county}` |
+| `parcels.ndjson` | one Feature per drawn parcel: `"id"` (opaque integer), geometry, the tile props with `"rg"` last |
+| `cells.ndjson` | one Feature per grid cell (below), props ending in `"rg"` |
+| `blocks/<zip>.json` | `{blockKey: block}`; each block ends in `"rg"` |
+| `search.ndjson` | one array per line, in id order: `[streetChars, label, lon, lat, areaName, blockKey, kind, tax, by, mktTax, units, nq, burned]`, trailing nulls dropped |
+| `region.json` | the region's `meta.regions[]` record plus `"areas": {name: parcel count}` |
+| `tracts.geojson`, `tracts.meta.json` | written by `census.py --county ID` |
 
-**Tile properties.** `TILE_PROPS`: `kind, addr, by, tax, tpsf, gap, blk, ex, units, hox, nq, share, burned`
-(`hox` and `nq`: see round 3; `share` and `burned`: see round 4).
+### Merge (`merge.py`)
+
+Refuses a missing stage, a stage whose `dataVersion` isn't `DATA_VERSION`, two stages with the
+same block ZIP file (so the same block key), and overlapping feature id ranges.
+
+- `site/data/blocks/`: every stage's files, hard-linked (copied when a link fails). A stage
+  unlinks before it rewrites, so a rebuilt stage never changes the merged copy.
+- `site/data/search/`: area names are counted over every region (`merge.ids`: most parcels first,
+  then by name) and replaced by their index; every region's entries are sharded together, LA
+  first, and each shard is sorted by label (stable).
+- `site/data/meta.json`: `{"build": the merged manifest, "regions": [region.json minus "areas", …]}`
+  in `REGIONS` order.
+- `data/build/build.json`: the merged manifest.
+
+### `meta.regions[i]`
+
+```json
+{"id":"sf","name":"San Francisco","rollYear":2026,"fiscalYear":"2026-27","recentSaleFrom":2024,
+ "preYear":2008,"yearFloor":2007,"baseYearEstimated":true,"bbox":[w,s,e,n],
+ "comps":0,"parcels":0,"blocks":0,"burned":0,
+ "totals":{...},"premium":{...}|null,"breakdown":{...},"quality":{...},
+ "billByYear":{"labels":[],"ranges":[],"median":[],"count":[]},
+ "byKind":{"h":{"label","count","prePct","tax"},...},"tpsfCap":0.0}
+```
+
+- `bbox`: over every parcel center, floored/ceiled to 4 decimals. The regions' boxes are disjoint.
+- `parcels`: drawn features. `burned`: burned lots. `comps`: recent sales kept as comps.
+- `byKind[k].prePct`: the share of that kind's non-exempt parcels with `by < preYear` (was
+  `pre1990Pct`).
+- `totals`, `premium`, `breakdown`, `quality`, `billByYear`, `tpsfCap`: as in the rounds below,
+  over the region.
+
+### Tiles, census, fairness
+
+- `tiles.sh` reads the region ids from `data/build/build.json` and runs one tippecanoe over every
+  region's `cells.ndjson` and one over every `parcels.ndjson`; `--layer` puts each set in one layer.
+- `census.py --county ID` reads the config's FIPS and cache paths. A cache that exists is never
+  refetched unless `--refresh`. Its features carry `"rg"`.
+- `fairness.py` (no arguments): for each region in the merged manifest it places houses in that
+  region's tracts and computes quintiles within the region. It writes `site/data/tracts.geojson`
+  (every region's tracts, in `REGIONS` order, each with `houses` and `breakMed`),
+  `site/data/tracts.meta.json` (`{regions: {id: meta}}`) and `site/data/fairness.json`
+  (`{build, minHouses, regions: {id: {byIncome, byOwnerAge}}}`).
+
+**Tile change is additive.** R2 keys are unversioned, so tiles only gain `rg`; no LA prop is
+renamed or recoded. Site code reads `rg` with `["to-string",["get","rg"]]` and falls back to the
+default region, so new code works on old cached tiles and old code on new tiles.
+
+## Site regions
+
+A region on the site is `meta.regions[i]` (the data) joined with its entry in
+`site/content/regions.json` (`home`, `attribution`, `scales`; see `site/content/README.md`) and its
+content, `site/content/<id>/{tour,revenue}.json` and `fairness.json`'s `regions[id]`
+(`site/js/regions.js` `createRegions`). Regions come in meta's order and only when meta has them,
+so a build missing a region drops it from the page, and the switch hides with one region. No view
+tests a region's id: every difference comes from these fields.
+
+- **`state.region`** is the region the rail (headline, neighborhoods, money split, chart), the
+  legend (scale, words, height cap, Burned key) and the tour describe. A switch press, a search pick
+  (`regions.at` of its point) and an opened block (`block.rg`) set it at once; otherwise it follows
+  the camera on `moveend` (`followRegion`: the current region while its box, padded 10%, holds the
+  center, else the region whose padded box does). A region change clears the chart's range and pin,
+  and never closes the panel by itself.
+- **The panel and the map tip use the feature's own region**, `block.rg`, the tile's `rg` (absent
+  on tiles cached before regions: the default region), or `regions.at` of a searched point, so they
+  never show another region's years or cutoffs.
+- **Years** are worded from the region's numbers (`yearLabels`, `format.taxYear`): at or below
+  `yearFloor` "<floor> or earlier"; in a `baseYearEstimated` region "about <year>"; the long-held
+  cutoff "before <preYear>", or the floor's words where `preYear - 1 == yearFloor`.
+- **Colors** (`scales.colorExpression(mode, level, regions)`): one expression where no region
+  overrides the mode's breaks, else `["match", ["to-string", ["get", "rg"]], id, expr, …,
+  default-region expr]`. The 3D cap matches `rg` the same way.
+- **URL**: `#<block-key>` for an open block, else `#<id>` for a region other than the default, else
+  none. A hash with no `-` that is a region id is a region (`parseHash`); block keys always hold a
+  `-`. Closing a block pushes a history entry; a region change alone replaces it. A `#<id>` link opens
+  on that region's `home`.
+- **Switch**: `.seg.region` in `.rail-head`, between the search and the tour. A press closes the
+  panel, sets the region and flies to its `home`.
+
+## Block key, search label and grid cells
 
 **Block key.** `{dir-}{street-slug}-{hundred}-{even|odd}-{zip5}`, where `dir` is the street's
 lower-case N/S/E/W prefix and is left out (with its dash) when the roll has none. The ZIP is
-always the last `-`-separated part, so the site finds a block's file from its key alone.
+always the last `-`-separated part, so the site finds a block's file from its key alone. A key can
+have as few as 4 parts (`broadway-100-even-90012`).
 A key with no block, such as a link shared before keys carried the direction, opens the
 `n-`/`s-`/`e-`/`w-` key in the same ZIP file when exactly one exists (`findBlock` in `site/js/data.js`).
 
+**Search files.** `site/data/search/<shard>.json`: an array of `[label, lon, lat, area, blockKey,
+kind, tax, by, mktTax, units, nq, burned]`, sorted by label, trailing nulls dropped; an exempt
+parcel has `tax` and `by` null. `area` indexes `index.json`'s `areas`, null outside every area.
+`blockKey` is set only when that block face has a file. `search/index.json` is
+`{ "shards": [...], "areas": [...] }`.
+
 **Search label.**
-- Format: `"{address}, {City}"`. For example, `"4817 Lockhaven Ave, Los Angeles"`, where
-  `City` is `SitusCity` in title case.
+- Format: `"{address}, {City}"`. For example, `"4817 Lockhaven Ave, Los Angeles"`.
 - Street chars: the address with its house number and fraction and then a leading
   single-letter direction (`n`, `s`, `e`, `w`, when more follows) dropped, lower-cased, keeping
   only `[a-z0-9]`. For example, `"1234 N Figueroa St"` → `"figueroast"`.
@@ -63,38 +277,26 @@ A key with no block, such as a link shared before keys carried the direction, op
   chars (at least 2 characters, unless the street chars are shorter), or none. The site applies
   it to the typed query (`searchShard` in `site/js/data.js`), and `find_shard` in
   `search_index.py` is the same rule; `tests/fixtures/shard_cases.json` keeps them identical.
-  For a split prefix, results start once the query reaches the split: `"123 ca"` finds nothing
-  county-wide, `"123 carm"` finds Carmona Ave.
 
 **Grid cells (`cells.ndjson`, `pipeline/grid.py`).**
-- Six resolutions (`grid.GRIDS`), each half the last, so every zoom step refines the map
-  instead of only enlarging it. Each feature carries `"tippecanoe": {"minzoom", "maxzoom"}` for
-  the zooms it draws at:
+- Six resolutions (`grid.GRIDS`), each half the last, shared by every region. Each feature carries
+  `"tippecanoe": {"minzoom", "maxzoom"}` for the zooms it draws at:
 
   | Cell | Grid (lon × lat) | Zooms |
   |---|---|---|
-  | about 2 km | `0.02°` × `0.018°` | z6–7 (the county view on a phone needs zooms below 8) |
+  | about 2 km | `0.02°` × `0.018°` | z6–7 |
   | about 1 km | `0.01°` × `0.009°` | z8 |
   | about 500 m | `0.005°` × `0.0045°` | z9 |
   | about 250 m | `0.0025°` × `0.00225°` | z10 |
   | about 125 m | `0.00125°` × `0.001125°` | z11 |
   | about 62.5 m | `0.000625°` × `0.0005625°` | z12 |
+
+  The steps are about square at 34°; at SF's 37.8° a cell is about 5% less square.
 - A parcel falls in the cell holding its center. Only cells containing at least one parcel
   are written.
-- Properties, matching the parcel mode props so the same color expressions work:
-  - `gap`: median gap of houses that have one;
-  - `share`: median `share` of houses that have one (round 4);
-  - `by`: median base year of non-exempt parcels;
-  - `pre`: share (0–100, rounded) of those non-exempt parcels whose base year is before 1990.
-    The map colors Year tax set by `pre` on cells, because a cell's median year regresses
-    to the 1990s–2000s everywhere;
-  - `tpsf`: median tax per sq ft;
-  - `burnedPct`: share (0–100, rounded) of the cell's parcels that are burned lots, left out
-    when 0 (round 4: fire). Burned lots count in `n` and nowhere else;
-  - `houses`: number of houses that have a gap;
-  - `gapSum`: summed gap of those houses;
-  - `n`: parcel count.
-- Omit a mode prop when it has no inputs.
+- Properties: `gap`, `share`, `by` (median base year of non-exempt parcels), `pre` (share, 0–100,
+  of those with `by < preYear`), `tpsf`, `burnedPct` (left out when 0), `houses`, `gapSum`, `n`,
+  then `rg`. A mode prop with no inputs is left out.
 
 ## Tiles (pipeline/tiles.sh)
 
@@ -122,14 +324,14 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
   empty.
 - **Cells** are a second vector source (`pmtiles://…/data/cells.pmtiles`). Cell layers draw
   below z13 (`PARCEL_ZOOM`) and parcel layers from z13. Each is colored by
-  `colorExpression(mode, level)` for its level, `"cells"` or `"parcels"`; the map keeps the
+  `colorExpression(mode, level, regions)` for its level, `"cells"` or `"parcels"`; the map keeps the
   store's `level` in step with its zoom (`syncLevel` in `site/js/map.js`).
 - **Blocks** load with `data.block(key)`, which becomes `async`. It fetches
   `data/blocks/<zip>.json` once per ZIP and caches it.
 - **Search** loads `search/index.json` up front. Each shard file is fetched on first need and
   cached.
-- **Headline**: always the county total from `meta.totals`; the block panel carries local
-  totals. (The "in view" total was dropped, so cells need no feature id.)
+- **Headline**: the region total from `meta.regions[i].totals` for the region in view; the
+  block panel carries local totals. (The "in view" total was dropped, so cells need no feature id.)
 - **Basemap**: OpenFreeMap tiles, glyphs and sprite over the network, plus AWS terrain tiles,
   as in the original style. The self-hosted basemap, `pipeline/basemap.py`, the artifact
   packager and the packed-asset path all go away. The site is hosted on Cloudflare (see Hosting), not
@@ -149,29 +351,50 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
 
 ## Build manifest
 
-`build.py` stamps every build with one manifest, written to `meta.json` as `"build"` and to
-`data/build/build.json`:
+Every stage stamps `data/build/<id>/build.json`, and the merge stamps the site build in
+`meta.json` as `"build"` and in `data/build/build.json`:
 
 - `id`: the build time as `YYYYMMDDTHHMMSSZ` (UTC); the build's identity.
 - `dataVersion`: the integer in `DATA_VERSION` at the repo root.
 - `source`: `git rev-parse --short HEAD`; `dirty`: true when `pipeline/` or `DATA_VERSION`
-  had uncommitted changes.
-- `builtAt`: ISO 8601 UTC time; `bbox`: the `--limit-bbox` list, or `null` for a full build.
+  had uncommitted changes (for the merge: or any stage was dirty).
+- `builtAt`: ISO 8601 UTC time.
+- `bbox`: a stage's `--limit-bbox` list or `null`; the merge's is `null` when every stage's is,
+  else `{id: bbox}`.
+- A stage adds `county`; the merge adds `regions: {id: {stage, source, dirty}}`, where `stage` is
+  that stage's `id`.
 
-`split_tiles.py` (via `tiles.sh`) and `fairness.py` copy `id` from `data/build/build.json` into
-`parcels/index.json` and `fairness.json` as `"build"` (`null` when there is no manifest).
+`split_tiles.py` (via `tiles.sh`) and `fairness.py` copy the merged `id` from `data/build/build.json`
+into `parcels/index.json` and `fairness.json` as `"build"`.
 
 `DATA_VERSION` is the data contract between the site code and the data: bump it in the commit
 that changes file shapes, tile zooms, layer names or props, and rebuild before deploying it.
 
-The gate: `tools/deploy.sh` refuses unless `meta.build` exists, `bbox` is `null`, `dataVersion`
-  equals `DATA_VERSION` at `HEAD`, `parcels/index.json` and `fairness.json` carry the same
-  build id, `cells.pmtiles` and `tracts.geojson` are newer than `meta.json`, and
-  `tracts.geojson` is no newer than `fairness.json` (a `census.py` run after `fairness.py` drops
-  the tracts' fairness fields), and every stop in `site/content/tour.json` names, by its exact
-  key, a block in `site/data/blocks/`. A dirty build only warns. The checks live in
-  `tools/check_build.py`. It also refuses when `site/`, `worker/` or `wrangler.jsonc` have
-  uncommitted changes, so the live code is always a commit.
+The gate (`tools/check_build.py`, run by `tools/deploy.sh`) refuses unless `meta.build` exists,
+`bbox` is `null`, `dataVersion` equals `DATA_VERSION` at `HEAD`, `parcels/index.json` and
+`fairness.json` carry the same build id, `cells.pmtiles` and `tracts.geojson` are newer than
+`meta.json`, and the regions check out:
+- `site/content/regions.json` exists, and `meta.regions` lists its ids in its order, each with
+  parcels and a stage in `meta.build.regions`;
+- `fairness.json.regions` has every region, and `tracts.geojson` at least one tract of each;
+- every stop in `site/content/<id>/tour.json` names, by its exact key, a block in
+  `site/data/blocks/` whose `rg` is that region and which has no burned lot.
+
+A dirty build only warns. `deploy.sh` also refuses when `site/`, `worker/` or `wrangler.jsonc`
+have uncommitted changes, so the live code is always a commit.
+
+**LA regression** (`tools/regress_la.py REF_ROOT NEW_ROOT`): checks a region build's LA outputs
+against an LA-only reference build: parcels and cells byte-equal but for the trailing `rg`, blocks
+equal but for `rg`, the same search entries, `meta.regions[0]` equal to the old top-level figures,
+the same fairness quintiles and tracts, and a superset of the parcel archives.
+
+## History
+
+The rounds below built the LA County site, one county per build (`DATA_VERSION` 1–5). Their
+rules still hold per region; where they name `config.RECENT_SALE_FROM`, `config.PRE_YEAR` or 1990,
+read the region's `recentSaleFrom` and `preYear`; where they name an LA roll field, read the
+`RollRecord` field it maps to (LA adapter, above); top-level `meta.json` fields are now
+`meta.regions[i]` fields, and `pre1990Pct` is `prePct`.
 
 ## Additions (round 2)
 

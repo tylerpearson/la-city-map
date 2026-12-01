@@ -8,6 +8,8 @@
 //   pinned [lo, hi] base-year range the reader clicked in the chart, or null
 //   kind   property kind to isolate: "h" | "a" | "c", or null
 //   cliffs 3D view on: parcels extruded by tax per sq ft
+//   region the region the rail, legend and tour describe (regions.js): set at once by a switch
+//          press, a search pick or an opened block, and otherwise following the camera
 //
 // `normalize(next, prev)` returns the state to keep for a change, so rules that tie keys
 // together hold no matter which view made the change.

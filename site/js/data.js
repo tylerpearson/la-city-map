@@ -1,10 +1,12 @@
 // Loads the site's JSON. Generated pipeline outputs live in data/ (docs/county-architecture.md);
-// hand-built, cited content lives in content/. meta and the search index load up front, and
-// the optional files (content, the tour among them, and fairness) resolve to null when missing.
+// hand-built, cited content lives in content/, per region under content/<id>/. meta and the
+// search index load up front, and the optional files (content, the tours among them, and
+// fairness) resolve to null when missing. Regions (regions.js) join meta with their content.
 // Blocks load one ZIP file at a time and search one shard at a time, each fetched on first need
 // and cached.
 // Parcel and cell shapes stream as tiles in the map.
 import { parseEntry } from "./entry.js";
+import { createRegions } from "./regions.js";
 
 const getJSON = (url) => fetch(url).then((r) => {
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
@@ -56,13 +58,20 @@ export function findBlock(blocks, key) {
 const optional = (url) => getJSON(url).catch(() => null);
 
 export async function loadData({ dataDir = "data", contentDir = "content" } = {}) {
-  const [meta, searchIndex, revenue, tour, fairness] = await Promise.all([
+  const [meta, searchIndex, regionsJson, fairness] = await Promise.all([
     getJSON(`${dataDir}/meta.json`),
     getJSON(`${dataDir}/search/index.json`),
-    optional(`${contentDir}/revenue.json`),
-    optional(`${contentDir}/tour.json`),
+    optional(`${contentDir}/regions.json`),
     optional(`${dataDir}/fairness.json`),
   ]);
+  const perRegion = Object.fromEntries(await Promise.all((meta.regions ?? []).map(async ({ id }) => {
+    const [tour, revenue] = await Promise.all([
+      optional(`${contentDir}/${id}/tour.json`),
+      optional(`${contentDir}/${id}/revenue.json`),
+    ]);
+    return [id, { tour, revenue, fairness: fairness?.regions?.[id] ?? null }];
+  })));
+  const regions = createRegions(meta, regionsJson, perRegion);
   const shards = new Set(searchIndex.shards);
 
   const zipBlocks = cached((zip) => getJSON(`${dataDir}/blocks/${zip}.json`));
@@ -89,5 +98,5 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
       .map((e) => [e.lon, e.lat]);
   };
 
-  return { meta, revenue, fairness, tour, areas: searchIndex.areas ?? [], block, blockPoints, searchEntries };
+  return { meta, regions, areas: searchIndex.areas ?? [], block, blockPoints, searchEntries };
 }

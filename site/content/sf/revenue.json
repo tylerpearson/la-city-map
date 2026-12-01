@@ -1,0 +1,15 @@
+{
+  "title": "Who gets San Francisco's 1% property tax",
+  "fiscalYear": "2026-27",
+  "levy": 3611000000,
+  "shares": [
+    { "key": "city", "label": "City and County", "pct": 64.59 },
+    { "key": "schools", "label": "Schools and colleges", "pct": 34.57 },
+    { "key": "special", "label": "Special districts", "pct": 0.84 }
+  ],
+  "note": "The 1% general levy's rates by agency in Resolution No. 524-26: City and County $0.89918319 per $100 (General Fund, Library, Children's and Open Space funds), SFUSD $0.07698857, County Office of Education $0.00097335, City College $0.01444422, BART $0.00632528, Air District $0.00208539. The City's General Fund rate includes the state-mandated shift to schools (ERAF). The FY2026-27 resolution doesn't state its size; Ordinance No. 217-19 (FY2019-20, https://www.sfbos.org/sites/default/files/o0217-19.pdf) gives $0.25330113 within the same $0.80918319 General Fund rate, and that amount is counted here under schools. Increment paid to the successor redevelopment agency is not broken out. levy is 1% of the $361.1 billion 2026-27 roll after exemptions (Assessor-Recorder, 2026-07-17).",
+  "source": {
+    "name": "San Francisco Board of Supervisors, Resolution No. 524-26",
+    "url": "https://media.api.sf.gov/documents/r0524-26.pdf"
+  }
+}

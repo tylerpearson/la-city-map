@@ -5,9 +5,10 @@ import unittest
 from pathlib import Path
 
 from tests import _path  # noqa: F401
-import fetch
 import fire
 import shapes
+from counties.la import adapter as la
+from counties.la import fetch
 
 # Two unit squares, side by side with a gap: (0..1, 0..1) and (2..3, 0..1).
 TWO_PARTS = {"type": "MultiPolygon", "coordinates": [
@@ -17,10 +18,11 @@ TWO_PARTS = {"type": "MultiPolygon", "coordinates": [
 
 
 def row(**over):
+    """An LA roll row as a RollRecord (through the LA adapter)."""
     r = dict.fromkeys(fetch.ROLL_FIELDS)
     r.update(UseType="SFR", Roll_ImpValue=0)
     r.update(over)
-    return r
+    return la.record(r, {"00004": 1.0})
 
 
 INSIDE, OUTSIDE = (0.5, 0.5), (1.5, 0.5)

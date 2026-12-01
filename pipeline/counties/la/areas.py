@@ -1,5 +1,5 @@
 """Areas: where a place is, as one short name ("Leimert Park, Los Angeles", "Altadena"), from the LA
-County Countywide Statistical Areas (CSA, config.AREAS_FILE, fetched by pipeline/fetch.py
+County Countywide Statistical Areas (CSA, config.AREAS_FILE, fetched by pipeline/fetch.py --county la
 --only areas).
 
 A CSA is a whole city, a community of a city that has them (Los Angeles, Long Beach and a few
@@ -104,10 +104,3 @@ class Areas:
     def at(self, pt):
         """The name of the area holding pt (lon, lat), or None."""
         return self.index.find(pt)
-
-
-def ids(counts):
-    """(names, {name: index}) for {name: parcel count}: most parcels first, then by name, so the
-    names search entries cite most often get the shortest ids."""
-    names = sorted(counts, key=lambda n: (-counts[n], n))
-    return names, {n: i for i, n in enumerate(names)}

@@ -1,7 +1,8 @@
 // Map legend, one row: the color modes (one button per ungrouped mode, one per group of modes:
 // Tax break, Neighborhoods), the active scale with ticks at its swatch boundaries, and its gray. A
 // second row appears only when it has something to say: the active group's modes, the
-// property-kind filter where it applies, and the 3D height key. On a phone (app.css) a group's
+// property-kind filter where it applies, and the 3D height key. The scale, its words, the height
+// key's cap and the Burned key follow the region in view (store.region). On a phone (app.css) a group's
 // modes stay folded while its first mode shows, until its button is pressed, so the default
 // legend keeps to two rows. The buttons are built once and
 // only their pressed state and visibility change, so keyboard focus stays on the button just
@@ -17,7 +18,7 @@ const HEIGHT_PX = 22; // the cap's bar
 const BUTTONS = legendButtons();
 const GROUPED = BUTTONS.filter((b) => b.group);
 
-export function createLegend(root, store, { tpsfCap }) {
+export function createLegend(root, store, { regions }) {
   // Where each group's button opens: the mode last shown in it.
   const last = Object.fromEntries(GROUPED.map((b) => [b.group, b.modes[0]]));
   // Groups whose button has been pressed: their modes unfold.
@@ -38,9 +39,13 @@ export function createLegend(root, store, { tpsfCap }) {
   }));
   const kinds = seg("Property type", KINDS.map(([key, label]) =>
     [label, (s) => s.kind === key, () => store.set({ kind: key })]), "sub");
-  const height = tpsfCap ? heightKey(tpsfCap) : null;
+  let height = h("div");
   let ramp = h("div");
-  root.replaceChildren(...[modes.el, ramp, ...subs.map((sub) => sub.el), kinds.el, height].filter(Boolean));
+  root.replaceChildren(...[modes.el, ramp, ...subs.map((sub) => sub.el), kinds.el, height]);
+  const swap = (old, next) => {
+    old.replaceWith(next);
+    return next;
+  };
 
   const draw = (state) => {
     const group = MODES[state.mode].group;
@@ -55,12 +60,12 @@ export function createLegend(root, store, { tpsfCap }) {
       modes.el.children[sub.button].classList.toggle("folded", folded);
     }
     kinds.el.hidden = !kindApplies(state.mode, state.level);
-    if (height) height.hidden = !state.cliffs;
-    const next = scale(state.mode, state.level);
-    ramp.replaceWith(next);
-    ramp = next;
+    const region = regions.get(state.region);
+    height = swap(height, region.tpsfCap ? heightKey(region.tpsfCap) : h("div", { hidden: true }));
+    height.hidden = !state.cliffs || !region.tpsfCap;
+    ramp = swap(ramp, scale(state.mode, state.level, region));
   };
-  store.subscribe((state, prev) => changed(state, prev, "mode", "level", "kind", "cliffs") && draw(state));
+  store.subscribe((state, prev) => changed(state, prev, "mode", "level", "kind", "cliffs", "region") && draw(state));
   draw(store.get());
 }
 
@@ -75,22 +80,23 @@ function seg(name, buttons, variant) {
 }
 
 // The ramp with a tick at each boundary between swatches, then the gray (none over grid cells,
-// which leave out what they can't color) and, in parcel modes, burned lots. On the map it is
-// titled only where it measures something other than its button says (Year tax set over grid
-// cells); the block row's key (block.js) is always titled, and shows Burned only on a block that
-// has a burned lot.
-export function scale(mode, level, {
-  titled = legendScale(mode, level).label !== MODES[mode].label,
-  burned = !isTractMode(mode),
+// which leave out what they can't color) and, in parcel modes of a region with burned lots, the
+// Burned key. On the map it is titled only where it measures something other than its button
+// says (Year tax set over grid cells, or estimated); the block row's key (block.js) is always
+// titled, and shows Burned only on a block that has a burned lot.
+export function scale(mode, level, region, {
+  titled = legendScale(mode, level, region).label !== MODES[mode].label,
+  burned = !isTractMode(mode) && region.burned > 0,
 } = {}) {
-  const { label, ticks, colors, noData } = legendScale(mode, level);
+  const { label, ticks, colors, noData } = legendScale(mode, level, region);
   const key = (color, text) => h("span", {}, h("i", { style: `background:${color}` }), text);
-  return h("div", { class: "scale", role: "img", "aria-label": `${label}: ${ticks.join(", ")}` },
+  const gray = noData || burned;
+  return h("div", { class: gray ? "scale" : "scale no-gray", role: "img", "aria-label": `${label}: ${ticks.join(", ")}` },
     titled ? h("span", { class: "scale-title" }, label) : null,
     h("div", { class: "scale-ramp" }, colors.map((c) => h("i", { style: `background:${c}` }))),
     h("div", { class: "scale-ticks" }, ticks.map((t, i) =>
       h("span", { style: `left:${(100 * (i + 1)) / colors.length}%` }, t))),
-    h("span", { class: "scale-gray" }, noData ? key(NO_DATA, noData) : null, burned ? key(BURNED, "Burned") : null));
+    gray ? h("span", { class: "scale-gray" }, noData ? key(NO_DATA, noData) : null, burned ? key(BURNED, "Burned") : null) : null);
 }
 
 // Bars as tall as the map draws $1, $5 and the cap (everything above it stands at the cap).

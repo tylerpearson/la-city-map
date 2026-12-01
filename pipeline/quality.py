@@ -4,7 +4,7 @@ assessed below market when built).
 
 The size and built rules compare a house's estimate with its own assessment. Its excess is
 (mkt / assessed) divided by the median of that ratio over every house with an estimate and the
-same base year, so a 1975 house isn't flagged for the gap Prop 13 itself makes. A recent sale at
+same base year, so a long-held house isn't flagged for the gap Prop 13 itself makes. A recent sale at
 market is its own estimate (ratio about 1), so a 2024+ house is measured against market level.
 """
 import statistics
@@ -23,7 +23,8 @@ ASSESSED_FLOOR = 1000
 # that size), and its record lists at least ROOM_SQFT sq ft per bedroom and bathroom, or none.
 SIZE_TIMES, SIZE_EXCESS, ROOM_SQFT = 3, 5, 1000
 
-# "built": first assessed as new (base year within BUILT_YEARS of the year built, after 1975) at
+# "built": first assessed as new (base year within BUILT_YEARS of the year built, after the
+# region's year_floor) at
 # an excess of BUILT_EXCESS or more, net of the estimate's size bias. Prop 13 can't put a new
 # house's first assessment below its base year's level; price restriction or an assessment before
 # it was finished can.
@@ -54,7 +55,7 @@ def size_bias(p):
     return min(p.props["sqft"] / p.comp_sqft, SIZE_BIAS_CAP) ** SIZE_BIAS_POWER
 
 
-def reason(p, ratios):
+def reason(p, ratios, year_floor):
     """"assessed", "size", "built" or None. Only houses estimated from comps can be flagged: a
     recent sale at market is its own estimate."""
     props = p.props
@@ -71,19 +72,19 @@ def reason(p, ratios):
     if sqft >= SIZE_TIMES * p.comp_sqft and excess >= SIZE_EXCESS and (not rooms or sqft / rooms >= ROOM_SQFT):
         return "size"
     yb = props.get("yb")
-    if yb and by > 1975 and 0 <= by - yb <= BUILT_YEARS and excess / size_bias(p) >= BUILT_EXCESS:
+    if yb and by > year_floor and 0 <= by - yb <= BUILT_YEARS and excess / size_bias(p) >= BUILT_EXCESS:
         return "built"
     return None
 
 
-def flag(parcels):
+def flag(parcels, cfg):
     """Drop the estimate of every house the roll can't support and say why. Returns the counts
     by reason."""
     parcels = list(parcels)
     ratios = year_ratios(parcels)
     counts = Counter()
     for p in parcels:
-        why = reason(p, ratios)
+        why = reason(p, ratios, cfg.year_floor)
         if not why:
             continue
         for key in ESTIMATE_KEYS + (("tpsf",) if why == "size" else ()):

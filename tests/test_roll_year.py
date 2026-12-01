@@ -1,4 +1,4 @@
-"""Roll-year guards: fetch.open_store stamps the store's year; build.load_parcels checks rows."""
+"""Roll-year guards: the LA fetch stamps its store's year; stage.load_parcels checks every record."""
 import json
 import tempfile
 import zlib
@@ -8,9 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests import _path  # noqa: F401
-import build
-import config
-import fetch
+import stage
+from counties.la import adapter as la
+from counties.la import config
+from counties.la import fetch
 
 
 class StoreYear(unittest.TestCase):
@@ -46,12 +47,18 @@ class StoreYear(unittest.TestCase):
         self.assertIn(f"Roll%20{config.ROLL_YEAR}/", fetch.ROLL_URL)
 
 
-class FakeStore:
+RATES = {"00004": 1.1}
+
+
+class FakeInputs:
+    """counties.base.CountyInputs over LA roll rows."""
+    perimeters = None
+
     def __init__(self, rows):
         self.rows = rows
 
-    def roll(self):
-        return iter(self.rows)
+    def records(self):
+        return (la.record(r, RATES) for r in self.rows)
 
 
 def row(year, ain="1234567890"):
@@ -60,30 +67,32 @@ def row(year, ain="1234567890"):
     return r
 
 
-class RowYear(unittest.TestCase):
-    RATES = {"00004": 1.1}
+def load(rows, bbox=None):
+    return stage.load_parcels(FakeInputs(rows), config.COUNTY, bbox)
 
+
+class RowYear(unittest.TestCase):
     def test_rows_from_another_year_stop_the_build(self):
         with self.assertRaises(SystemExit) as err:
-            build.load_parcels(FakeStore([row("2025")]), self.RATES, None)
-        self.assertIn("1 roll rows", str(err.exception))
+            load([row("2025")])
+        self.assertIn("1 la roll rows", str(err.exception))
 
     def test_missing_roll_year_is_a_mismatch(self):
         with self.assertRaises(SystemExit):
-            build.load_parcels(FakeStore([row(None)]), self.RATES, None)
+            load([row(None)])
 
     def test_rows_outside_the_bbox_are_still_checked(self):
         with self.assertRaises(SystemExit):
-            build.load_parcels(FakeStore([row("2025")]), self.RATES, (0, 0, 0, 0))
+            load([row("2025")], (0, 0, 0, 0))
 
     def test_rows_from_the_configured_year_load(self):
-        out, unplaced = build.load_parcels(FakeStore([row(str(config.ROLL_YEAR))]), self.RATES, None)
+        out, unplaced = load([row(str(config.ROLL_YEAR))])
         self.assertEqual((list(out), list(unplaced)), ([], ["1234567890"]))  # no roll center
 
     def test_rows_with_a_center_load(self):
         r = row(str(config.ROLL_YEAR))
         r.update(CENTER_LON=-118.2, CENTER_LAT=34.1)
-        out, unplaced = build.load_parcels(FakeStore([r]), self.RATES, None)
+        out, unplaced = load([r])
         self.assertEqual((list(out), unplaced), (["1234567890"], {}))
 
 
@@ -93,11 +102,11 @@ class Footprints(unittest.TestCase):
     SQUARE = '{"type":"Polygon","coordinates":[[[0,0],[2,0],[2,2],[0,2],[0,0]]]}'
 
     def test_unplaced_row_is_placed_by_its_shape(self):
-        store = SimpleNamespace(shapes=lambda: iter([("1", self.SQUARE), ("2", self.SQUARE), ("9", self.SQUARE)]))
+        inputs = SimpleNamespace(shapes=lambda: iter([("1", self.SQUARE), ("2", self.SQUARE), ("9", self.SQUARE)]))
         parcels = {"1": "placed"}
         placed = []
-        keys = build.footprints(store, parcels, {"2": {"AIN": "2"}},
-                                lambda r, c: placed.append((r["AIN"], c)) or "new")
+        keys = stage.footprints(inputs, parcels, {"2": SimpleNamespace(pid="2")},
+                                lambda r, c: placed.append((r.pid, c)) or "new")
         self.assertEqual(sorted(keys), ["1", "2"])
         self.assertEqual(parcels, {"1": "placed", "2": "new"})
         self.assertEqual(placed, [("2", (0.8, 0.8))])  # vertex mean, closing vertex included

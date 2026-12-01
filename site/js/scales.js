@@ -6,6 +6,7 @@
 // ramps against the basemap's land (#f7f4ee) with the dataviz validator: lightness falls at
 // every step and the light end clears the land.
 import { money } from "./format.js";
+import { yearLabels } from "./regions.js";
 
 export const RAMP = ["#dfa03a", "#dc7b3b", "#c95148", "#a2355f", "#6f286c", "#3a1f5c"]; // amber -> plum -> indigo
 export const TRACT_RAMP = ["#78b7ad", "#5a9f97", "#3e8781", "#276e6b", "#145556", "#063b3e"]; // teal
@@ -27,6 +28,11 @@ const pct = (n) => `${n}%`;
 // mode colors. A mode's `cells` overrides the scale where the map draws grid cells; cells the
 // mode has nothing to say about are left undrawn, so the cell scale has no gray. Modes that
 // share a `group` sit under one legend button (GROUPS), each named by its `choice` or `label`.
+// `labelFor(region)` titles a scale whose words depend on the region's years.
+//
+// The breaks are shared by every region, so the regions stay comparable. A region's
+// content/regions.json `scales[mode]` replaces `breaks` and `ticks` (and `cells.breaks`,
+// `cells.ticks`) where the shared ones would leave most of it in one color.
 export const MODES = {
   gap: {
     label: "Tax break", group: "break", choice: "Dollars", source: "parcels", prop: "gap", housesOnly: true,
@@ -49,14 +55,15 @@ export const MODES = {
     noData: "Exempt",
     breaks: [1980, 1990, 2000, 2010, 2020],
     ticks: ["1980", "1990", "2000", "2010", "2020"],
-    format: (by) => (by <= 1975 ? "1975 or earlier" : String(by)),
+    labelFor: (r) => (r.baseYearEstimated ? "Estimated year tax set" : "Year tax set"),
     // A cell's median year regresses to the 1990s-2000s everywhere; the share of old taxes
-    // keeps the contrast.
+    // (pipeline/grid.py `pre`: base year before the region's preYear) keeps the contrast.
     cells: {
-      label: "Tax set before 1990", prop: "pre", darkLow: false,
+      prop: "pre", darkLow: false,
       breaks: [10, 15, 20, 25, 35],
       ticks: ["10%", "15%", "20%", "25%", "35%"],
       format: pct,
+      labelFor: (r) => `Tax set ${yearLabels(r).pre}${r.baseYearEstimated ? ", estimated" : ""}`,
     },
   },
   tpsf: {
@@ -130,18 +137,29 @@ export const choiceLabel = (mode) => MODES[mode].choice ?? MODES[mode].label;
 // Year tax set while a neighborhood mode is on.
 export const houseMode = (mode) => (isTractMode(mode) ? ALL_KINDS_MODE : mode);
 
-// A mode's scale at a map level: "cells" (grid cells, below parcel zoom) or "parcels".
-export function scaleFor(mode, level = "parcels") {
+const onCells = (mode, level) => level === "cells" && !isTractMode(mode);
+
+// A region's break override for a mode at a level ({ breaks, ticks }), or null.
+function override(mode, level, region) {
+  const own = region?.scales?.[mode];
+  const at = onCells(mode, level) ? own?.cells : own;
+  return at?.breaks ? { breaks: at.breaks, ticks: at.ticks } : null;
+}
+
+// A mode's scale at a map level ("cells": grid cells, below parcel zoom; or "parcels") in a
+// region. Without a region it is the shared scale, titled by the mode's own label.
+export function scaleFor(mode, level = "parcels", region = null) {
   const m = MODES[mode];
-  const s = level === "cells" && !isTractMode(mode) ? { ...m, ...m.cells, noData: null } : m;
+  const s = onCells(mode, level) ? { ...m, ...m.cells, noData: null } : m;
   const ramp = s.source === "tracts" ? TRACT_RAMP : RAMP;
-  return { ...s, colors: s.darkLow ? ramp.toReversed() : ramp };
+  const label = region && s.labelFor ? s.labelFor(region) : s.label;
+  return { ...s, ...override(mode, level, region), label, colors: s.darkLow ? ramp.toReversed() : ramp };
 }
 
 // What the legend (and any other key) shows: colors and ticks in ascending value order, left
 // to right, with the ticks falling between colors.
-export function legendScale(mode, level = "parcels") {
-  const { label, ticks, colors, noData } = scaleFor(mode, level);
+export function legendScale(mode, level = "parcels", region = null) {
+  const { label, ticks, colors, noData } = scaleFor(mode, level, region);
   return { label, ticks, colors, noData };
 }
 
@@ -150,24 +168,35 @@ const stepOf = (breaks, value) => {
   return i === -1 ? breaks.length : i;
 };
 
-export function colorFor(mode, value, level = "parcels") {
+export function colorFor(mode, value, level = "parcels", region = null) {
   if (value == null) return NO_DATA;
-  const { breaks, colors } = scaleFor(mode, level);
+  const { breaks, colors } = scaleFor(mode, level, region);
   return colors[stepOf(breaks, value)];
 }
 
 // A block house's color in a parcel mode: ash when it burned, else its value's.
-export const houseColor = (mode, x) => (x.burned ? BURNED : colorFor(mode, x[MODES[mode].prop]));
+export const houseColor = (mode, x, region = null) =>
+  (x.burned ? BURNED : colorFor(mode, x[MODES[mode].prop], "parcels", region));
 
 // The features a mode draws over grid cells: those with its prop, and burned cells.
 export const cellFilter = (mode) => ["any", ["has", scaleFor(mode, "cells").prop], cellBurned];
 
-// MapLibre expression equivalent of colorFor for one layer's level. Burned lots, and cells at
-// least BURNED_CELL percent burned, draw as BURNED in every parcel mode. Exempt parcels, features
-// without the mode's prop (other kinds in a houses-only mode, cells with no inputs) and
-// unreliable tract estimates draw as no data.
-export function colorExpression(mode, level = "parcels") {
-  const { prop, breaks, colors, ok } = scaleFor(mode, level);
+// MapLibre expression equivalent of colorFor for one layer's level, over `regions` (the region
+// list, default first). Where no region overrides the mode's breaks it is one expression;
+// otherwise it matches each feature's `rg`, and a feature without one (a tile cached before
+// regions) takes the default region's.
+export function colorExpression(mode, level = "parcels", regions = []) {
+  if (!regions.some((r) => override(mode, level, r))) return regionExpression(mode, level, null);
+  const [first, ...rest] = regions;
+  return ["match", ["to-string", ["get", "rg"]],
+    ...rest.flatMap((r) => [r.id, regionExpression(mode, level, r)]), regionExpression(mode, level, first)];
+}
+
+// Burned lots, and cells at least BURNED_CELL percent burned, draw as BURNED in every parcel
+// mode. Exempt parcels, features without the mode's prop (other kinds in a houses-only mode,
+// cells with no inputs) and unreliable tract estimates draw as no data.
+function regionExpression(mode, level, region) {
+  const { prop, breaks, colors, ok } = scaleFor(mode, level, region);
   const ramp = ["step", ["get", prop], colors[0], ...breaks.flatMap((b, i) => [b, colors[i + 1]])];
   if (isTractMode(mode)) return ["case", ["all", ["has", prop], ["to-boolean", ["get", ok]]], ramp, NO_DATA];
   if (level === "cells") return ["case", cellBurned, BURNED, ["has", prop], ramp, NO_DATA];
@@ -179,9 +208,11 @@ export const kindApplies = (mode, level = "parcels") => level === "parcels" && !
 
 // The store's normalize (state.createStore): the kind filter clears wherever it doesn't apply,
 // and 3D turns off over grid cells and in neighborhood modes, where there are no parcels to
-// raise. The mode never changes on its own.
-export function reconcile(next) {
+// raise. A chart range belongs to one region's chart, so it clears when the region changes. The
+// mode never changes on its own.
+export function reconcile(next, prev) {
   let out = next;
+  if (prev && next.region !== prev.region && (out.range || out.pinned)) out = { ...out, range: null, pinned: null };
   if (out.kind != null && !kindApplies(out.mode, out.level)) out = { ...out, kind: null };
   if (out.cliffs && (out.level === "cells" || isTractMode(out.mode))) out = { ...out, cliffs: false };
   return out;

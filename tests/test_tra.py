@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from tests import _path  # noqa: F401
-import tra
+from counties.la import tra
 
 
 class LoadRates(unittest.TestCase):

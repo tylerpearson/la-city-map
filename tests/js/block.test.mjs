@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./fake_dom.mjs";
 import { receiptPair, headLines } from "../../site/js/block.js";
+import { la, sf } from "./region_fixture.mjs";
 
 const house = (addr, tax, sqft, extra = {}) => ({ addr, tax, sqft, tpsf: tax / sqft, ...extra });
 const burned = (addr, tax) => ({ addr, tax, sqft: 0, burned: "Eaton" });
@@ -35,16 +36,26 @@ test("receiptPair falls back to bills among standing houses without sizes", () =
   assert.deepEqual([pair.low, pair.high, pair.ratio], [a, b, null]);
 });
 
-const years = { recentSaleFrom: 2024, preYear: 1990 };
 const face = (extra = {}) => ({ street: "Monteith Dr", hundred: 3700, side: "odd", houses: [], ...extra });
 
 test("headLines starts with the block's area", () => {
-  const lines = headLines(face({ area: "View Park-Windsor Hills" }), [house("3731 Monteith Dr", 900, 1000)], years);
+  const lines = headLines(face({ area: "View Park-Windsor Hills" }), [house("3731 Monteith Dr", 900, 1000)], la);
   assert.equal(lines[0].getAttribute("class"), "area");
   assert.equal(lines[0].textContent, "View Park-Windsor Hills");
 });
 
 test("headLines has no area line for a block without one", () => {
-  const lines = headLines(face(), [house("3731 Monteith Dr", 900, 1000)], years);
+  const lines = headLines(face(), [house("3731 Monteith Dr", 900, 1000)], la);
   assert.ok(lines.every((line) => line.getAttribute("class") !== "area"));
+});
+
+const premium = { new: 7.45, old: 1.27 };
+const newcomer = (region) => headLines(face({ premium }), [house("3731 Monteith Dr", 900, 1000)], region).at(-1).textContent;
+
+test("the newcomer line names LA's cutoffs as it always has", () => {
+  assert.equal(newcomer(la), "Tax set since 2024: $7.45 per sq ft; before 1990: $1.27");
+});
+
+test("in San Francisco the newcomer line's old side is the estimate's floor", () => {
+  assert.equal(newcomer(sf), "Tax set since 2024: $7.45 per sq ft; 2007 or earlier: $1.27");
 });

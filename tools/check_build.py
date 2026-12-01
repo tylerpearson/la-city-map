@@ -1,5 +1,6 @@
-"""Check that site/data/ is complete, is one full county build matching the code at HEAD, and that
-the tour (site/content/tour.json) names only blocks in it.
+"""Check that site/data/ is complete, is one full multi-region build matching the code at HEAD, that
+its regions are the site's (site/content/regions.json), and that each region's tour
+(site/content/<id>/tour.json) names only that region's blocks.
 
 Usage: python3 -I tools/check_build.py <site/data dir> <DATA_VERSION at HEAD>
 
@@ -8,6 +9,7 @@ runs this before it deploys ("Build manifest" in docs/county-architecture.md).
 """
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 
@@ -30,24 +32,55 @@ def read_build(path):
     return json.loads(path.read_text()).get("build")
 
 
-def tour_errors(data):
-    """Problems with the tour (site/content/tour.json, beside `data`): every stop must name, by
-    its exact key, a block this build has, with no burned lot on it (its story is the fire, not
-    the stop's)."""
-    path = data.parent / "content" / "tour.json"
+def tour_errors(data, region_id):
+    """Problems with one region's tour (site/content/<id>/tour.json, beside `data`): every stop
+    must name, by its exact key, a block this build has, in that region, with no burned lot on it
+    (its story is the fire, not the stop's)."""
+    rel = f"content/{region_id}/tour.json"
+    path = data.parent / rel
     try:
         keys = [str(stop["block"]) for stop in json.loads(path.read_text())["stops"]]
     except (OSError, ValueError, KeyError, TypeError):
-        return ["content/tour.json is missing or is not {stops: [{block, ...}]}"]
+        return [f"{rel} is missing or is not {{stops: [{{block, ...}}]}}"]
     errors = []
     for key in keys:
         name = f"blocks/{key.rsplit('-', 1)[-1]}.json"
         zip_file = data / name
         block = json.loads(zip_file.read_text()).get(key) if zip_file.is_file() else None
         if block is None:
-            errors.append(f"tour stop {key} is not in {name}; fix site/content/tour.json or the build")
+            errors.append(f"tour stop {key} is not in {name}; fix site/{rel} or the build")
+        elif block.get("rg") != region_id:
+            errors.append(f"tour stop {key} is in region {block.get('rg')!r}, not {region_id}; fix site/{rel}")
         elif any(house.get("burned") for house in block.get("houses", [])):
-            errors.append(f"tour stop {key} has a burned lot; pick another block in site/content/tour.json")
+            errors.append(f"tour stop {key} has a burned lot; pick another block in site/{rel}")
+    return errors
+
+
+def region_errors(data, meta):
+    """Problems with the build's regions: meta.regions must be content/regions.json's regions, in
+    its order, each with parcels and in the merged manifest; fairness.json and tracts.geojson must
+    cover each; and each region's tour must check out."""
+    try:
+        want = [str(r["id"]) for r in json.loads((data.parent / "content/regions.json").read_text())["regions"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ["content/regions.json is missing or is not {regions: [{id, ...}]}"]
+    regions = meta.get("regions") or []
+    got = [r.get("id") for r in regions]
+    if got != want:
+        return [f"meta.json regions are {got}, content/regions.json lists {want}; rerun build.py --merge"]
+    errors = [f"region {r['id']} has no parcels" for r in regions if not r.get("parcels")]
+    staged = (meta.get("build") or {}).get("regions") or {}
+    errors += [f"the build manifest has no {rid} stage" for rid in want if rid not in staged]
+    fairness = data / "fairness.json"
+    if fairness.is_file():
+        covered = json.loads(fairness.read_text()).get("regions") or {}
+        errors += [f"fairness.json has no {rid} region; rerun pipeline/fairness.py" for rid in want if rid not in covered]
+    tracts = Counter(f.get("properties", {}).get("rg")
+                     for f in json.loads((data / "tracts.geojson").read_text()).get("features", []))
+    errors += [f"tracts.geojson has no {rid} tract; rerun census.py --county {rid} and fairness.py"
+               for rid in want if not tracts[rid]]
+    for rid in want:
+        errors += tour_errors(data, rid)
     return errors
 
 
@@ -59,7 +92,8 @@ def check(data, want):
         more = f" and {len(missing) - 20} more" if len(missing) > 20 else ""
         return [f"site/data is missing {', '.join(missing[:20])}{more}; run the pipeline"], warnings
     meta_path = data / "meta.json"
-    build = read_build(meta_path)
+    meta = json.loads(meta_path.read_text())
+    build = meta.get("build")
     if not build:
         return ["meta.json has no build manifest; rerun pipeline/build.py"], warnings
     bid = build["id"]
@@ -79,12 +113,7 @@ def check(data, want):
     for name, fix in (("cells.pmtiles", "pipeline/tiles.sh"), ("tracts.geojson", "pipeline/fairness.py")):
         if mtime(name) <= built:
             errors.append(f"{name} is older than meta.json; rerun {fix}")
-    # fairness.py writes tracts.geojson and then fairness.json; a later census.py run drops
-    # the tracts' fairness fields.
-    if fairness.is_file() and mtime("tracts.geojson") > mtime("fairness.json"):
-        errors.append("tracts.geojson is newer than fairness.json (census.py ran after fairness.py); "
-                      "rerun pipeline/fairness.py")
-    errors += tour_errors(data)
+    errors += region_errors(data, meta)
     if build.get("dirty"):
         warnings.append(f"build {bid} was made with uncommitted pipeline changes on {build.get('source')}")
     return errors, warnings

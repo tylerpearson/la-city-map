@@ -15,7 +15,7 @@ const TRACTS = "tracts";
 export const PARCEL_ZOOM = 13; // parcels draw from here; cells below
 const INK = "#1f1d1a";
 
-// 3D "tax cliffs": parcels extruded by tax per sq ft, capped at the area's 98th percentile.
+// 3D "tax cliffs": parcels extruded by tax per sq ft, capped at each region's 98th percentile.
 const CLIFF_LAYERS = ["cliffs", "cliffs-block", "cliffs-market"];
 const PARCEL_PICKABLE = ["parcel-fill", "cliffs", "cliffs-block"]; // parcels the pointer hits, 2D or 3D
 const PICKABLE = { parcel: PARCEL_PICKABLE, cell: ["cell-fill"], tract: ["tract-fill"] }; // tooltip type -> layers
@@ -24,7 +24,8 @@ const GHOST_HEADROOM = 2;
 const GROW_STEP_MS = 80; // each step re-evaluates the height expressions, so keep them few
 const METRES_PER_DOLLAR = 3; // $1 per sq ft a year stands 3 m tall
 const TILT = { pitch: 58, bearing: -20 };
-let cliffCap = Infinity;
+let regionList = []; // regions.js list, default first: colors and caps follow each feature's `rg`
+let cliffCap = Infinity; // a number, or an expression matching `rg`
 let growth = 1; // 0 -> 1 while the cliffs rise
 let drawn = null; // last state rendered, for animation frames
 let pin = null; // marker on a searched address outside any block
@@ -84,12 +85,25 @@ function warmParcelsNear(map) {
 
 const firstSymbolLayer = (map) => map.getStyle().layers.find((l) => l.type === "symbol")?.id;
 
-export function addLayers(map, { parcelsDir, cellsUrl, tractsUrl, tpsfCap }) {
-  cliffCap = tpsfCap ?? Infinity;
+// A feature's region id in an expression; "" on a tile cached before features carried one.
+const RG = ["to-string", ["get", "rg"]];
+
+// Each region's 3D cap (meta tpsfCap) for its own parcels; a parcel without `rg` takes the
+// default region's.
+function capExpression(list) {
+  const cap = (r) => r.tpsfCap ?? 1e9;
+  const [first, ...rest] = list;
+  return rest.length ? ["match", RG, ...rest.flatMap((r) => [r.id, cap(r)]), cap(first)] : cap(first);
+}
+
+// `regions` is regions.js's createRegions result.
+export function addLayers(map, { parcelsDir, cellsUrl, tractsUrl, regions }) {
+  regionList = regions.list;
+  cliffCap = capExpression(regionList);
   const before = firstSymbolLayer(map);
   map.addSource(PARCELS, {
     type: "vector", url: regionalSource(PARCELS, parcelsDir),
-    attribution: "Parcels: LA County Assessor · Fire perimeters: CAL FIRE",
+    attribution: regionList.map((r) => r.attribution).filter(Boolean).join(" · "),
   });
   map.addSource(CELLS, { type: "vector", url: pmtilesSource(cellsUrl) });
   warmParcelsNear(map);
@@ -139,11 +153,11 @@ export function render(map, state) {
   CLIFF_LAYERS.forEach((id) => show(id, cliffs));
 
   if (tracts) {
-    map.setPaintProperty("tract-fill", "fill-color", colorExpression(state.mode));
+    map.setPaintProperty("tract-fill", "fill-color", colorExpression(state.mode, "parcels", regionList));
   } else {
-    map.setPaintProperty("parcel-fill", "fill-color", colorExpression(state.mode, "parcels"));
+    map.setPaintProperty("parcel-fill", "fill-color", colorExpression(state.mode, "parcels", regionList));
     map.setPaintProperty("parcel-fill", "fill-opacity", parcelOpacity(state));
-    map.setPaintProperty("cell-fill", "fill-color", colorExpression(state.mode, "cells"));
+    map.setPaintProperty("cell-fill", "fill-color", colorExpression(state.mode, "cells", regionList));
     // A cell with nothing to say in this mode (no houses for the break) is left out, not gray,
     // unless it is mostly burned lots.
     map.setFilter("cell-fill", cellFilter(state.mode));
@@ -195,7 +209,7 @@ function paintCliffs(map, state) {
   // Tax per sq ft at today's prices scales today's by (tax + gap) / tax.
   const atMarket = ["*", tpsf, ["/", ["+", ["get", "tax"], ["get", "gap"]], ["max", ["get", "tax"], 1]]];
   const block = ["==", ["get", "blk"], state.block || ""];
-  const color = colorExpression(state.mode, "parcels");
+  const color = colorExpression(state.mode, "parcels", regionList);
   map.setFilter("cliffs", state.block ? ["!", block] : null);
   map.setFilter("cliffs-block", block);
   map.setFilter("cliffs-market", ["all", block, ["has", "gap"]]);
@@ -204,7 +218,7 @@ function paintCliffs(map, state) {
   map.setPaintProperty("cliffs", "fill-extrusion-height", cliffHeight(state, tpsf));
   map.setPaintProperty("cliffs-block", "fill-extrusion-height", cliffHeight(state, tpsf));
   // The ghost gets more headroom than the cap on today's bills, so a big gap still shows.
-  map.setPaintProperty("cliffs-market", "fill-extrusion-height", cliffHeight(state, atMarket, cliffCap * GHOST_HEADROOM));
+  map.setPaintProperty("cliffs-market", "fill-extrusion-height", cliffHeight(state, atMarket, ["*", cliffCap, GHOST_HEADROOM]));
 }
 
 // Tilts the camera into (or out of) the 3D view at the current zoom and raises the cliffs from

@@ -6,14 +6,15 @@ import { money, newBuyerTax, taxYear, kindLabel } from "./format.js";
 import { h } from "./dom.js";
 
 // `parcel` is what search.js hands its pick callback (entry.parseEntry): { addr, city, area, kind, tax, by,
-// mktTax, units, nq, burned }, where every field but addr may be missing.
-export function renderParcel(root, parcel, { onClose }) {
+// mktTax, units, nq, burned }, where every field but addr may be missing. `region` is the
+// parcel's own region (regions.js), which words its year.
+export function renderParcel(root, parcel, { onClose, region }) {
   const fig = (label, value) => h("div", { class: "fig" }, h("span", {}, label), h("strong", {}, value));
   const known = parcel.kind != null;
   const exempt = known && parcel.tax == null;
   const figs = known ? [
     fig("Tax on value", exempt ? "Exempt" : money(parcel.tax)),
-    exempt ? null : fig("Tax set in", taxYear(parcel.by)),
+    exempt ? null : fig("Tax set in", taxYear(parcel.by, { region })),
     fig("Type", parcel.burned ? `Burned, ${parcel.burned} fire` : kindLabel(parcel.kind, parcel.units)),
     parcel.kind === "h" && !exempt ? fig("New buyer's tax", newBuyerTax(parcel)) : null,
   ].filter(Boolean) : [];

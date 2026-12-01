@@ -1,0 +1,28 @@
+{
+  "regions": [
+    {
+      "id": "la",
+      "home": [-118.944703, 33.7, -117.646386, 34.823304],
+      "attribution": "Parcels: LA County Assessor · Fire perimeters: CAL FIRE"
+    },
+    {
+      "id": "sf",
+      "home": [-122.5144, 37.7081, -122.3593, 37.8285],
+      "attribution": "Parcels: SF Assessor-Recorder",
+      "scales": {
+        "year": {
+          "breaks": [2008, 2012, 2016, 2020, 2023],
+          "ticks": ["2008", "2012", "2016", "2020", "2023"],
+          "cells": {
+            "breaks": [40, 50, 57, 63, 70],
+            "ticks": ["40%", "50%", "57%", "63%", "70%"]
+          }
+        },
+        "income": {
+          "breaks": [100000, 125000, 150000, 175000, 200000],
+          "ticks": ["$100k", "$125k", "$150k", "$175k", "$200k"]
+        }
+      }
+    }
+  ]
+}

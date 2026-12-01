@@ -2,12 +2,10 @@
 import statistics
 from collections import Counter, defaultdict
 
-import config
-
 MIN_HOUSES = 4
 
 # A face's newcomer premium needs at least this many houses bought at market since
-# config.RECENT_SALE_FROM and with tax set before config.PRE_YEAR, each with a tax per sq ft.
+# the region's recent_sale_from and with tax set before its pre_year, each with a tax per sq ft.
 # Three is the smallest group whose median one house can't set: with one or two newcomers, a
 # single lot or teardown sale (a small house on a big lot) set the figure on most faces.
 NEWCOMER_MIN, LONGTIME_MIN = 3, 3
@@ -18,13 +16,13 @@ def _house_number(parcel):
     return int(first) if first.isdigit() else 0
 
 
-def premium(parcels):
-    """{"new": median tax per sq ft of houses bought at market since config.RECENT_SALE_FROM,
-    "old": that of houses with tax set before config.PRE_YEAR}, each to the cent, or None with
+def premium(parcels, cfg):
+    """{"new": median tax per sq ft of houses bought at market since cfg.recent_sale_from,
+    "old": that of houses with tax set before cfg.pre_year}, each to the cent, or None with
     too few of either or an old median of 0."""
     new = [p.props["tpsf"] for p in parcels if p.sale_ppsf is not None and "tpsf" in p.props]
     old = [p.props["tpsf"] for p in parcels
-           if (p.props.get("by") or 9999) < config.PRE_YEAR and "tpsf" in p.props]
+           if (p.props.get("by") or 9999) < cfg.pre_year and "tpsf" in p.props]
     if len(new) < NEWCOMER_MIN or len(old) < LONGTIME_MIN or statistics.median(old) <= 0:
         return None
     return {"new": round(statistics.median(new), 2), "old": round(statistics.median(old), 2)}
@@ -40,9 +38,9 @@ def face_area(parcels):
     return next(p.area for p in parcels if p.area and counts[p.area] == top)
 
 
-def block_faces(parcels):
+def block_faces(parcels, cfg):
     """{blockKey: block} for every side of a block with at least MIN_HOUSES comparable houses.
-    `premium` and `area` are set only on faces that have one."""
+    `premium` and `area` are set only on faces that have one; the region id, `rg`, comes last."""
     groups = defaultdict(list)
     for p in parcels:
         if "blk" in p.props:
@@ -57,12 +55,13 @@ def block_faces(parcels):
         hundred, side = key.rsplit("-", 3)[-3:-1]
         out[key] = {"street": street, "hundred": int(hundred), "side": side,
                     "houses": [{k: v for k, v in p.props.items() if k not in drop} for p in faces]}
-        medians = premium(faces)
+        medians = premium(faces, cfg)
         if medians is not None:
             out[key]["premium"] = medians
         area = face_area(faces)
         if area is not None:
             out[key]["area"] = area
+        out[key]["rg"] = cfg.id
     return out
 
 

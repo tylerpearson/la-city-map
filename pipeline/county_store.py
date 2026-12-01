@@ -1,4 +1,5 @@
-"""Read-only access to the roll and shape store that fetch.py writes (config.STORE).
+"""Read-only access to an LA-style roll and shape store (the LA adapter's, counties/la/config.STORE, written
+by counties/la/fetch.py).
 
 Both tables hold zlib-compressed JSON keyed by AIN. Rows are streamed one at a time, so
 callers decide what to keep in memory.

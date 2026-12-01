@@ -1,3 +1,5 @@
+import { yearLabels } from "./regions.js";
+
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const cents = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
 const num = new Intl.NumberFormat("en-US");
@@ -27,9 +29,16 @@ export const perSqft = (n) => (n == null ? "—" : cents.format(n));
 // A multiple: one decimal under 10 ("2.4×"), whole numbers above ("31×").
 export const times = (r) => (r == null || !Number.isFinite(r) ? "—" : `${r < 10 ? Math.round(r * 10) / 10 : Math.round(r)}×`);
 
-// The year a parcel's tax was set. Prop 13 rolled every value back to 1975, so 1975 means "or earlier".
-export const taxYear = (by, { short = false } = {}) =>
-  by == null ? "—" : by <= 1975 ? (short ? "≤1975" : "1975 or earlier") : String(by);
+// The year a parcel's tax was set, in its region's words. A year at the region's floor means "or
+// earlier" (Prop 13 rolled every value back to 1975; San Francisco's estimate reaches back to
+// 2007), and a region whose base years are estimated says "about".
+export function taxYear(by, { short = false, region }) {
+  const { yearFloor: floor, baseYearEstimated: estimated } = region;
+  if (by == null) return "—";
+  if (by <= floor) return short ? `≤${floor}` : yearLabels(region).floor;
+  if (estimated) return short ? `~${by}` : `about ${by}`;
+  return String(by);
+}
 
 const KINDS = { h: "House", a: "Apartments", c: "Commercial", o: "Other" };
 

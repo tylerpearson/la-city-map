@@ -1,0 +1,84 @@
+"""The county adapter interface: what every county's pipeline adapter hands the shared stage.
+
+A county is a package under pipeline/counties/<id>/ whose adapter module defines COUNTY (County).
+The shared stage (stage.py) reads only these types; it never reads a county's raw fields.
+See docs/county-architecture.md.
+"""
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator, Protocol
+
+
+@dataclass(frozen=True)
+class CensusSource:
+    state: str          # "06"
+    county: str         # "037" | "075"
+    acs_cache: str      # repo-relative. LA "data/raw/census/acs_la_tracts_v2.json" (exists, read-only); SF "data/raw/sf/census/acs_tracts_v2.json"
+    tiger_cache: str    # LA "data/raw/census/tiger_county_tracts.geojson" (exists); SF "data/raw/sf/census/tiger_tracts.geojson"
+
+
+@dataclass(frozen=True)
+class CountyConfig:
+    id: str                    # "la" | "sf"; written as `rg`
+    name: str                  # "LA County" | "San Francisco"
+    roll_year: int             # 2026 | 2026
+    fiscal_year: str           # "2026-27" | "2026-27"
+    recent_sale_from: int      # 2024 | 2024
+    pre_year: int              # 1990 | 2008     ("long-held": by < pre_year)
+    year_floor: int            # 1975 | 2007     (by == year_floor means "or earlier")
+    base_year_estimated: bool  # False | True
+    latitude: float            # 34.1 | 37.76    (comps x-scale cos(lat))
+    id_base: int               # 0 | 100_000_000 (stage asserts parcel count < 100M)
+    buckets: tuple             # ((label, lo, hi), ...), contiguous from 0 to 9999 (stage asserts)
+    non_market_share: float    # 0.25 | 0.25 until S2's evidence says otherwise (comment with the trough)
+    census: CensusSource
+
+
+@dataclass(frozen=True, slots=True)
+class RollRecord:
+    pid: str                   # AIN / SF parcel number; never in outputs
+    roll_year: int | None
+    use_group: str             # "sfr" | "condo" | "res_income" | "ci" | "other"
+    house_use: bool            # the county's single-family-house definition (before size/value/exemption tests)
+    sqft: int                  # 0 when unknown
+    land: int
+    imp: int                   # assessed, before exemptions
+    net_taxable: int
+    taxable: bool
+    re_exempt: bool            # a non-homeowner exemption (welfare, church, etc.)
+    hox: bool                  # homeowner's exemption > 0
+    units: int | None
+    yb: int | None             # int() of a digit string ("0000" -> 0); None otherwise
+    eff_yb: int | None
+    beds: object               # passed through untouched
+    baths: object
+    base_year: int | None      # SF: the estimate, already max(by, year_floor)
+    market_reset: bool         # a base year >= recent_sale_from can be a full-interest sale at market (LA: always True)
+    house_no: int | None
+    fraction: str              # situs strings as the roll has them; None -> ""
+    direction: str
+    street: str
+    unit: str
+    city: str                  # display city ("Los Angeles", "San Francisco")
+    zip5: str | None           # 5 digits or None
+    center: tuple | None       # (lon, lat), or None -> placed at shape centroid
+    rate: float                # ad valorem rate as a fraction
+
+
+class AreaIndex(Protocol):
+    def at(self, pt: tuple) -> str | None: ...
+
+
+class CountyInputs(Protocol):
+    areas: AreaIndex
+    perimeters: "object | None"                       # fire.Perimeters or None
+    def records(self) -> Iterator[RollRecord]: ...     # every roll row, deterministic order
+    def shapes(self) -> Iterator[tuple[str, str]]: ... # (pid, geometry JSON text); iterable twice, same order; one per roll pid that has a shape
+    def close(self) -> None: ...
+
+
+class County(Protocol):
+    config: CountyConfig
+    fetch_targets: tuple[str, ...]
+    def fetch(self, only: str | None, workers: int) -> None: ...
+    def open(self, store: Path | None = None) -> CountyInputs: ...   # SystemExit naming the missing `fetch.py --county X --only Y`

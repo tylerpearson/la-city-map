@@ -1,13 +1,16 @@
-"""Who gets the tax break: Prop 13's break per house by neighborhood income and owner age.
+"""Who gets the tax break: Prop 13's break per house by neighborhood income and owner age, per region.
 
-Run after build.py and census.py:  python3 -I pipeline/fairness.py
-Reads  data/build/parcels.ndjson   houses with a `gap` (new buyer's tax minus today's)
-       site/data/tracts.geojson    tracts with income / senior65Pct and reliability flags
-Writes site/data/tracts.geojson    adds `houses` and `breakMed` (median break per house)
-       site/data/fairness.json     break per house by tract-income and owner-age quintile
+Run after build.py --merge and census.py --county ID for every region:  python3 -I pipeline/fairness.py
+Reads  data/build/build.json             the merged manifest: its regions and build id
+       data/build/<id>/parcels.ndjson    houses with a `gap` (new buyer's tax minus today's)
+       data/build/<id>/tracts.geojson    tracts with income / senior65Pct and reliability flags
+Writes site/data/tracts.geojson          every region's tracts (config.REGIONS order), each with
+                                         `houses` and `breakMed` (median break per house)
+       site/data/tracts.meta.json        {regions: {id: census meta}}
+       site/data/fairness.json           {build, minHouses, regions: {id: {byIncome, byOwnerAge}}}
 
-Houses are placed in a tract by their parcel's first-ring centroid. Quintiles are over
-tracts with a reliable estimate and at least MIN_HOUSES houses, weighted equally per tract.
+Houses are placed in a tract by their parcel's first-ring centroid. Quintiles are within a region,
+over tracts with a reliable estimate and at least MIN_HOUSES houses, weighted equally per tract.
 """
 import json
 import statistics
@@ -16,22 +19,26 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402
 import shapes  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-PARCELS = ROOT / "data/build/parcels.ndjson"
-TRACTS = ROOT / "site/data/tracts.geojson"
-OUT = ROOT / "site/data/fairness.json"
-BUILD_INFO = ROOT / "data/build/build.json"
+BUILD = ROOT / config.BUILD_DIR
+SITE_DATA = ROOT / "site/data"
 
 CELL = 0.02  # degrees; tract bounding-box index
 MIN_HOUSES = 20
 GROUPS = 5
 
 
-def build_id():
-    """The id of the build.py run parcels.ndjson came from (docs/county-architecture.md)."""
-    return json.loads(BUILD_INFO.read_text())["id"] if BUILD_INFO.is_file() else None
+def merged_manifest():
+    path = BUILD / "build.json"
+    if not path.is_file():
+        raise SystemExit(f"{path.relative_to(ROOT)} is missing: run python3 -I pipeline/build.py --merge")
+    info = json.loads(path.read_text())
+    if not info.get("regions"):
+        raise SystemExit(f"{path.relative_to(ROOT)} is a stage manifest, not a merge: run build.py --merge")
+    return info
 
 
 def rings(geom):
@@ -82,12 +89,11 @@ def quintiles(rows, key):
     return out
 
 
-def main():
-    tracts = json.loads(TRACTS.read_text())
-    feats = tracts["features"]
+def region_breaks(parcels_path, feats):
+    """{tract index: [gap, ...]} for the houses in parcels_path, placed in feats."""
     index = TractIndex(feats)
     breaks = defaultdict(list)
-    with PARCELS.open() as f:
+    with parcels_path.open() as f:
         for line in f:
             feat = json.loads(line)
             gap = feat["properties"].get("gap")
@@ -96,7 +102,11 @@ def main():
             i = index.find(centroid(feat["geometry"]))
             if i is not None:
                 breaks[i].append(gap)
+    return breaks
 
+
+def region_fairness(feats, breaks):
+    """Add houses and breakMed to each tract (in place); the region's quintiles."""
     rows = []
     for i, f in enumerate(feats):
         p = f["properties"]
@@ -104,16 +114,37 @@ def main():
         p["breakMed"] = round(statistics.median(breaks[i])) if breaks[i] else None
         if len(breaks[i]) >= MIN_HOUSES:
             rows.append({**p, "breaks": breaks[i]})
+    return rows, {"byIncome": quintiles([r for r in rows if r["incomeOk"]], "income"),
+                  "byOwnerAge": quintiles([r for r in rows if r["seniorOk"]], "senior65Pct")}
 
-    TRACTS.write_text(json.dumps(tracts, separators=(",", ":")))
-    OUT.write_text(json.dumps({
-        "byIncome": quintiles([r for r in rows if r["incomeOk"]], "income"),
-        "byOwnerAge": quintiles([r for r in rows if r["seniorOk"]], "senior65Pct"),
-        "minHouses": MIN_HOUSES,
-        "build": build_id(),
+
+def main():
+    info = merged_manifest()
+    region_ids = [r for r in config.REGIONS if r in info["regions"]]
+    inputs = {}
+    for rid in region_ids:
+        d = BUILD / rid
+        for name, fix in (("parcels.ndjson", f"build.py --county {rid}"), ("tracts.geojson", f"census.py --county {rid}")):
+            if not (d / name).is_file():
+                raise SystemExit(f"{(d / name).relative_to(ROOT)} is missing: run python3 -I pipeline/{fix}")
+        inputs[rid] = d
+    all_feats, metas, regions = [], {}, {}
+    for rid, d in inputs.items():
+        feats = json.loads((d / "tracts.geojson").read_text())["features"]
+        breaks = region_breaks(d / "parcels.ndjson", feats)
+        rows, regions[rid] = region_fairness(feats, breaks)
+        all_feats += feats
+        metas[rid] = json.loads((d / "tracts.meta.json").read_text())
+        placed = sum(len(b) for b in breaks.values())
+        print(f"{rid}: {placed:,} houses placed in {len(rows)} tracts with {MIN_HOUSES}+ houses")
+
+    SITE_DATA.mkdir(parents=True, exist_ok=True)
+    (SITE_DATA / "tracts.meta.json").write_text(json.dumps({"regions": metas}, indent=2))
+    (SITE_DATA / "tracts.geojson").write_text(
+        json.dumps({"type": "FeatureCollection", "features": all_feats}, separators=(",", ":")))
+    (SITE_DATA / "fairness.json").write_text(json.dumps({
+        "build": info["id"], "minHouses": MIN_HOUSES, "regions": regions,
     }, indent=1))
-    placed = sum(len(b) for b in breaks.values())
-    print(f"{placed:,} houses placed in {len(rows)} tracts with {MIN_HOUSES}+ houses")
 
 
 if __name__ == "__main__":

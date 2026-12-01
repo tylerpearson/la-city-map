@@ -1,0 +1,131 @@
+"""LA County adapter: the county store (counties/la/fetch.py) as counties.base.RollRecord rows.
+
+Every field mapping lives here; the shared stage never reads an LA roll field. Rows and shapes come
+in store order (SQLite rowid), which the shared stage relies on for deterministic comps.
+"""
+from pathlib import Path
+
+import fire
+from county_store import Store
+from counties.base import RollRecord
+
+from . import areas, config, tra
+from . import fetch as la_fetch
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def _int_or_none(text):
+    """int() of a digit string ("0000" -> 0); None for anything else."""
+    return int(text) if (text or "").isdigit() else None
+
+
+def base_year(row):
+    try:
+        return int(row["Roll_LandBaseYear"])
+    except (TypeError, ValueError):
+        return None
+
+
+def roll_year(row):
+    try:
+        return int(row.get("RollYear"))
+    except (TypeError, ValueError):
+        return None
+
+
+def city(row):
+    """SitusCity in title case, without the trailing state ("LOS ANGELES CA" -> "Los Angeles")."""
+    words = (row["SitusCity"] or "").split()
+    if words and words[-1] == "CA":
+        words.pop()
+    return " ".join(words).title()
+
+
+def zip5(row):
+    z = (row["SitusZIP5"] or "").strip()
+    return z if len(z) == 5 and z.isdigit() else None
+
+
+def roll_center(row):
+    """The roll's (lon, lat), or None when it has none."""
+    lon, lat = row["CENTER_LON"], row["CENTER_LAT"]
+    return (lon, lat) if lon and lat else None
+
+
+def record(row, rates):
+    """One roll row (fetch.ROLL_FIELDS) as a RollRecord."""
+    return RollRecord(
+        pid=row["AIN"],
+        roll_year=roll_year(row),
+        use_group=config.USE_GROUPS.get(row["UseType"], "other"),
+        house_use=row["UseCode"] in config.HOUSE_CODES,
+        sqft=row["SQFTmain"] or 0,
+        land=row["Roll_LandValue"] or 0,
+        imp=row["Roll_ImpValue"] or 0,
+        net_taxable=row["netTaxableValue"] or 0,
+        taxable=row["isTaxableParcel"] == "Y",
+        re_exempt=bool(row["Roll_RealEstateExemp"]),
+        hox=(row["Roll_HomeOwnersExemp"] or 0) > 0,
+        units=row["Units"],
+        yb=_int_or_none(row["YearBuilt"]),
+        eff_yb=_int_or_none(row["EffectiveYearBuilt"]),
+        beds=row["Bedrooms"],
+        baths=row["Bathrooms"],
+        base_year=base_year(row),
+        market_reset=True,
+        house_no=row["SitusHouseNo"],
+        fraction=row["SitusFraction"] or "",
+        direction=row["SitusDirection"] or "",
+        street=row["SitusStreet"] or "",
+        unit=row["SitusUnit"] or "",
+        city=city(row),
+        zip5=zip5(row),
+        center=roll_center(row),
+        rate=rates.get(row["TaxRateArea"], rates[config.DEFAULT_TRA]) / 100,
+    )
+
+
+def _require(relative, target):
+    path = ROOT / relative
+    if not path.is_file():
+        fix = f"run python3 -I pipeline/fetch.py --county la --only {target}" if target else "add it by hand"
+        raise SystemExit(f"{relative} is missing: {fix}")
+    return path
+
+
+class Inputs:
+    """counties.base.CountyInputs over the LA store."""
+
+    def __init__(self, store_path):
+        self.rates = tra.load_rates(_require(config.TRA_FILE, None))
+        self.perimeters = fire.Perimeters.load(_require(config.FIRE_FILE, "fires"), config.FIRES)
+        self.areas = areas.Areas.load(_require(config.AREAS_FILE, "areas"))
+        if not store_path.is_file():
+            raise SystemExit(f"{store_path} is missing: run python3 -I pipeline/fetch.py --county la --only roll"
+                             " (and --only shapes)")
+        self.store = Store(store_path)
+
+    def records(self):
+        for row in self.store.roll():
+            yield record(row, self.rates)
+
+    def shapes(self):
+        return self.store.shapes()
+
+    def close(self):
+        self.store.close()
+
+
+class LACounty:
+    config = config.COUNTY
+    fetch_targets = ("roll", "shapes", "fires", "dins", "areas")
+
+    def fetch(self, only, workers):
+        la_fetch.main(workers, only)
+
+    def open(self, store=None):
+        return Inputs(Path(store) if store else ROOT / config.STORE)
+
+
+COUNTY = LACounty()

@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   MODES, RAMP, BURNED, BURNED_CELL, NO_DATA, colorFor, colorExpression, cellFilter, houseColor, scaleFor,
-  legendScale, legendButtons, choiceLabel, kindApplies, houseMode, isTractMode, hiddenProps,
+  legendScale, legendButtons, choiceLabel, kindApplies, houseMode, isTractMode, hiddenProps, reconcile,
 } from "../../site/js/scales.js";
+import { la, sf, regions } from "./region_fixture.mjs";
 
 test("share: a low share is the darkest color, at and above 90% the lightest", () => {
   assert.equal(colorFor("share", 10), RAMP.at(-1));
@@ -95,4 +96,70 @@ test("a tooltip shows one fact per mode group: the active mode's, else the group
   assert.deepEqual([...hiddenProps("share")].filter((p) => p === "gap" || p === "share"), ["gap"]);
   assert.deepEqual([...hiddenProps("year")].filter((p) => p === "gap" || p === "share"), ["share"]);
   assert.ok(!hiddenProps("year").has("by") && !hiddenProps("year").has("tpsf"));
+});
+
+// ---------- regions ----------
+
+test("LA keeps the shared breaks and labels", () => {
+  assert.deepEqual(scaleFor("year", "parcels", la).breaks, MODES.year.breaks);
+  assert.equal(legendScale("year", "parcels", la).label, "Year tax set");
+  assert.equal(legendScale("year", "cells", la).label, "Tax set before 1990");
+  assert.deepEqual(scaleFor("year", "cells", la).breaks, MODES.year.cells.breaks);
+});
+
+test("San Francisco's year scale cuts at 2007 and says it is estimated", () => {
+  assert.deepEqual(scaleFor("year", "parcels", sf).breaks, [2008, 2012, 2016, 2020, 2023]);
+  assert.deepEqual(legendScale("year", "parcels", sf).ticks, ["2008", "2012", "2016", "2020", "2023"]);
+  assert.equal(legendScale("year", "parcels", sf).label, "Estimated year tax set");
+  assert.equal(legendScale("year", "cells", sf).label, "Tax set 2007 or earlier, estimated");
+  assert.deepEqual(scaleFor("year", "cells", sf).breaks, sf.scales.year.cells.breaks);
+  assert.equal(scaleFor("year", "cells", sf).prop, "pre");
+});
+
+test("modes San Francisco doesn't override keep the shared breaks there", () => {
+  for (const mode of ["gap", "share", "tpsf", "seniors", "longtime", "renters"]) {
+    assert.deepEqual(scaleFor(mode, "parcels", sf).breaks, MODES[mode].breaks, mode);
+  }
+  assert.deepEqual(scaleFor("share", "cells", sf).breaks, MODES.share.cells.breaks);
+});
+
+test("San Francisco's income scale is its own; LA's is the shared one", () => {
+  assert.deepEqual(scaleFor("income", "parcels", sf).breaks, [100000, 125000, 150000, 175000, 200000]);
+  assert.deepEqual(legendScale("income", "parcels", sf).ticks, ["$100k", "$125k", "$150k", "$175k", "$200k"]);
+  assert.deepEqual(scaleFor("income", "parcels", la).breaks, MODES.income.breaks);
+});
+
+test("colorFor and houseColor use the region's breaks", () => {
+  // 2010: past LA's 2000 break, below SF's 2012
+  assert.equal(colorFor("year", 2010, "parcels", la), RAMP.toReversed()[4]);
+  assert.equal(colorFor("year", 2010, "parcels", sf), RAMP.toReversed()[1]);
+  assert.equal(houseColor("year", { by: 2010 }, sf), RAMP.toReversed()[1]);
+  assert.equal(houseColor("year", { by: 2010, burned: "Eaton" }, sf), BURNED);
+});
+
+test("a mode no region overrides is one expression, the same as without regions", () => {
+  assert.deepEqual(colorExpression("gap", "parcels", regions.list), colorExpression("gap"));
+  assert.deepEqual(colorExpression("share", "cells", regions.list), colorExpression("share", "cells"));
+  assert.deepEqual(colorExpression("renters", "parcels", regions.list), colorExpression("renters"));
+});
+
+test("an overridden mode matches each feature's rg, the default region taking the rest", () => {
+  for (const [mode, level] of [["year", "parcels"], ["year", "cells"], ["income", "parcels"]]) {
+    const expr = colorExpression(mode, level, regions.list);
+    assert.deepEqual(expr.slice(0, 2), ["match", ["to-string", ["get", "rg"]]]);
+    assert.equal(expr[2], "sf");
+    assert.deepEqual(stepsOf(expr[3]), scaleFor(mode, level, sf).breaks);
+    assert.deepEqual(expr[4], colorExpression(mode, level));
+    assert.equal(expr.length, 5);
+  }
+});
+
+test("with one region an override still applies, with no match", () => {
+  assert.deepEqual(colorExpression("year", "parcels", [la]), colorExpression("year"));
+});
+
+test("a region change clears the chart's range and pin", () => {
+  const prev = { mode: "gap", level: "cells", region: "la", range: [0, 1975], pinned: [0, 1975] };
+  assert.deepEqual(reconcile({ ...prev, region: "sf" }, prev), { ...prev, region: "sf", range: null, pinned: null });
+  assert.deepEqual(reconcile({ ...prev, range: [1976, 1979] }, prev), { ...prev, range: [1976, 1979] });
 });
