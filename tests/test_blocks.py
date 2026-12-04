@@ -151,5 +151,22 @@ class Premium(unittest.TestCase):
         self.assertNotIn(None, face.values())
 
 
+class HouseRecord(unittest.TestCase):
+    def test_keeps_props_order_and_drops_face_props(self):
+        props = {"tv": 1, "addr": "1 Elm St", "blk": KEY, "kind": "h", "tax": 2}
+        self.assertEqual(list(blocks.house_record(props)), ["tv", "addr", "tax"])
+
+    def test_unlisted_prop_stops_the_build(self):
+        for name in ("pid", "debug"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                blocks.house_record({"addr": "1 Elm St", name: "x"})
+
+    def test_faces_use_it(self):
+        parcels = [house(n) for n in (101, 103, 105, 107)]
+        parcels[0].props["pid"] = "x"
+        with self.assertRaises(ValueError):
+            blocks.block_faces(parcels, LA)
+
+
 if __name__ == "__main__":
     unittest.main()
