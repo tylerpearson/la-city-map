@@ -44,11 +44,15 @@ def label(parcel):
     return f"{addr}, {parcel.city}" if parcel.city else addr
 
 
+# An entry's fields, in order (entry()); trailing nulls are dropped, so an entry may be shorter.
+ENTRY_FIELDS = ("label", "lon", "lat", "area", "blk", "kind", "tax", "tv", "by", "mktTax",
+                "units", "nq", "burned")
+
+
 def entry(p, area_name):
-    """[label, lon, lat, area, blockKey, kind, tax, tv, by, mktTax, units, nq, burned], trailing
-    nulls dropped. `area` is `area_name` as given: a county stage writes the name, and the merge replaces
-    it with its index in index.json's "areas" (to_ids). An exempt parcel keeps its kind with tax, tv
-    and by null."""
+    """The parcel's search entry: ENTRY_FIELDS, trailing nulls dropped. `area` is `area_name` as
+    given: a county stage writes the name, and the merge replaces it with its index in index.json's
+    "areas" (to_ids). An exempt parcel keeps its kind with tax, tv and by null."""
     props = p.props
     exempt = props.get("ex")
     lon, lat = p.center
@@ -64,7 +68,7 @@ def _trim(row):
     return row
 
 
-AREA = 3  # an entry's area field
+AREA = ENTRY_FIELDS.index("area")
 
 
 def keyed(parcels):
