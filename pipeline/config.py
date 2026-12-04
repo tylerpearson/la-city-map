@@ -3,6 +3,11 @@
 # Nearest recent sales used to estimate a parcel's market $/sqft.
 COMPS_K = 15
 
+# Fewest recent sales an estimate may rest on: a median of 5 can't be set by one or two outliers
+# (a teardown, a luxury sale). Fewer within _nearest's reach (about 1.6 km) and the house gets
+# nq "comps".
+COMPS_MIN = 5
+
 # Every region, in build order and in the site's order (the region switch, meta.regions).
 REGIONS = ("la", "sf")
 

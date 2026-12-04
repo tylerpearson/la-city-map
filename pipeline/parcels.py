@@ -74,6 +74,7 @@ class Parcel:
     sale_ppsf: float | None = None     # assessed $/sqft when this is a recent house sale at market
     assessed: int = 0                  # land + improvements, before exemptions
     comp_sqft: float | None = None     # median sq ft of the sales that priced it
+    comp_count: int | None = None      # how many sales priced it
     area: str | None = None            # the county's area name at the center; never in props or tiles
 
 
@@ -169,12 +170,13 @@ class MarketEstimator:
         return len(near) >= config.COMPS_K and sale.sale_ppsf < self.non_market_share * statistics.median(p.sale_ppsf for p in near)
 
     def comps(self, c):
-        """(median $/sqft, median sq ft) of the sales nearest c, or None when there are none."""
+        """(median $/sqft, median sq ft, how many sales) of the sales nearest c, or None when there
+        are none."""
         near = self._nearest(self.grid, c)
         if not near:
             return None
         return (statistics.median(p.sale_ppsf for p in near),
-                statistics.median(p.props["sqft"] for p in near))
+                statistics.median(p.props["sqft"] for p in near), len(near))
 
     def apply(self, parcel):
         """Add the market value, the bill at that value, the gap and the share (tax as a percent of
@@ -191,7 +193,7 @@ class MarketEstimator:
             comps = self.comps(parcel.center)
             if not (comps and comps[0]):
                 return
-            ppsf, parcel.comp_sqft = comps
+            ppsf, parcel.comp_sqft, parcel.comp_count = comps
             props["mkt"] = int(round(ppsf * props["sqft"], -3))
             props["mktTax"] = round(props["mkt"] * parcel.rate)
             props["gap"] = props["mktTax"] - props["tax"]

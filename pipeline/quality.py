@@ -1,6 +1,6 @@
 """Houses whose estimate the roll can't support: they get no new buyer's tax, gap or share, and props["nq"]
-says why ("assessed": the roll lists a placeholder value; "size": the size on record; "built":
-assessed below market when built).
+says why ("assessed": the roll lists a placeholder value; "comps": fewer than config.COMPS_MIN recent
+sales nearby; "size": the size on record; "built": assessed below market when built).
 
 The size and built rules compare a house's estimate with its own assessment. Its excess is
 (mkt / assessed) divided by the median of that ratio over every house with an estimate and the
@@ -10,9 +10,10 @@ market is its own estimate (ratio about 1), so a 2024+ house is measured against
 import statistics
 from collections import Counter, defaultdict
 
+import config
 from parcels import ESTIMATE_KEYS
 
-REASONS = ("assessed", "size", "built")  # every value nq takes
+REASONS = ("assessed", "comps", "size", "built")  # every value nq takes
 
 # "assessed": land plus improvements under ASSESSED_FLOOR is a placeholder on the roll, not an
 # assessment (the county's lowest are $10 to $23, then $911; real values start near $3,000).
@@ -61,13 +62,15 @@ def size_bias(p):
 
 
 def reason(p, ratios, year_floor):
-    """"assessed", "size", "built" or None. Only houses estimated from comps can be flagged: a
+    """"assessed", "comps", "size", "built" or None. Only houses estimated from comps can be flagged: a
     recent sale at market is its own estimate."""
     props = p.props
     if p.comp_sqft is None or "mkt" not in props:
         return None
     if p.assessed < ASSESSED_FLOOR:
         return "assessed"
+    if p.comp_count is not None and p.comp_count < config.COMPS_MIN:
+        return "comps"
     if props["sqft"] < SMALL_TIMES * p.comp_sqft and props["mkt"] < SMALL_VALUE * p.assessed:
         return "size"
     by = props.get("by")

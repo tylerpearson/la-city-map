@@ -12,13 +12,14 @@ ASSESSED = 887_511
 RATIOS = {1975: 2.0, 2007: 1.0, 1990: 1.0}
 
 
-def house(*, sqft=1500, comp_sqft=1500.0, excess=1.0, by=1975, yb=1957, bd=3, ba=2, assessed=ASSESSED):
+def house(*, sqft=1500, comp_sqft=1500.0, comp_count=15, excess=1.0, by=1975, yb=1957, bd=3, ba=2,
+          assessed=ASSESSED):
     """A comp-priced house whose estimate is `excess` times typical for its base year."""
     mkt = round(excess * RATIOS.get(by, 1.0) * assessed)
     props = {"kind": "h", "by": by, "yb": yb, "sqft": sqft, "bd": bd, "ba": ba, "tax": 1000,
              "tpsf": round(1000 / sqft, 2), "mkt": mkt, "mktTax": mkt // 100, "gap": mkt // 100 - 1000,
              "share": round(100 * 1000 / max(1, mkt // 100))}
-    return SimpleNamespace(props=props, comp_sqft=comp_sqft, assessed=assessed)
+    return SimpleNamespace(props=props, comp_sqft=comp_sqft, comp_count=comp_count, assessed=assessed)
 
 
 def cohort(by):
@@ -59,6 +60,26 @@ class Assessed(unittest.TestCase):
 
     def test_market_sale_never_flagged(self):
         self.assertIsNone(quality.reason(house(assessed=10, comp_sqft=None), RATIOS, LA.year_floor))
+
+
+class Comps(unittest.TestCase):
+    def test_four_sales_flagged(self):
+        self.assertEqual(quality.reason(house(comp_count=4), RATIOS, LA.year_floor), "comps")
+
+    def test_five_sales_kept(self):
+        self.assertIsNone(quality.reason(house(comp_count=5), RATIOS, LA.year_floor))
+
+    def test_placeholder_wins(self):
+        self.assertEqual(quality.reason(house(comp_count=4, assessed=10), RATIOS, LA.year_floor), "assessed")
+
+    def test_flag_counts_comps(self):
+        p = house(comp_count=4)
+        counts = quality.flag([p] + cohort(1975), LA)
+        self.assertEqual(counts["comps"], 1)
+        self.assertEqual(p.props["nq"], "comps")
+        for key in ("mkt", "mktTax", "gap", "share"):
+            self.assertNotIn(key, p.props)
+        self.assertIn("tpsf", p.props)
 
 
 class Size(unittest.TestCase):

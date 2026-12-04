@@ -272,7 +272,7 @@ def sale(i, ppsf=500.0, sqft=1000):
 def subject(by, sale_ppsf=None):
     props = {"kind": "h", "by": by, "tax": 3000, "sqft": 1000}
     return SimpleNamespace(props=props, center=(-118.199, 34.1005), rate=0.01, sale_ppsf=sale_ppsf,
-                           comp_sqft=None)
+                           comp_sqft=None, comp_count=None)
 
 
 class Market(unittest.TestCase):
@@ -316,6 +316,15 @@ class Market(unittest.TestCase):
         p = subject(1980)
         self.est.apply(p)
         self.assertEqual(p.comp_sqft, 1000)
+        self.assertEqual(p.comp_count, 15)
+
+    def test_few_sales_counted_and_estimated(self):
+        # apply records how many sales priced it; quality.flag decides whether that is enough.
+        est = parcels.MarketEstimator([sale(i) for i in range(4)], LA)
+        p = subject(1980)
+        est.apply(p)
+        self.assertEqual(p.comp_count, 4)
+        self.assertEqual(p.props["mkt"], 500000)
 
     def test_no_non_market_among_alike_sales(self):
         self.assertEqual(self.est.non_market, 0)
