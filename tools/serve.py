@@ -12,9 +12,18 @@ from pathlib import Path
 
 SITE = Path(__file__).resolve().parent.parent / "site"
 RANGE = re.compile(r"bytes=(\d*)-(\d*)$")
+VERSIONED = re.compile(r"^/data/v/[^/]+/")
+
+
+def local_path(url_path):
+    """data/v/<build id>/X is R2's per-build copy of data/X (worker/index.js); locally there is one build."""
+    return VERSIONED.sub("/data/", url_path)
 
 
 class DevHandler(http.server.SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        return super().translate_path(local_path(path))
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Accept-Ranges", "bytes")
