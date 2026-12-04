@@ -38,3 +38,22 @@ Analysis Neighborhoods. SF has no burned lots.
 
 Alternates: `putnam-st-200-even-94110` (Bernal Heights; check its $140 house before using it) and
 `gold-mine-dr-400-odd-94131` (Glen Park, 88% of houses 2007 or earlier, 21% of new-buyer tax).
+
+## San Diego County (`site/content/sd/tour.json`), 2026-12-04
+
+Every SD year is an estimate (`pipeline/counties/sd/base_year.py`), "2000 or earlier" is the floor,
+and the year display is an open decision, so no line names a year and only Beaumont's leans on one
+(a base year of 2024, which is a priced comp). Lines carry no figures. Place names are SanGIS
+cities and City of San Diego community plan areas. SD has no burned lots. Checked against
+`data/build/sd/blocks/` of stage 20261204T231631Z.
+
+| # | Place | Block | What the line claims | Houses that carry it (2026 roll as of 2026-12-01) |
+|---|---|---|---|---|
+| 1 | North Park, San Diego | `pentuckett-ave-1700-even-92104` | Nine houses, same floor area, many times apart | 16 houses; nine at 874 sq ft pay $286 to $13,081 (1784 vs 1776). Without 1784, $1,972 (1726) to $13,081. |
+| 2 | Clairemont Mesa, San Diego | `moraga-ave-4100-odd-92117` | Four same-size houses, more than tenfold apart | Four at 1,109 sq ft: 4125 $719, 4173 $6,548, 4143 $7,680, 4191 $13,057 (18×). |
+| 3 | La Jolla, San Diego | `beaumont-ave-5600-odd-92037` | A long-held house pays a small fraction of a smaller, recently bought one | 5641 (1,430 sq ft, 2000 or earlier) $1,792 against 5667 (1,197 sq ft, 2024, a comp) $24,644. 5661 (1,429 sq ft, $42,572) pays above its estimate, so the line doesn't lean on it. |
+| 4 | Chula Vista | `date-st-300-odd-91911` | A house half the size of the largest pays more than any of them | 345 (924 sq ft) $9,266 and 375 (1,136 sq ft) $9,437 against the four 2,210 sq ft houses (379–385) at $4,422 to $6,310. |
+| 5 | Escondido | `avenida-amorosa-3500-even-92029` | Three identical-size houses, modest to very large | Three at 2,693 sq ft: 3526 $1,010, 3514 $5,312, 3558 $19,357. |
+
+Alternate: `jackson-dr-6100-even-91942` (La Mesa): 6132 (1,068 sq ft) $581 against 6136 (1,101 sq
+ft) $6,159 and 6144 (1,101 sq ft) $8,250.

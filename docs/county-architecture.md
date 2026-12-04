@@ -1,13 +1,13 @@
 # Multi-region build: data contract
 
-The site covers every parcel of LA County (about 2.43M on the roll) and San Francisco (City and
-County), on one map. This file is the contract between the county adapters
+The site covers every parcel of LA County (about 2.43M on the roll), San Diego County (about 1.09M
+on the parcel layer) and San Francisco (City and County), on one map. This file is the contract between the county adapters
 (`pipeline/counties/<id>/`), the shared pipeline (`pipeline/`), the site (`site/`) and hosting.
 Field names here are exact. `DATA_VERSION` 6 is the first multi-region contract.
 
 ## Regions
 
-`pipeline/config.py` `REGIONS = ("la", "sf")` is the build order and the site's order
+`pipeline/config.py` `REGIONS = ("la", "sd", "sf")` is the build order and the site's order
 (`meta.regions`, the region switch, `site/content/regions.json`). A region's id is written as `rg`
 on its parcel tile props, cell props, block objects and tract features. Search entries and block
 house records carry none: an entry's region follows from its lon/lat and the regions' disjoint
@@ -29,19 +29,19 @@ facts reach the shared code in two ways: per record (`RollRecord`) and per regio
 
 **`CountyConfig`** (one per region; see `base.py` for the field comments):
 
-| Field | LA | SF |
-|---|---|---|
-| `id`, `name` | `la`, LA County | `sf`, San Francisco |
-| `roll_year`, `fiscal_year` | 2026, 2026-27 | 2026, 2026-27 |
-| `recent_sale_from` | 2024 | 2024 |
-| `pre_year` (long-held: `by < pre_year`) | 1990 | 2008 |
-| `year_floor` (`by == year_floor` reads "or earlier") | 1975 | 2007 |
-| `base_year_estimated` | false | true |
-| `latitude` (comps x-scale) | 34.1 | 37.76 |
-| `id_base` (feature ids are `id_base + 1…`) | 0 | 100,000,000 |
-| `buckets` (`billByYear`, contiguous 0–9999) | ≤1975 … 2020s | ≤2007 … 2023+ |
-| `non_market_share` | 0.25 | 0.25 until the SF evidence |
-| `census` | 06 / 037 | 06 / 075 |
+| Field | LA | SD | SF |
+|---|---|---|---|
+| `id`, `name` | `la`, LA County | `sd`, San Diego County | `sf`, San Francisco |
+| `roll_year`, `fiscal_year` | 2026, 2026-27 | 2026, 2026-27 | 2026, 2026-27 |
+| `recent_sale_from` | 2024 | 2024 | 2024 |
+| `pre_year` (long-held: `by < pre_year`) | 1990 | 2001 | 2008 |
+| `year_floor` (`by == year_floor` reads "or earlier") | 1975 | 2000 | 2007 |
+| `base_year_estimated` | false | true | true |
+| `latitude` (comps x-scale) | 34.1 | 32.9 | 37.76 |
+| `id_base` (feature ids are `id_base + 1…`) | 0 | 300,000,000 | 100,000,000 |
+| `buckets` (`billByYear`, contiguous 0–9999) | ≤1975 … 2020s | ≤2000 … 2022+ | ≤2007 … 2023+ |
+| `non_market_share` | 0.25 | 0.25 | 0.25 until the SF evidence |
+| `census` | 06 / 037 | 06 / 073 | 06 / 075 |
 
 **`RollRecord`**: one per roll row, in a deterministic order. `pid` is the roll's parcel id
 (AIN, SF parcel number). It never reaches an output. The shared rules read only these fields:
@@ -90,8 +90,7 @@ dict; a GeoJSON geometry in EPSG:4326 with 6 decimals). `county_store.py` reads 
 ### SF adapter (`counties/sf/`)
 
 `config.py` (sources, `RATE`, `INFLATION`, `USE_GROUPS`, the house classes, `BUCKETS`, `COUNTY`),
-`adapter.py` (the field mapping), `sources.py` (raw-file readers), `fetch.py`, `xlsx.py` (a stdlib
-reader for one named XLSX sheet), `situs.py` (`PROPLOC`), `base_year.py` (the estimate), `areas.py`
+`adapter.py` (the field mapping), `sources.py` (raw-file readers), `fetch.py`, `situs.py` (`PROPLOC`), `base_year.py` (the estimate), `areas.py`
 (neighborhoods) and `validate.py` (`data/build/sf/validation.json`, run after the SF stage and `census.py --county sf`).
 
 **Sources** (all DataSF or sf.gov, PDDL), under `data/raw/sf/`, fetched by
@@ -142,6 +141,74 @@ the Analysis Neighborhood holding the center, `"{nhood}, San Francisco"`. `perim
 `validate.py` writes the counts, base-year agreement with recorded sales, the levy check against the
 Assessor-Recorder's published roll, deciles for the site's scales and a scan of every stage file for
 1,000 random parcel numbers; it exits 1 on a missed target.
+
+### SD adapter (`counties/sd/`)
+
+`config.py` (sources, `HOUSE_CODES`, `USE_GROUPS`, `HOX`, `BUCKETS`, `COUNTY`), `adapter.py` (the
+field mapping), `sources.py` (raw-file readers), `fetch.py` (targets `parcels`, `rates`, `areas`),
+`rates.py` (the rate book, read with the shared `pipeline/xlsx.py`), `areas.py` (cities and community
+plan areas), `stateplane.py` (the layer's CA zone VI feet to lon/lat), `base_year.py` (the estimate)
+and `validate.py` (`data/build/sd/validation.json`, run after the SD stage and
+`census.py --county sd`; exits 1 on a missed check).
+
+**Sources.** Parcels, values, document dates, use codes, situs and rate areas: SanGIS PARCELS_ALL as
+SANDAG hosts it (`geo.sandag.org/.../Hosted/Parcels/FeatureServer/0`), paged by objectid to
+`data/raw/sd/parcels.ndjson.gz`; the layer has no owner names. Areas: SanGIS Municipal Boundaries,
+Community Plan SD and Community Plan CN, to `data/raw/sd/areas/`. SanGIS data is used under its 2015
+End User Use Agreement; the required credit, "derived from SanGIS data", is in `regions.json`'s
+attribution and on the method page. Rates: the Auditor and Controller's Tax Rate Book FY2025-26
+(`tralist.xlsx`, sheet "Tax Rates"), the newest published, so 2026-27 values are taxed at 2025-26
+rates (`validation.json` `levy.ratesFiscalYear`; swap `config.RATES_*` once trb2627 is posted).
+
+The layer is the Assessor's Master Property Record as of its last edit, not a closed roll: the 2026
+roll plus changes processed since (mostly 2026 sales). Every parcel is stamped `ROLL_YEAR` 2026.
+Rows with no APN are dropped and repeated APNs merged. Condo, possessory-interest and mobile-home
+parcels repeat their lot's polygon; a house-coded parcel whose polygon is also a condo unit's is a
+unit of a condo plan and counts as a condo (`adapter.plan_units`, about 1,040).
+
+| Field | SD source |
+|---|---|
+| `use_group` | `NUCLEUS_USE_CD` through `config.USE_GROUPS` (109–119 sfr, 170–182 condo, 120–174 res_income, 200–499 ci); a plan unit is condo; else other |
+| `house_use` | `NUCLEUS_USE_CD` in 110, 111, 113, 115, 116, 117, and not a plan unit |
+| `sqft`, `land`, `imp` | `TOTAL_LVG_AREA`, `ASR_LAND`, `ASR_IMPR` |
+| `net_taxable` | max(0, land + imp − $7,000 when `hox`) |
+| `taxable`, `hox`, `re_exempt` | `TAXSTAT` T; taxable and `OWNEROCC` Y; always false (the layer carries no partial exemptions) |
+| `units`, `beds`, `baths` | `UNITQTY`, `BEDROOMS`, `BATHS` (implied decimal: "025" is 2.5) |
+| `yb`, `eff_yb` | None (the layer has no year built) |
+| `base_year`, `market_reset` | the estimate (below) |
+| `house_no`, `fraction`, `direction`, `street`, `unit` | `SITUS_ADDRESS`; `SITUS_FRACTION` when a fraction; `SITUS_PRE_DIR` as N/S/E/W/NE/NW/SE/SW, else ""; street, suffix and post-direction; `SITUS_SUITE` |
+| `city`, `zip5` | `SITUS_COMMUNITY` in title case, else the city of `OVERLAY_JURIS`; `SITUS_ZIP` |
+| `center`, `rate` | `X_COORD`/`Y_COORD` through `stateplane.py`; the `TRANUM` area's combined rate, else the 1% levy |
+
+`OWNEROCC` Y counts homeowners' and disabled veterans' exemptions together (472,466 against
+450,209 + 22,817 on the 2026 roll): about 22.8k disabled veterans' homes are taxed here with $7,000
+off, a bill about $2k too high each.
+
+**Base year** (`base_year.py`; the layer publishes none and has no past rolls). The one date is the
+parcel's latest recorded document (`DOCDATE`, `DOCTYPE`). A sale enrolls a round $1,000 price, and
+each lien date since multiplies it by that year's BOE inflation factor (`FACTORS`) and truncates to
+the dollar; `priced(assessed, year)` tests whether the value is a round price times the factors of
+every lien date after the sale (n) or every one but the first (n − 1), within a window that grows
+with n. The test runs for documents from 2008 to 2025 (`PRICED_YEARS`); 2001–07 values sit a small
+proportional offset off the chain and are not tested. A value's level is its $/sq ft over the
+median of its nearest priced-deed peers, compared with the market curve (the log mode of house deed
+levels by year). Then:
+
+- `doc`: a sale deed that is priced and at least `FIT` (0.55) of its year's curve, or at least its
+  era's `SALE_FIT` (0.85 from 2001, 0.85 from 2008, 0.95 from 2013, 1.2 from 2020, 1.05 from 2024);
+- `priced`: a non-sale document (a quitclaim) priced for its year and at least its era's
+  `TRANSFER_FIT` (0.85 from 2008, 0.75 from 2020, 0.65 from 2024); never a comp;
+- `old`: a document dated 2000 or earlier, `base_year` 2000 ("2000 or earlier");
+- `value`: otherwise, the nearest curve year before the document.
+
+Every threshold comes from one bar, the lowest level band where at least 80% of deeds sold, and
+`validate.py` checks each constant against what it derives (`baseYear.priced`), along with each
+factor against the layer. `market_reset` is a `doc` sale of the whole parcel (`FRACTINT`), priced
+where its year can be tested, so every comp is priced. Measured (`validation.json` `baseYear`): 40.0%
+of houses are dated by a document; deed-dated houses that really sold 96.2% (2008–12 90.6%,
+2024–25 98.9%); value-dated houses exact 15.7%, within 3 years 55.8%; at most 49.4% of shown years
+exactly right. `baseYear.display` is false (under the 50% bar): whether the site shows SD's years is
+an open decision.
 
 ## Pipeline
 

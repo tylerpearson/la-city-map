@@ -1,32 +1,37 @@
 # Same Street, Different Bill
 
-Prop 13 property tax across LA County, house by house: https://prop13.typearson.dev
+Prop 13 property tax across LA County, San Diego County and San Francisco, house by house:
+https://prop13.typearson.dev
 
 ## Build the data
 
-Each county has an adapter under `pipeline/counties/<id>/` (`la`, `sf`). A county stage turns its
+Each county has an adapter under `pipeline/counties/<id>/` (`la`, `sd`, `sf`). A county stage turns its
 roll into region outputs under `data/build/<id>/`; the merge combines every region into `site/data/`.
 
 ```bash
 python3 -I pipeline/fetch.py --county la                # roll + parcel shapes -> data/raw/county.sqlite (resumable)
 python3 -I pipeline/fetch.py --county la --only fires   # 2025 fire perimeters -> data/raw/fire/ (the LA stage needs them)
 python3 -I pipeline/fetch.py --county la --only areas   # statistical areas -> data/raw/areas/
+python3 -I pipeline/fetch.py --county sd --only TARGET  # SD sources -> data/raw/sd/ (parcels, rates, areas)
 python3 -I pipeline/fetch.py --county sf --only TARGET  # SF sources -> data/raw/sf/ (targets: --help)
 
 python3 -I pipeline/build.py --county la   # LA stage -> data/build/la/
+python3 -I pipeline/build.py --county sd   # SD stage -> data/build/sd/
 python3 -I pipeline/build.py --county sf   # SF stage -> data/build/sf/
 python3 -I pipeline/build.py --merge       # meta, blocks, search -> site/data/; manifest -> data/build/build.json
 pipeline/tiles.sh                          # every region -> site/data/cells.pmtiles, site/data/parcels/*.pmtiles
 python3 -I pipeline/census.py --county la  # LA tracts -> data/build/la/tracts.geojson
+python3 -I pipeline/census.py --county sd  # SD tracts -> data/build/sd/tracts.geojson
 python3 -I pipeline/census.py --county sf  # SF tracts -> data/build/sf/tracts.geojson
+python3 -I pipeline/counties/sd/validate.py  # SD figures -> data/build/sd/validation.json (needs SD tracts)
 python3 -I pipeline/counties/sf/validate.py  # SF figures -> data/build/sf/validation.json (needs SF tracts)
 python3 -I pipeline/fairness.py            # site/data/{tracts.geojson, tracts.meta.json, fairness.json}
 python3 -I tools/check_build.py site/data "$(cat DATA_VERSION)"
 ```
 
-`validate.py` exits 1 when San Francisco misses a target. Its deciles set the SF scales in
-`site/content/regions.json` (sources cited in `site/content/README.md`), and `method.html` quotes
-its figures, so rerun it after every SF stage or SF census run.
+Each county's `validate.py` exits 1 when the county misses a target. Its deciles set the county's
+scales in `site/content/regions.json` (sources cited in `site/content/README.md`), and
+`method.html` quotes its figures, so rerun it after every stage or census run of that county.
 
 `python3 -I pipeline/build.py` with no arguments runs every stage and then the merge. A stage
 takes `--limit-bbox=W,S,E,N` for quick runs; `--merge --regions la` merges only the regions
@@ -100,5 +105,7 @@ static file is over Cloudflare's 25 MiB limit.
 - American Community Survey 2020–24 (U.S. Census Bureau)
 - Fire perimeters: CAL FIRE FRAP, California Fire Perimeters (Eaton and Palisades, 2025), by IRWIN incident id (`pipeline/fetch.py --county la --only fires`)
 - Damage inspections: CAL FIRE DINS, Eaton and Palisades 2025 (`pipeline/fetch.py --county la --only dins`, `tools/check_fire.py`)
+- San Diego County: parcels, assessed values, recorded document dates, land use, tax rate areas, cities and community plan areas derived from SanGIS data (SanGIS PARCELS_ALL, hosted by SANDAG; SanGIS GIS Data End User Use Agreement); tax rates and the 1% levy split from the San Diego County Auditor and Controller, Tax Rate Book FY 2025-26; inflation factors from the State Board of Equalization
+- San Francisco: Assessor-Recorder secured roll 2026-27; DataSF historical secured rolls 2007-2025, parcels, addresses and Analysis Neighborhoods; Board of Supervisors Resolution No. 524-26
 - Basemap: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors
 - Hillshade: Terrain Tiles (Mapzen, AWS Open Data)

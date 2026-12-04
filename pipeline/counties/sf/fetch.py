@@ -23,7 +23,9 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, xlsx
+import xlsx
+
+from . import config
 
 ROOT = Path(__file__).resolve().parents[3]
 PAGE = 50_000

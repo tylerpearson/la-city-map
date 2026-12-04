@@ -1,0 +1,17 @@
+{
+  "title": "Who gets San Diego County's 1% property tax",
+  "fiscalYear": "2025-26",
+  "levy": 7771544929,
+  "shares": [
+    { "key": "schools", "label": "Schools and colleges", "pct": 44.7 },
+    { "key": "county", "label": "San Diego County", "pct": 21.6 },
+    { "key": "cities", "label": "Cities", "pct": 17.8 },
+    { "key": "rda", "label": "Former redevelopment agencies", "pct": 12.6 },
+    { "key": "special", "label": "Special districts", "pct": 3.3 }
+  ],
+  "note": "County-wide split of the 1% general levy receivable, FY2025-26 (Tax Rate Book, Figure 1): Schools 44.7% (after the ERAF deficit); County 13.0%, County in lieu of Vehicle License Fee 7.9% and Library 0.7%; Cities 12.4% and Cities in lieu of Vehicle License Fee 5.4%; Redevelopment Property Tax Trust Fund 12.6%; Special Districts 3.3%; EIFD under 0.1%. Each tax rate area splits it differently, so apply it to county-wide totals only.",
+  "source": {
+    "name": "County of San Diego Auditor and Controller, Tax Rate Book FY2025-26, 1% Property Tax Allocation",
+    "url": "https://www.sandiegocounty.gov/content/dam/sdc/auditor/trb2526/taxallocationchart.pdf"
+  }
+}

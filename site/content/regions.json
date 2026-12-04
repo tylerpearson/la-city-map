@@ -2,11 +2,19 @@
   "regions": [
     {
       "id": "la",
+      "label": "LA",
       "home": [-118.944703, 33.7, -117.646386, 34.823304],
       "attribution": "Parcels: LA County Assessor · Fire perimeters: CAL FIRE"
     },
     {
+      "id": "sd",
+      "label": "San Diego",
+      "home": [-117.42, 32.53, -116.85, 33.27],
+      "attribution": "Parcels: derived from SanGIS data · Tax rates: San Diego County Auditor and Controller"
+    },
+    {
       "id": "sf",
+      "label": "SF",
       "home": [-122.5144, 37.7081, -122.3593, 37.8285],
       "attribution": "Parcels: SF Assessor-Recorder",
       "scales": {

@@ -147,10 +147,11 @@ test("an overridden mode matches each feature's rg, the default region taking th
   for (const [mode, level] of [["year", "parcels"], ["year", "cells"], ["income", "parcels"]]) {
     const expr = colorExpression(mode, level, regions.list);
     assert.deepEqual(expr.slice(0, 2), ["match", ["to-string", ["get", "rg"]]]);
-    assert.equal(expr[2], "sf");
-    assert.deepEqual(stepsOf(expr[3]), scaleFor(mode, level, sf).breaks);
-    assert.deepEqual(expr[4], colorExpression(mode, level));
-    assert.equal(expr.length, 5);
+    assert.deepEqual([expr[2], expr[4]], ["sd", "sf"]);
+    assert.deepEqual(expr[3], colorExpression(mode, level));
+    assert.deepEqual(stepsOf(expr[5]), scaleFor(mode, level, sf).breaks);
+    assert.deepEqual(expr[6], colorExpression(mode, level));
+    assert.equal(expr.length, 7);
   }
 });
 

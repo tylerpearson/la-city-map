@@ -4,7 +4,7 @@
 COMPS_K = 15
 
 # Every region, in build order and in the site's order (the region switch, meta.regions).
-REGIONS = ("la", "sf")
+REGIONS = ("la", "sd", "sf")
 
 # County stages write to BUILD_DIR/<id>/; the merge writes BUILD_DIR/build.json.
 BUILD_DIR = "data/build"

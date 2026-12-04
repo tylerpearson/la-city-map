@@ -142,8 +142,10 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
   font: 500 12px var(--sans); color: var(--ink-2); cursor: pointer; white-space: nowrap;
 }
 .seg button[aria-selected="true"], .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
-.seg.region { margin: 0; }
-.seg.region button { height: 32px; font-size: 13px; }
+/* Equal segments while every label fits on one line; a label that can't fit claims its width, and
+   the row wraps rather than overflow. */
+.seg.region { margin: 0; flex-wrap: wrap; }
+.seg.region button { flex: 1 1 0; min-width: max-content; height: 32px; padding: 0 10px; font-size: 13px; }
 .scale {
   display: grid; grid-template-columns: 240px 132px; align-items: center; column-gap: 12px;
   font-size: 11px; color: var(--ink-2); white-space: nowrap;

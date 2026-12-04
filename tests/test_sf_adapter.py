@@ -12,7 +12,8 @@ from tests import _path  # noqa: F401
 import counties
 import parcels
 import stage
-from counties.sf import adapter, areas, base_year, config, sources, xlsx
+import xlsx
+from counties.sf import adapter, areas, base_year, config, sources
 
 NO_EVENT = base_year.Estimate(None, "none", False)
 
