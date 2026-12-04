@@ -3,8 +3,11 @@ perimeters (config.FIRES) into config.FIRE_FILE, the fires' damage inspections
 (config.DINS_LAYERS) into config.DINS_FILE and the county's statistical areas into
 config.AREAS_FILE.
 
-Both LA County services are paged by OBJECTID in parallel stripes. Progress is saved with
-every page, so an interrupted run picks up where it stopped. Rows and shapes are stored
+Both LA County services are paged by OBJECTID in parallel stripes; a stripe ends when the server
+stops holding rows back (exceededTransferLimit). Progress is saved with every page, so an
+interrupted run picks up where it stopped. Each run ends by checking each source against the
+service's count and recording it in store_meta (verified_roll, verified_shapes); the stage
+refuses a store without them. Rows and shapes are stored
 zlib-compressed JSON keyed by AIN. The fire perimeters are one request, fetched only with
 --only fires; the damage inspections are fetched only with --only dins, and the areas only with
 --only areas.

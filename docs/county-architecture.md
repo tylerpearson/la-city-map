@@ -26,6 +26,8 @@ facts reach the shared code in two ways: per record (`RollRecord`) and per regio
 - A county package holds `config.py` (its `CountyConfig` as `COUNTY`, plus its sources),
   `adapter.py` (`COUNTY`: fetch targets, `fetch(only, workers)`, `open(store)`), and whatever it
   needs to read its sources.
+- Downloads go through `pipeline/net.py` (GET with retry) and, for ArcGIS services,
+  `pipeline/arcgis.py` (error bodies, `exceededTransferLimit`, counts).
 
 **`CountyConfig`** (one per region; see `base.py` for the field comments):
 
@@ -42,6 +44,7 @@ facts reach the shared code in two ways: per record (`RollRecord`) and per regio
 | `buckets` (`billByYear`, contiguous 0–9999) | ≤1975 … 2020s | ≤2007 … 2023+ |
 | `non_market_share` | 0.25 | 0.25 until the SF evidence |
 | `census` | 06 / 037 | 06 / 075 |
+| `min_parcels` (a full stage with fewer drawn parcels stops) | 2,000,000 | 140,000 |
 
 **`RollRecord`**: one per roll row, in a deterministic order. `pid` is the roll's parcel id
 (AIN, SF parcel number). It never reaches an output. The shared rules read only these fields:
@@ -83,7 +86,11 @@ twice in the same order), `areas.at((lon, lat))` → area name or None, `perimet
 
 **Store.** `data/raw/county.sqlite`: `roll(ain TEXT PK, oid INT, data BLOB)` and
 `shapes(ain TEXT PK, oid INT, data BLOB)`, `data` zlib-compressed compact JSON (the `ROLL_FIELDS`
-dict; a GeoJSON geometry in EPSG:4326 with 6 decimals). `county_store.py` reads it. LA raw files:
+dict; a GeoJSON geometry in EPSG:4326 with 6 decimals), `progress(source, stripe, hi, last, done)`
+(the fetch's OBJECTID stripes) and `store_meta(key, value)`: `roll_year`, and `verified_<source>` =
+`{service, stored, objectidMax, checked}`, the fetch's count check. `Inputs` refuses a store whose
+stripes are not all done, or that is unchecked or changed since its check. `county_store.py` reads
+it. LA raw files:
 `data/raw/fire/perimeters-2025.geojson`, `data/raw/fire/dins-2025.geojson`,
 `data/raw/areas/csa.geojson`, `data/raw/tra/x/TRA-2026-2027.csv`, `data/raw/census/`.
 
@@ -158,7 +165,7 @@ python3 -I pipeline/fairness.py
 Every record's `roll_year` must equal the config's, or the stage stops. A record with no center is
 placed at its shape's vertex mean; only parcels with a shape are kept. Then areas, fires, the
 market estimate and the quality flags; parcels sorted by the public id order get ids
-`id_base + 1…`; stacked condos; block faces.
+`id_base + 1…`; stacked condos; block faces. A full stage stops below the config's `min_parcels`.
 
 | File | Contents |
 |---|---|
