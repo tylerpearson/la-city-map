@@ -3,6 +3,8 @@
 Every field mapping lives here; the shared stage never reads an LA roll field. Rows and shapes come
 in store order (SQLite rowid), which the shared stage relies on for deterministic comps.
 """
+import sys
+from collections import Counter
 from pathlib import Path
 
 import fire
@@ -86,6 +88,19 @@ def record(row, rates):
     )
 
 
+def check_rate_areas(unknown, limit=config.UNKNOWN_TRA_MAX):
+    """Refuse a roll with more than `limit` rows whose rate area ({area: rows}) isn't in the TRA
+    file; report any that are let through."""
+    n = sum(unknown.values())
+    if n > limit:
+        examples = ", ".join(area for area, _ in unknown.most_common(5))
+        raise SystemExit(f"{n:,} roll rows have a rate area missing from {config.TRA_FILE} (e.g. {examples}); "
+                         "update the file")
+    if n:
+        print(f"{n:,} roll rows have a rate area missing from {config.TRA_FILE}; they use "
+              f"{config.DEFAULT_TRA}'s rate", file=sys.stderr)
+
+
 def _require(relative, target):
     path = ROOT / relative
     if not path.is_file():
@@ -112,8 +127,12 @@ class Inputs:
                              "run python3 -I pipeline/fetch.py --county la (it resumes, then checks the counts)")
 
     def records(self):
+        unknown = Counter()
         for row in self.store.roll():
+            if row["TaxRateArea"] not in self.rates:
+                unknown[row["TaxRateArea"]] += 1
             yield record(row, self.rates)
+        check_rate_areas(unknown)
 
     def shapes(self):
         return self.store.shapes()

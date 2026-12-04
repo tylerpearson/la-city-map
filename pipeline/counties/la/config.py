@@ -7,6 +7,10 @@ FISCAL_YEAR = "2026-27"
 # Auditor-Controller ad valorem rates by tax rate area for FISCAL_YEAR.
 TRA_FILE = "data/raw/tra/x/TRA-2026-2027.csv"
 DEFAULT_TRA = "00004"  # City of Los Angeles, used when a parcel's rate area is unknown
+# Roll rows a build may give DEFAULT_TRA's rate because their rate area is not in TRA_FILE. 0: a new
+# fiscal year's file must list every area on the roll. Raise it only for a year whose file lags new
+# areas, knowing those parcels show the City of LA's rate.
+UNKNOWN_TRA_MAX = 0
 
 # Every parcel on the county roll; null-AIN rows are history duplicates.
 ROLL_WHERE = "AIN IS NOT NULL"

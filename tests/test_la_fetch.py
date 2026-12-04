@@ -142,5 +142,19 @@ class AdapterRefuses(TempStore):
         self.assertIn("fetch.py --county la", str(err.exception))
 
 
+class CheckRateAreas(unittest.TestCase):
+    def test_none_unknown(self):
+        self.assertIsNone(adapter.check_rate_areas(Counter(), 0))
+
+    def test_over_limit_stops(self):
+        with self.assertRaises(SystemExit) as err:
+            adapter.check_rate_areas(Counter({"99999": 2}), 0)
+        self.assertIn("99999", str(err.exception))
+
+    def test_at_limit_let_through(self):
+        with patch("sys.stderr"):
+            self.assertIsNone(adapter.check_rate_areas(Counter({"99999": 2}), 2))
+
+
 if __name__ == "__main__":
     unittest.main()
