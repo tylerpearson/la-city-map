@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy to Cloudflare (wrangler.jsonc): https://prop13.typearson.dev. site/ is served as static
-# assets, except the PMTiles archives, which tools/upload_tiles.sh puts in R2 for worker/index.js.
+# assets, except the PMTiles archives, which tools/upload_tiles.sh first puts in R2 under the
+# build's id for worker/index.js; `wrangler deploy` then switches the code and JSON to that build.
 #
 # Usage: tools/deploy.sh [--dry-run] [--allow-unpushed]
 # Needs `wrangler login` once (version: tools/wrangler.sh). Refuses to deploy when a test fails
