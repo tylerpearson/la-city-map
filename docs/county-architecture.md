@@ -345,9 +345,9 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
   reads the archive from the R2 bucket `prop13-map-data` (key: the path under `data/`) with the
   request's range and answers 206. `site/.assetsignore` keeps the archives and dotfiles out of
   the static upload.
-- `site/data/` is git-ignored. `tools/deploy.sh` checks the build, uploads changed archives
-  (`tools/upload_tiles.sh`, MD5 record in `data/build/r2-uploaded.txt`), then runs
-  `wrangler deploy`.
+- `site/data/` is git-ignored. `tools/deploy.sh` runs `tools/test.sh`, checks the build, uploads
+  changed archives (`tools/upload_tiles.sh`, MD5 record in `data/build/r2-uploaded.txt`), then
+  runs `wrangler deploy` at the version in `tools/wrangler.sh`.
 
 ## Build manifest
 
@@ -381,7 +381,8 @@ The gate (`tools/check_build.py`, run by `tools/deploy.sh`) refuses unless `meta
   `site/data/blocks/` whose `rg` is that region and which has no burned lot.
 
 A dirty build only warns. `deploy.sh` also refuses when `site/`, `worker/` or `wrangler.jsonc`
-have uncommitted changes, so the live code is always a commit.
+have uncommitted changes, and when `HEAD` is not on `origin/main` (`--allow-unpushed`
+overrides), so the live code is always a pushed commit.
 
 **LA regression** (`tools/regress_la.py REF_ROOT NEW_ROOT`): checks a region build's LA outputs
 against an LA-only reference build: parcels and cells byte-equal but for the trailing `rg`, blocks

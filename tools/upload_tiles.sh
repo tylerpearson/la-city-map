@@ -8,6 +8,7 @@ set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$ROOT"
+. tools/wrangler.sh
 BUCKET=prop13-map-data
 RECORD=data/build/r2-uploaded.txt
 JOBS=8
@@ -28,12 +29,12 @@ echo "upload_tiles: $count archive(s) to upload" >&2
 
 put() {
   local key=$1 sum=$2
-  npx -y wrangler@4 r2 object put "$BUCKET/$key" --file "site/data/$key" \
+  wrangler r2 object put "$BUCKET/$key" --file "site/data/$key" \
     --content-type application/octet-stream --remote >/dev/null 2>&1 \
     && echo "$key $sum"
 }
-export -f put
-export BUCKET
+export -f put wrangler
+export BUCKET WRANGLER_VERSION
 uploaded=$(xargs -P "$JOBS" -L 1 bash -c 'put "$0" "$1"' < "$todo")
 
 # Keep one line per key: drop the old sums of what was just uploaded, then add the new ones.

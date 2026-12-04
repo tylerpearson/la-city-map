@@ -3,7 +3,6 @@
 // by byte range, which static assets cannot serve, so *.pmtiles paths run the Worker
 // (worker/index.js) first and come from the R2 bucket prop13-map-data.
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "prop13-map",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-30",
