@@ -1,5 +1,7 @@
 """tools/check_build.py: the publish gate refuses data that is not one full multi-region build matching
 HEAD."""
+import contextlib
+import io
 import json
 import os
 import sys
@@ -15,14 +17,37 @@ import check_build  # noqa: E402
 BID = "20261130T000000Z"
 STOP = "n-elm-st-100-even-90001"
 SF_STOP = "pine-st-100-odd-94109"
-META = {"build": {"id": BID, "dataVersion": 3, "bbox": None, "dirty": False, "regions": {"la": {}, "sf": {}}},
-        "regions": [{"id": "la", "parcels": 10}, {"id": "sf", "parcels": 5}]}
+
+
+def figures(houses, value, paid, at_market, comps, over, premium):
+    """A region's meta.json figures that the gate's PLAUSIBLE ratios read."""
+    return {"totals": {"houses": houses, "paid": paid, "atMarket": at_market, "marketValue": value,
+                       "over": {"houses": over}},
+            "byKind": {"h": {"count": houses}}, "comps": comps,
+            "quality": {"nonMarket": 2, "built": 1}, "premium": premium,
+            "billByYear": {"median": [None, 1000, 4000, 10000]}}
+
+
+LA_FIGURES = figures(1000, 1_300_000_000, 8_200_000, 15_300_000, 73, 58, {"new": 7.45, "old": 1.27})
+SF_FIGURES = figures(500, 970_000_000, 6_200_000, 11_400_000, 17, 57, {"new": 9.9, "old": 2.5})
+META = {"build": {"id": BID, "dataVersion": 3, "bbox": None, "dirty": False,
+                  "regions": {"la": {}, "sf": {"stage": "S1"}}},
+        "regions": [{"id": "la", "parcels": 10, **LA_FIGURES}, {"id": "sf", "parcels": 5, **SF_FIGURES}]}
+
+
+def with_la(**changes):
+    """META with LA's region figures changed: totals keys merge into totals, others replace."""
+    totals = {**LA_FIGURES["totals"], **changes.pop("totals", {})}
+    return {**META, "regions": [{**META["regions"][0], "totals": totals, **changes}, META["regions"][1]]}
 
 
 class Gate(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         site = Path(self._tmp.name)
+        self.build = site / "build"
+        (self.build / "sf").mkdir(parents=True)
+        self.validate({"build": "S1", "checks": {"levyPct": True}})
         self.data = site / "data"
         self.content = site / "content"
         self.tour = self.content / "la" / "tour.json"
@@ -60,15 +85,30 @@ class Gate(unittest.TestCase):
     def write_tour(self, keys):
         self.tour.write_text(json.dumps({"stops": [{"block": key} for key in keys]}))
 
+    def write_figures(self, meta):
+        """Rewrite meta.json without making it newer than the files built after it."""
+        self.write("meta.json", meta)
+        os.utime(self.data / "meta.json", (1, 1))
+
+    def validate(self, report):
+        (self.build / "sf" / "validation.json").write_text(json.dumps(report))
+
+    def check(self, version=3, accept=()):
+        return check_build.check(self.data, version, build_dir=self.build, accept=accept)
+
     def errors(self):
-        return check_build.check(self.data, 3)[0]
+        return self.check()[0]
+
+    def assertNotRefused(self, text):
+        errors = self.errors()
+        self.assertFalse(any(text in e for e in errors), errors)
 
     def assertRefused(self, text):
         errors = self.errors()
         self.assertTrue(any(text in e for e in errors), errors)
 
     def test_one_full_build_passes(self):
-        self.assertEqual(check_build.check(self.data, 3), ([], []))
+        self.assertEqual(self.check(), ([], []))
 
     def test_tour_stop_with_a_burned_lot(self):
         self.write("blocks/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1 Elm St"},
@@ -93,7 +133,7 @@ class Gate(unittest.TestCase):
         self.assertRefused("--limit-bbox")
 
     def test_other_data_version(self):
-        self.assertEqual(check_build.check(self.data, 4)[0][0],
+        self.assertEqual(self.check(4)[0][0],
                          "dataVersion 3 in meta.json but DATA_VERSION at HEAD is 4")
 
     def test_parcels_from_another_build(self):
@@ -144,7 +184,7 @@ class Gate(unittest.TestCase):
         self.write("meta.json", {**META, "build": {**META["build"], "dirty": True, "source": "abc"}})
         for name in ("parcels/index.json", "cells.pmtiles", "tracts.geojson", "fairness.json"):
             os.utime(self.data / name, (self.clock + 10, self.clock + 10))
-        errors, warnings = check_build.check(self.data, 3)
+        errors, warnings = self.check()
         self.assertEqual(errors, [])
         self.assertIn("uncommitted pipeline changes on abc", warnings[0])
 
@@ -167,6 +207,103 @@ class Gate(unittest.TestCase):
                 self.assertRefused("content/la/tour.json is missing or is not")
         self.tour.unlink()
         self.assertRefused("content/la/tour.json is missing or is not")
+
+
+    # What public block and search files may hold.
+
+    def test_unlisted_house_key(self):
+        self.write("blocks/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1 Elm St", "pid": "x"}]}})
+        self.assertRefused(f"blocks/90001.json: {STOP} has house key 'pid', not in blocks.HOUSE_PROPS")
+
+    def test_unlisted_block_key(self):
+        self.write("blocks/90001.json", {STOP: {"rg": "la", "debug": 1}})
+        self.assertRefused(f"blocks/90001.json: {STOP} has key 'debug', not in blocks.FACE_KEYS")
+
+    def test_long_search_entry(self):
+        self.write("search/elm.json", [["1 Elm St", 0, 0, 1, None, "h", 1, 2, 3, 4, 5, 6, 7, 8]])
+        self.assertRefused("search/elm.json: an entry has 14 fields; search_index.ENTRY_FIELDS has 13")
+
+    def test_ain_shaped_string_is_refused_unprinted(self):
+        self.write("blocks/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1234-567-890 Elm St"}]}})
+        self.assertRefused(f"blocks/90001.json: an AIN-shaped string in {STOP}")
+        self.assertFalse(any("1234" in e for e in self.errors()))
+        self.write("blocks/90001.json", {STOP: {"rg": "la"}})
+        self.write("search/elm.json", [["1234567890 Elm St", 0, 0]])
+        self.assertRefused("search/elm.json: an AIN-shaped string in an entry")
+
+    def test_listed_house_keys_pass(self):
+        self.write("blocks/90001.json", {STOP: {"rg": "la", "street": "N Elm St",
+                                                 "houses": [{"addr": "101 N Elm St", "tv": 420000}]}})
+        self.assertEqual(self.check(), ([], []))
+
+    # Each region's figures.
+
+    def test_rate_in_percent(self):
+        self.write_figures(with_la(totals={"atMarket": 100 * LA_FIGURES["totals"]["atMarket"],
+                                                "paid": 100 * LA_FIGURES["totals"]["paid"]}))
+        self.assertRefused("region la: rate 1.177 is outside 0.0095-0.025; check the build, or deploy with PROP13_ACCEPT=la")
+
+    def test_every_house_recent(self):
+        self.write_figures(with_la(comps=1000, totals={"paid": LA_FIGURES["totals"]["atMarket"]}))
+        self.assertRefused("region la: comps 1 is outside")
+        self.assertRefused("region la: paidShare 1 is outside")
+
+    def test_every_dollar_rescaled(self):
+        totals = {k: 100 * LA_FIGURES["totals"][k] for k in ("paid", "atMarket", "marketValue")}
+        self.write_figures(with_la(totals=totals))
+        self.assertRefused("region la: meanValue 1.3e+08 is outside")
+        self.assertNotRefused("region la: rate")
+        self.assertNotRefused("region la: paidShare")
+
+    def test_no_premium_needs_no_premium_check(self):
+        self.write_figures(with_la(premium=None))
+        self.assertEqual(self.errors(), [])
+
+    def test_missing_figures(self):
+        self.write_figures(with_la(byKind={}))
+        self.assertRefused("region la: priced can't be computed from meta.json")
+
+    def test_accept_turns_only_that_regions_figures_into_warnings(self):
+        meta = with_la(comps=1000)
+        meta["regions"][1] = {**meta["regions"][1], "comps": 500}
+        self.write_figures(meta)
+        self.write("blocks/90001.json", {STOP: {"rg": "la", "debug": 1}})
+        self.validate({"build": "S1", "checks": {"levyPct": False}})
+        errors, warnings = self.check(accept=("la",))
+        self.assertTrue(any(w.startswith("accepted: region la: comps") for w in warnings), warnings)
+        self.assertFalse(any("region la:" in e for e in errors), errors)
+        self.assertTrue(any("region sf: comps" in e for e in errors), errors)
+        self.assertTrue(any("sf validation failed" in e for e in errors), errors)
+        self.assertTrue(any("'debug'" in e for e in errors), errors)
+
+    def test_accept_turns_a_validation_failure_into_a_warning(self):
+        self.validate({"build": "S1", "checks": {"levyPct": False}})
+        self.assertEqual(self.check(accept=("sf",)), ([], ["accepted: sf validation failed: levyPct"]))
+
+    def test_main_parses_accept(self):
+        self.write_figures(with_la(comps=1000))
+        args = ["check_build.py", str(self.data), "3", "--build-dir", str(self.build)]
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(check_build.main(args), 1)
+            self.assertEqual(check_build.main(args + ["--accept", "la,sf"]), 0)
+
+    # A county's validation.
+
+    def test_validation_missing(self):
+        (self.build / "sf" / "validation.json").unlink()
+        self.assertRefused("no sf validation; run python3 -I pipeline/counties/sf/validate.py")
+
+    def test_validation_from_another_stage(self):
+        self.validate({"build": "S0", "checks": {"levyPct": True}})
+        self.assertRefused("sf validation is from stage S0, the build has stage S1; rerun validate.py")
+
+    def test_validation_failed(self):
+        self.validate({"build": "S1", "checks": {"levyPct": True, "pidScanClean": False}})
+        self.assertRefused("sf validation failed: pidScanClean")
+
+    def test_a_county_without_validate_needs_no_validation(self):
+        self.assertFalse((self.build / "la").exists())
+        self.assertNotRefused("la validation")
 
 
 if __name__ == "__main__":
