@@ -92,7 +92,9 @@ It needs `npx wrangler login` once. `site/data/` is generated and not tracked; t
 the local build with the committed code. It refuses when `site/data/` is incomplete or is not
 one full build stamped with the `DATA_VERSION` at `HEAD` (`tools/check_build.py`, "Build
 manifest" in docs/county-architecture.md), when the site code has uncommitted changes, or when a
-static file is over Cloudflare's 25 MiB limit.
+static file is over Cloudflare's 25 MiB limit. It also refuses implausible region figures, keys
+outside the allowlists in public block and search files, and a missing or failed county
+validation; `PROP13_ACCEPT=<id> tools/deploy.sh` accepts a region's figures after checking them.
 
 ## Sources
 

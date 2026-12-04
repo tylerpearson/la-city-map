@@ -385,7 +385,16 @@ The gate (`tools/check_build.py`, run by `tools/deploy.sh`) refuses unless `meta
   parcels and a stage in `meta.build.regions`;
 - `fairness.json.regions` has every region, and `tracts.geojson` at least one tract of each;
 - every stop in `site/content/<id>/tour.json` names, by its exact key, a block in
-  `site/data/blocks/` whose `rg` is that region and which has no burned lot.
+  `site/data/blocks/` whose `rg` is that region and which has no burned lot;
+- each region's figures in `meta.regions` fall inside `PLAUSIBLE` in `tools/check_build.py`: rate,
+  priced, paidShare, comps, over, noEstimate, premium, billRise and meanValue;
+- block files hold only `blocks.FACE_KEYS` and `blocks.HOUSE_PROPS`, search entries at most
+  `search_index.ENTRY_FIELDS`, and no public string is shaped like an AIN;
+- a county with `counties/<id>/validate.py` has a `data/build/<id>/validation.json` for the
+  deployed stage with every check true.
+
+`--accept ID` (`PROP13_ACCEPT` in `deploy.sh`) turns that region's figure and validation failures
+into warnings, once the owner has checked them; key and AIN failures can't be accepted.
 
 A dirty build only warns. `deploy.sh` also refuses when `site/`, `worker/` or `wrangler.jsonc`
 have uncommitted changes, so the live code is always a commit.
@@ -489,7 +498,7 @@ dropped with the rest by `quality.flag`, so a house with `nq` has none.
 - A recent sale at market has `share` 100.
 - It exceeds 100 when a house pays more than its estimate, and is not capped: the color scale's
   top step takes those.
-- Block house records are the props minus `blk` and `kind`, so they carry it too.
+- Block house records carry it too (`blocks.HOUSE_PROPS`).
 
 **Block field.** `premium`: `{"new": float, "old": float}` (`blocks.premium`), each to the cent:
 the median `tpsf` of the face's houses bought at market since `config.RECENT_SALE_FROM`
@@ -620,8 +629,8 @@ which is what the input shows on pick. Tour stops lose `place`: the block panel 
 
 **Prop.** `tv`: an integer, the record's `RollRecord.net_taxable`, the value the rate is applied to,
 so `tax` is `round(tv × rate)`. Set by `parcels.from_record` on every parcel, after `tax`. It is
-not a tile prop (`parcels.TILE_PROPS`); block house records carry it (they are the props minus
-`blk` and `kind`), burned lots included. Each county's adapter already fills `net_taxable` (LA:
+not a tile prop (`parcels.TILE_PROPS`); block house records carry it
+(`blocks.HOUSE_PROPS`), burned lots included. Each county's adapter already fills `net_taxable` (LA:
 `netTaxableValue`; SF: the sum in the SF table above), so nothing county-specific changes.
 
 **Search entries.** `tv` is index 7 in a site shard (index 8 in a stage's `search.ndjson`, which
