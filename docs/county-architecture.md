@@ -80,7 +80,7 @@ twice in the same order), `areas.at((lon, lat))` → area name or None, `perimet
 | `base_year`, `market_reset` | `Roll_LandBaseYear`; always true |
 | `house_no`, `fraction`, `direction`, `street`, `unit` | `SitusHouseNo`, `SitusFraction`, `SitusDirection`, `SitusStreet`, `SitusUnit` (None → "") |
 | `city`, `zip5`, `center` | `SitusCity` in title case without "CA", `SitusZIP5`, `CENTER_LON`/`CENTER_LAT` |
-| `rate` | the `TaxRateArea`'s total rate (default 00004) / 100 |
+| `rate` | the `TaxRateArea`'s total rate / 100; a roll with more than `config.UNKNOWN_TRA_MAX` (0) rows whose area is missing from the TRA file, or a TRA row with an unreadable rate, stops the stage (`DEFAULT_TRA` 00004 for rows let through) |
 
 `records()` and `shapes()` follow store order (SQLite rowid), which keeps comps deterministic.
 
@@ -424,7 +424,7 @@ read the region's `recentSaleFrom` and `preYear`; where they name an LA roll fie
 
 **New buyer's tax for recent buyers.** A house whose base year is at or after
 `config.RECENT_SALE_FROM` already pays about a new buyer's tax, so its `mktTax` equals its
-`tax`, its `gap` is 0 and its `mkt` is its taxable value (`tax / rate`).
+`tax`, its `gap` is 0 and its `mkt` is its assessed value (round 8).
 
 **meta.json** adds:
 - `totals.gapLevy`: the summed gap at the 1% levy only, Σ gap × 1% ÷ the parcel's rate, for
@@ -466,6 +466,8 @@ improvements) ÷ the median of that ratio over every house with an estimate and 
 (recent sales at market included, so a 2024+ house is measured against market level, about 1).
 - `nq: "assessed"`: land + improvements under $1,000, a placeholder on the roll. It has no
   `mkt`, `mktTax` or `gap`; it keeps `tpsf`.
+- `nq: "comps"` (round 8): fewer than `config.COMPS_MIN` (5) recent sales within reach priced it.
+  It has no `mkt`, `mktTax` or `gap`; it keeps `tpsf`.
 - `nq: "size"`: the house is at least 3× the median sq ft of the sales that priced it, its excess
   is at least 5, and its record lists at least 1,000 sq ft per bedroom and bathroom, or none; or
   (round 7) it is under 0.5× that median sq ft and its `mkt` is under 0.5× its own assessed value.
@@ -479,14 +481,14 @@ improvements) ÷ the median of that ratio over every house with an estimate and 
 **Parcel tile props and block house records:**
 - `hox: 1` replaces `oo`: the roll's homeowner's exemption is > 0. Left out when false. The site
   says "Homeowner's exemption", never that the owner lives there.
-- `nq`: `"assessed"`, `"size"` or `"built"`, above. Left out otherwise.
+- `nq`: `"assessed"`, `"comps"`, `"size"` or `"built"`, above. Left out otherwise.
 - Search entries carry `nq` as a tenth field, so a house with no block face says why it has no
   new buyer's tax.
 
 **meta.json:**
 - `totals.gap` is net: houses that pay more than their estimate count against it.
   `totals.over` is `{houses, gap}` for those houses (`gap` is their negative sum).
-- `quality`: `{nonMarket, assessed, size, built}`, the counts of the rules above.
+- `quality`: `{nonMarket, assessed, comps, size, built}`, the counts of the rules above.
 - `breakdown` is `{ "exemption": {houses, gap}, "noExemption": {houses, gap} }`.
 
 ## Additions (round 4, `DATA_VERSION` 4)
@@ -657,3 +659,32 @@ value gets `nq: "size"`, since Prop 13 keeps an assessment at or below market (i
 is part of the house, such as a guest house). Under 0.05% of houses; region quality counts change.
 
 **meta.json, tiles, cells:** unchanged.
+
+## Additions (round 8: estimate rules, `DATA_VERSION` 8)
+
+**Minimum comps.** `config.COMPS_MIN` (5): a house priced from fewer recent sales within
+`_nearest`'s reach (about 1.6 km) gets `nq: "comps"` from `quality.reason`, checked after
+`"assessed"` and before `"size"` and `"built"`. `MarketEstimator.comps` returns the count with the
+medians and `apply` keeps it as `Parcel.comp_count`. The non-market test still skips a sale with
+fewer than `COMPS_K` neighbours, so a sparse-area transfer can be one of an estimate's 5 or more comps.
+
+**One new buyer's tax.** A new buyer keeps the house's own exemptions:
+`mktTax = round(max(0, mkt − (assessed − tv)) × rate)`, where `assessed − tv` is the homeowner's
+$7,000 where the house has it, 0 otherwise, and is negative where fixtures are added. A recent sale
+at market has `mkt` = its assessed value (land + improvements, before exemptions) and `mktTax` =
+its `tax`, so its gap is exactly 0 and its share 100.
+
+**Rate areas.** The LA stage counts roll rows whose `TaxRateArea` is missing from the TRA file and
+stops when there are more than `config.UNKNOWN_TRA_MAX` (0); rows let through under a higher limit
+use `DEFAULT_TRA`'s rate and are reported on stderr. `tra.load_rates` stops on an area row whose
+rate isn't a number instead of skipping it.
+
+**Block streets.** A block face's `street` is `parcels.street_name` of its first house (direction
+and street, as addresses show them), kept as `Parcel.street`, never cut from the address, so a
+fraction or unit no longer leaks into the header. House `addr` strings are unchanged.
+
+**Measured effect** (2026-12-04, before the rebuild): LA loses an estimate on 1,063 houses and its
+net gap falls 0.63% ($9.367B → $9.308B); SF loses none and its gap falls 0.43% ($996.9M →
+$992.7M); the typical LA share goes 49% → 50%. 119 block streets change (LA 116, SF 3).
+
+**meta.json:** `quality` gains `comps`. **Tiles, cells, search:** same fields.
