@@ -7,6 +7,8 @@
 # build matching DATA_VERSION at HEAD (tools/check_build.py), when any file is over Cloudflare's
 # 25 MiB asset limit, when there are more than 20,000 files, or when site/ holds untracked
 # files outside site/data/, or when the deployed code has uncommitted changes.
+# PROP13_ACCEPT=la,sf tools/deploy.sh deploys a region whose figures or validation fail the gate,
+# after the owner has checked them.
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -21,7 +23,7 @@ dirty=$(git status --porcelain -- site worker wrangler.jsonc DATA_VERSION | grep
 [ -z "$dirty" ] || die "uncommitted changes would be deployed:"$'\n'"$dirty"
 
 want_version=$(git show HEAD:DATA_VERSION 2>/dev/null) || die "no DATA_VERSION at HEAD"
-python3 -I tools/check_build.py site/data "$want_version" \
+python3 -I tools/check_build.py site/data "$want_version" ${PROP13_ACCEPT:+--accept "$PROP13_ACCEPT"} \
   || die "site/data is not one full build matching HEAD; nothing deployed"
 
 # Upload only what git tracks plus the generated data; site/.assetsignore drops dotfiles.
