@@ -66,6 +66,14 @@ class Address(unittest.TestCase):
         self.assertEqual(address(row(SitusHouseNo=5, SitusStreet="O'NEIL WAY", SitusUnit="2B")),
                          "5 O'Neil Way #2B")
 
+    def test_street_name(self):
+        r = row(SitusHouseNo=1234, SitusFraction="1/2", SitusDirection="N",
+                SitusStreet="FIGUEROA ST", SitusUnit="5")
+        self.assertEqual(parcels.street_name(rec(r)), "N Figueroa St")
+        self.assertEqual(parcels.street_name(rec(row(SitusHouseNo=1400, SitusDirection="W", SitusStreet="153RD ST"))),
+                         "W 153rd St")
+        self.assertEqual(from_row(r).street, "N Figueroa St")
+
     def test_city(self):
         self.assertEqual(la.city(row(SitusCity="LOS ANGELES CA")), "Los Angeles")
         self.assertEqual(la.city(row()), "")

@@ -9,11 +9,11 @@ from counties.la.config import COUNTY as LA
 KEY = "elm-st-100-odd-91101"
 
 
-def house(no, key=KEY, *, by=None, tpsf=None, sale_ppsf=None, area=None):
-    props = {"addr": f"{no} Elm St", "blk": key, "kind": "h", "tax": no, "by": by}
+def house(no, key=KEY, *, by=None, tpsf=None, sale_ppsf=None, area=None, addr=None):
+    props = {"addr": addr or f"{no} Elm St", "blk": key, "kind": "h", "tax": no, "by": by}
     if tpsf is not None:
         props["tpsf"] = tpsf
-    return SimpleNamespace(props=props, sale_ppsf=sale_ppsf, area=area)
+    return SimpleNamespace(props=props, sale_ppsf=sale_ppsf, area=area, street="Elm St")
 
 
 def newcomer(no, tpsf):
@@ -44,7 +44,8 @@ class BlockFaces(unittest.TestCase):
 
     def test_burned_lots_count_toward_min_houses(self):
         burned = SimpleNamespace(props={"addr": "107 Elm St", "blk": KEY, "kind": "o", "tax": 900, "by": 1975,
-                                        "sqft": 0, "burned": "Eaton"}, sale_ppsf=None, area=None)
+                                        "sqft": 0, "burned": "Eaton"}, sale_ppsf=None, area=None,
+                                 street="Elm St")
         face = blocks.block_faces([house(n) for n in (101, 103, 105)] + [burned], LA)[KEY]
         self.assertEqual(len(face["houses"]), blocks.MIN_HOUSES)
         self.assertEqual(face["houses"][3]["burned"], "Eaton")
@@ -53,11 +54,16 @@ class BlockFaces(unittest.TestCase):
     def test_direction_prefixed_key(self):
         key = "n-dianthus-st-200-odd-90266"
         parcels = [SimpleNamespace(props={"addr": f"{n} N Dianthus St", "blk": key, "kind": "h"}, sale_ppsf=None,
-                               area=None)
+                                   area=None, street="N Dianthus St")
                    for n in (201, 203, 205, 207)]
         face = blocks.block_faces(parcels, LA)[key]
+        self.assertEqual(face["street"], "N Dianthus St")
         self.assertEqual(face["hundred"], 200)
         self.assertEqual(face["side"], "odd")
+
+    def test_street_not_cut_from_first_address(self):
+        parcels = [house(101, addr="101 1/2 Elm St #A")] + [house(n) for n in (103, 105, 107)]
+        self.assertEqual(blocks.block_faces(parcels, LA)[KEY]["street"], "Elm St")
 
     def test_by_zip(self):
         out = blocks.by_zip({KEY: 1, "elm-st-200-even-91101": 2, "oak-ave-0-even-90041": 3})

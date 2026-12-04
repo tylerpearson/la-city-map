@@ -67,7 +67,7 @@ def block_faces(parcels, cfg):
         if len(faces) < MIN_HOUSES:
             continue
         faces.sort(key=_house_number)
-        street = faces[0].props["addr"].split(" ", 1)[1]
+        street = faces[0].street  # every house shares the key's direction and street
         hundred, side = key.rsplit("-", 3)[-3:-1]
         out[key] = {"street": street, "hundred": int(hundred), "side": side,
                     "houses": [house_record(p.props) for p in faces]}

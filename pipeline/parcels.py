@@ -33,11 +33,20 @@ def remodeled(rec):
     return rec.yb is not None and rec.eff_yb is not None and rec.eff_yb > rec.yb + 10
 
 
-def address(rec):
-    parts = [str(rec.house_no or ""), rec.fraction.strip(), rec.direction.strip(), rec.street.strip()]
-    unit = rec.unit.strip()
+def _display(*parts):
+    """Non-empty parts joined by spaces, title case, ordinals lower."""
     text = " ".join(p for p in parts if p).title()
-    text = re.sub(r"(?<=\d)[A-Za-z]+", lambda m: m[0].lower(), text)  # "6Th St" -> "6th St"
+    return re.sub(r"(?<=\d)[A-Za-z]+", lambda m: m[0].lower(), text)  # "6Th St" -> "6th St"
+
+
+def street_name(rec):
+    """The street as addresses show it: direction and street, title case ("W 6th St")."""
+    return _display(rec.direction.strip(), rec.street.strip())
+
+
+def address(rec):
+    text = " ".join(p for p in (_display(str(rec.house_no or ""), rec.fraction.strip()), street_name(rec)) if p)
+    unit = rec.unit.strip()
     return f"{text} #{unit}" if unit else text
 
 
@@ -76,6 +85,7 @@ class Parcel:
     comp_sqft: float | None = None     # median sq ft of the sales that priced it
     comp_count: int | None = None      # how many sales priced it
     area: str | None = None            # the county's area name at the center; never in props or tiles
+    street: str = ""                   # street_name(rec); never in props or tiles
 
 
 def from_record(rec, cfg, perimeters=None, center=None):
@@ -117,7 +127,7 @@ def from_record(rec, cfg, perimeters=None, center=None):
         pid=rec.pid, props=props, rate=rec.rate,
         sort_key=(rec.street, rec.house_no or 0, rec.pid),
         house_no=rec.house_no, city=rec.city,
-        center=center, sale_ppsf=sale_ppsf, assessed=assessed,
+        center=center, sale_ppsf=sale_ppsf, assessed=assessed, street=street_name(rec),
     )
 
 
