@@ -13,7 +13,8 @@ import { create3dToggle } from "./toggle3d.js";
 import { createSearch } from "./search.js";
 import { createTour } from "./tour.js";
 import { createRegionSwitch } from "./regionswitch.js";
-import { followRegion, parseHash } from "./regions.js";
+import { followRegion } from "./regions.js";
+import { parseHash, hashFor, urlStep } from "./hash.js";
 import { tipContent } from "./maptip.js";
 import { tipCorner } from "./place.js";
 
@@ -32,7 +33,7 @@ const data = await loadData();
 const { regions } = data;
 
 // The page opens on the default region; a shared link opens on its block or region instead.
-const opened = parseHash(currentHash(), regions.ids);
+const opened = parseHash(location.hash, regions.ids);
 const sharedBlock = await data.block(opened.block);
 const sharedCenter = sharedBlock && await blockCenter(sharedBlock.key);
 const startRegion = sharedBlock ? regions.get(sharedBlock.rg).id : opened.region ?? regions.default;
@@ -90,114 +91,21 @@ store.subscribe((state, prev) => {
   syncUrl(state, prev);
 });
 
-// The URL names the open block, or else a region other than the default.
-const hashFor = ({ block, region }) => (block ? `#${block}` : region !== regions.default ? `#${region}` : "");
+// An empty hash drops the "#" from the URL.
 const urlFor = (hash) => hash || location.pathname + location.search;
 
-// Closing a block is a step of its own, so Back reopens the block instead of landing on an entry
-// that looks the same as the one before it. A region the camera follows replaces the entry; the
-// switch pushes its own (goToRegion).
+// The switch pushes its own entry (goToRegion).
 function syncUrl(state, prev) {
-  const hash = hashFor(state);
-  if (location.hash === hash) return;
-  if (!state.block && prev.block) history.pushState(null, "", urlFor(hash));
-  else history.replaceState(null, "", urlFor(hash));
+  const step = urlStep(state, prev, location.hash, regions.default);
+  if (step) history[step.push ? "pushState" : "replaceState"](null, "", urlFor(step.hash));
 }
 
-// The panel shows the open block, or the searched parcel on no block, or nothing. Each is worded
-// in its own region, whatever region the rest of the page follows.
-async function drawPanel(state) {
-  const { place } = state;
-  if (place) {
-    const region = regions.get(regions.at([place.lon, place.lat]) ?? state.region);
-    showPanel(() => renderParcel(panel, place, { onClose: dismissPanel, region }));
-  } else await drawBlock(state);
-}
-
-function showPanel(draw) {
-  panel.hidden = !draw;
-  document.body.classList.toggle("block-open", !!draw);
-  draw?.();
-}
-
-// Blocks are loaded before they're opened, so this resolves from the cache.
-async function drawBlock({ block: key, focus }) {
-  const block = await data.block(key);
-  const now = store.get();
-  if (now.block !== key || now.focus !== focus || now.place) return; // superseded meanwhile
-  showPanel(block && (() => renderBlock(panel, block, {
-    onClose: dismissPanel, focus, mode: houseMode(now.mode), region: regions.get(block.rg) })));
-}
-
-// Frames the open block once the panel is up, so the fit clears the part of the map it covers.
-async function fitToBlock(key, { animate }) {
-  const [coords] = await Promise.all([data.blockPoints(key), panelDrawn]);
-  if (map && coords.length && store.get().block === key) {
-    fitBlock(map, coords, mapCover(map), store.get().cliffs, { animate });
-  }
-}
-
-// Pixels along the map's top and bottom edges that overlays cover: the legend (at the top on
-// desktop, the bottom on phones) and the block panel (over the bottom on desktop, above the
-// map on phones).
-function mapCover(map) {
-  const box = map.getContainer().getBoundingClientRect();
-  const cover = { top: 0, bottom: 0 };
-  for (const el of [$("#legend"), panel]) {
-    const r = el.getBoundingClientRect(); // all zero for the panel on phones (display: contents)
-    if (el.hidden || !r.height || r.bottom <= box.top || r.top >= box.bottom) continue;
-    if (r.top + r.bottom < box.top + box.bottom) cover.top = Math.max(cover.top, r.bottom - box.top);
-    else cover.bottom = Math.max(cover.bottom, box.bottom - r.top);
-  }
-  return cover;
-}
-
-async function blockCenter(key) {
-  const coords = await data.blockPoints(key);
-  if (!coords.length) return null;
-  const mid = (i) => coords.reduce((sum, c) => sum + c[i], 0) / coords.length;
-  return [mid(0), mid(1)];
-}
-
-// ---------- map events ----------
-
-map?.on("load", () => {
-  addLayers(map, { parcelsDir: "data/parcels", cellsUrl: "data/cells.pmtiles", tractsUrl: "data/tracts.geojson",
-    regions });
-  render(map, store.get());
-  syncLevel(map, store);
-  onFeatureHover(map, showMapTip);
-  map.on("movestart", () => showMapTip(null)); // a pan or zoom under a still pointer leaves no stale tip
-  onParcelClick(map, (p) => p.blk && openBlock(p.blk));
-  // A cell zooms in two levels (two finer grids, or parcels), never past the first parcel zoom.
-  onCellClick(map, (center) => map.easeTo({ center, zoom: Math.min(map.getZoom() + 2, PARCEL_ZOOM + 0.5) }));
-});
-
-// Free movement: the page follows the region the camera is in.
-map?.on("moveend", () => {
-  const { lng, lat } = map.getCenter();
-  const [[w, s], [e, n]] = map.getBounds().toArray();
-  store.set({ region: followRegion(store.get().region, [lng, lat], regions, [w, s, e, n]) });
-});
-
-// ---------- inputs ----------
-
-createSearch($("#q"), $("#q-list"), data.searchEntries, (entry) => {
-  if (entry.block) openBlock(entry.block, { focus: entry.addr });
-  else showPlace(entry);
-  bringUp($(".stage"));
-}, { areas: data.areas });
-
-createRegionSwitch($("#region"), { regions, store, onPick: (region) => goToRegion(region, { push: true }) });
-
-// Tour stops are plain #block-key links: the browser adds the history entry and the hashchange
-// handler below opens the block, so stepping, Back and a shared link all take one path.
 const tour = $("#tour");
 createTour(tour, { stopsFor: (id) => regions.get(id).tour?.stops ?? [], store, onStep: () => bringUp(tour) });
 
 // The hash names a block, a region, or (empty) the default region.
 window.addEventListener("hashchange", () => {
-  const { block, region = regions.default } = parseHash(currentHash(), regions.ids);
+  const { block, region = regions.default } = parseHash(location.hash, regions.ids);
   if (block) {
     if (block !== store.get().block) openBlock(block);
   } else if (region !== store.get().region) goToRegion(region);
@@ -209,15 +117,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !panel.hidden && !e.target.closest?.(".search")) dismissPanel();
 });
 
-// Share links are #<block-key> or #<region>; older links used #b=<block-key>.
-function currentHash() {
-  return decodeURIComponent(location.hash.slice(1));
-}
-
 // The region switch (and a region hash): close the panel, follow the region, fly to its home. A
 // switch press is a step Back undoes (`push`); a hash change is already in the history.
 function goToRegion(region, { push = false } = {}) {
-  const hash = hashFor({ region });
+  const hash = hashFor({ region }, regions.default);
   if (push && location.hash !== hash) history.pushState(null, "", urlFor(hash));
   closePanel({ region });
   map?.fitBounds(regions.get(region).home, { padding: countyPadding(map),

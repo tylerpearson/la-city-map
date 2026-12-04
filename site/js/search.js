@@ -2,7 +2,7 @@
 // `entriesFor(query)` resolves to the entries that could match.
 import { parseEntry, splitLabel } from "./entry.js";
 
-const norm = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+export const norm = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
 const LIMIT = 8;
 
 // Normalized labels, built once per shard.
@@ -13,7 +13,7 @@ function keysOf(entries) {
 }
 
 // Labels that start with the query first, then (from three characters) ones that contain it.
-function match(entries, q) {
+export function match(entries, q) {
   const keys = keysOf(entries);
   const found = [];
   for (let i = 0; i < keys.length && found.length < LIMIT; i++) if (keys[i].startsWith(q)) found.push(entries[i]);

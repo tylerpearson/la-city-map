@@ -243,7 +243,7 @@ tests a region's id: every difference comes from these fields.
   overrides the mode's breaks, else `["match", ["to-string", ["get", "rg"]], id, expr, …,
   default-region expr]`. The 3D cap matches `rg` the same way.
 - **URL**: `#<block-key>` for an open block, else `#<id>` for a region other than the default, else
-  none. A hash with no `-` that is a region id is a region (`parseHash`); block keys always hold a
+  none. A hash with no `-` that is a region id is a region (`parseHash` in `site/js/hash.js`); block keys always hold a
   `-`. Closing a block pushes a history entry; a region change alone replaces it. A `#<id>` link opens
   on that region's `home`.
 - **Switch**: `.seg.region` in `.rail-head`, between the search and the tour. A press closes the
