@@ -86,7 +86,10 @@ so `tools/upload_tiles.sh` puts the archives in the R2 bucket `prop13-map-data` 
 
 ```bash
 tools/deploy.sh                   # tests, the build and Cloudflare's limits, then wrangler deploy
+tools/prune_tiles.sh --delete     # after a deploy: drop all but the two newest builds' archives
 ```
+
+Each build's archives go to R2 under `v/<build id>/`, so a deploy switches code, JSON and tiles together.
 
 It needs `wrangler login` once; the wrangler version is pinned in `tools/wrangler.sh`. `site/data/` is generated and not tracked; the deploy sends
 the local build with the committed code. It refuses when `site/data/` is incomplete or is not

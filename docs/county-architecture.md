@@ -214,9 +214,9 @@ same block ZIP file (so the same block key), and overlapping feature id ranges.
   `site/data/tracts.meta.json` (`{regions: {id: meta}}`) and `site/data/fairness.json`
   (`{build, minHouses, regions: {id: {byIncome, byOwnerAge}}}`).
 
-**Tile change is additive.** R2 keys are unversioned, so tiles only gain `rg`; no LA prop is
-renamed or recoded. Site code reads `rg` with `["to-string",["get","rg"]]` and falls back to the
-default region, so new code works on old cached tiles and old code on new tiles.
+**Tiles change with the build.** Each build's archives live in R2 under `v/<build id>/` and the
+site reads only its own build's (Hosting), so tiles change with `DATA_VERSION` like any other file.
+Site code reads `rg` with `["to-string",["get","rg"]]` and falls back to the default region.
 
 ## Site regions
 
@@ -306,6 +306,11 @@ parcel has `tax`, `tv` and `by` null. `area` indexes `index.json`'s `areas`, nul
 | `site/data/parcels/<z11x>-<z11y>.pmtiles` | z13–15 | layer `parcels`; split by each tile's z11 ancestor |
 | `site/data/parcels/index.json` | – | `{ "zoom": 11, "minzoom": 13, "maxzoom": 15, "bounds": [w,s,e,n], "archives": ["<x>-<y>", …], "build": "<id>" }` |
 
+The site reads the archives at `data/v/<build id>/cells.pmtiles` and
+`data/v/<build id>/parcels/<x>-<y>.pmtiles` (`tileUrls` in `site/js/data.js`, from `meta.build.id`);
+`index.json` stays at `data/parcels/index.json`. Locally, `tools/serve.py` maps `data/v/<id>/` to
+`data/`.
+
 To build the parcel archives:
 1. Run tippecanoe once over `parcels.ndjson` into a temporary `.mbtiles`.
 2. Split its rows by z11 ancestor (`x >> (z-11)`, `y >> (z-11)`, using XYZ y) into one
@@ -320,9 +325,9 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
 
 - **Parcel tiles** come from one MapLibre vector source. Its URL is `regional://parcels`, and
   a custom protocol in `site/js/tiles.js` routes each `z/x/y` to the archive named by its z11
-  ancestor. It reads `data/parcels/index.json` first. A tile outside every archive returns
-  empty.
-- **Cells** are a second vector source (`pmtiles://…/data/cells.pmtiles`). Cell layers draw
+  ancestor. It reads `data/parcels/index.json` first, then the build's archives under
+  `data/v/<build id>/parcels/`. A tile outside every archive returns empty.
+- **Cells** are a second vector source (`pmtiles://…/data/v/<build id>/cells.pmtiles`). Cell layers draw
   below z13 (`PARCEL_ZOOM`) and parcel layers from z13. Each is colored by
   `colorExpression(mode, level, regions)` for its level, `"cells"` or `"parcels"`; the map keeps the
   store's `level` in step with its zoom (`syncLevel` in `site/js/map.js`).
@@ -341,13 +346,27 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
 
 - https://prop13.typearson.dev is one Cloudflare Worker (`wrangler.jsonc`). `site/` is served as
   static assets (each file under 25 MiB, at most 20,000 files).
-- Static assets ignore `Range` headers, so `*.pmtiles` paths run `worker/index.js` first. It
-  reads the archive from the R2 bucket `prop13-map-data` (key: the path under `data/`) with the
-  request's range and answers 206. `site/.assetsignore` keeps the archives and dotfiles out of
-  the static upload.
+- Static assets ignore `Range` headers, so archive paths (`/data/v/*`, plus the two unversioned
+  `*.pmtiles` patterns) run `worker/index.js` first. It reads the archive from the R2 bucket
+  `prop13-map-data` (key: the path under `data/`, matched against an allowlist, never decoded)
+  with the request's range and answers 206. `site/.assetsignore` keeps the archives and dotfiles
+  out of the static upload.
+- **Key layout.** Each build's archives sit under `v/<build id>/` (e.g.
+  `v/20261204T182316Z/parcels/351-817.pmtiles`) and are never overwritten. They are served
+  `public, max-age=31536000, immutable`, and the Worker caches each whole archive per data center
+  (`caches.default`, filled on a read from byte 0, archives up to 64 MiB); the cache slices it
+  into 206s itself. The unversioned keys from before per-build prefixes are served
+  `public, max-age=3600` and never edge-cached, until pruned.
 - `site/data/` is git-ignored. `tools/deploy.sh` runs `tools/test.sh`, checks the build, uploads
-  changed archives (`tools/upload_tiles.sh`, MD5 record in `data/build/r2-uploaded.txt`), then
-  runs `wrangler deploy` at the version in `tools/wrangler.sh`.
+  the build's archives under its prefix (`tools/upload_tiles.sh`, MD5 record in
+  `data/build/r2-uploaded.txt`), then runs `wrangler deploy` at the version in
+  `tools/wrangler.sh`. The upload is harmless to the live site, which never reads a prefix it does
+  not know; the deploy then switches code, `meta.json`, `index.json`, blocks and search together.
+  Open tabs keep reading their own build's prefix, and `wrangler rollback` returns to code that
+  names the previous one.
+- **Retention.** R2 keeps the two newest builds (the unversioned keys count as the oldest).
+  `tools/prune_tiles.sh` lists the rest from the upload record; `--delete` removes them, only
+  after a successful deploy.
 
 ## Build manifest
 
