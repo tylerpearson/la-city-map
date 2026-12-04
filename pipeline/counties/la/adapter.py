@@ -105,6 +105,11 @@ class Inputs:
             raise SystemExit(f"{store_path} is missing: run python3 -I pipeline/fetch.py --county la --only roll"
                              " (and --only shapes)")
         self.store = Store(store_path)
+        problems = la_fetch.store_problems(self.store.db)
+        if problems:
+            self.store.close()
+            raise SystemExit(f"{store_path} is not a finished, checked fetch ({'; '.join(problems)}): "
+                             "run python3 -I pipeline/fetch.py --county la (it resumes, then checks the counts)")
 
     def records(self):
         for row in self.store.roll():
