@@ -166,7 +166,7 @@ market estimate and the quality flags; parcels sorted by the public id order get
 | `parcels.ndjson` | one Feature per drawn parcel: `"id"` (opaque integer), geometry, the tile props with `"rg"` last |
 | `cells.ndjson` | one Feature per grid cell (below), props ending in `"rg"` |
 | `blocks/<zip>.json` | `{blockKey: block}`; each block ends in `"rg"` |
-| `search.ndjson` | one array per line, in id order: `[streetChars, label, lon, lat, areaName, blockKey, kind, tax, by, mktTax, units, nq, burned]`, trailing nulls dropped |
+| `search.ndjson` | one array per line, in id order: `[streetChars, label, lon, lat, areaName, blockKey, kind, tax, tv, by, mktTax, units, nq, burned]`, trailing nulls dropped |
 | `region.json` | the region's `meta.regions[]` record plus `"areas": {name: parcel count}` |
 | `tracts.geojson`, `tracts.meta.json` | written by `census.py --county ID` |
 
@@ -259,8 +259,8 @@ A key with no block, such as a link shared before keys carried the direction, op
 `n-`/`s-`/`e-`/`w-` key in the same ZIP file when exactly one exists (`findBlock` in `site/js/data.js`).
 
 **Search files.** `site/data/search/<shard>.json`: an array of `[label, lon, lat, area, blockKey,
-kind, tax, by, mktTax, units, nq, burned]`, sorted by label, trailing nulls dropped; an exempt
-parcel has `tax` and `by` null. `area` indexes `index.json`'s `areas`, null outside every area.
+kind, tax, tv, by, mktTax, units, nq, burned]`, sorted by label, trailing nulls dropped; an exempt
+parcel has `tax`, `tv` and `by` null. `area` indexes `index.json`'s `areas`, null outside every area.
 `blockKey` is set only when that block face has a file. `search/index.json` is
 `{ "shards": [...], "areas": [...] }`.
 
@@ -451,8 +451,9 @@ improvements) ÷ the median of that ratio over every house with an estimate and 
 - `nq: "assessed"`: land + improvements under $1,000, a placeholder on the roll. It has no
   `mkt`, `mktTax` or `gap`; it keeps `tpsf`.
 - `nq: "size"`: the house is at least 3× the median sq ft of the sales that priced it, its excess
-  is at least 5, and its record lists at least 1,000 sq ft per bedroom and bathroom, or none. It
-  has no `mkt`, `mktTax`, `gap` or `tpsf`.
+  is at least 5, and its record lists at least 1,000 sq ft per bedroom and bathroom, or none; or
+  (round 7) it is under 0.5× that median sq ft and its `mkt` is under 0.5× its own assessed value.
+  It has no `mkt`, `mktTax`, `gap` or `tpsf`.
 - `nq: "built"`: base year after 1975 and 0–2 years after the year built, with an excess of at
   least 3 (price-restricted, or assessed before it was finished) after dividing out the
   estimate's size bias, min(sq ft ÷ comps' median sq ft, 2) ^ 0.5, measured by leave-one-out over
@@ -532,7 +533,7 @@ destroyed structure. The build doesn't read DINS.
 - `burned`: the fire's display name, `"Eaton"` or `"Palisades"`, from `config.FIRES`. A tile prop,
   in block house records, and the 11th search field. The site has no fire table.
 - A burned lot keeps no building facts: `sqft` 0, `yb`/`bd`/`ba` null, so no `tpsf`. It keeps
-  `tax`, `by`, `ex`, `units`.
+  `tax`, `tv`, `by`, `ex`, `units`.
 - It is never a comparable house (`is_comparable_house(row, burned)`): a burned SFR is kind `o`,
   burned R-I and C/I keep `a` and `c` (so `byKind` counts their land tax). No estimate, no
   `sale_ppsf`, so never a comp.
@@ -608,3 +609,35 @@ which is what the input shows on pick. Tour stops lose `place`: the block panel 
 
 **meta.json, tiles, cells:** unchanged.
 
+## Additions (round 7: taxable value, `DATA_VERSION` 7)
+
+**Prop.** `tv`: an integer, the record's `RollRecord.net_taxable`, the value the rate is applied to,
+so `tax` is `round(tv × rate)`. Set by `parcels.from_record` on every parcel, after `tax`. It is
+not a tile prop (`parcels.TILE_PROPS`); block house records carry it (they are the props minus
+`blk` and `kind`), burned lots included. Each county's adapter already fills `net_taxable` (LA:
+`netTaxableValue`; SF: the sum in the SF table above), so nothing county-specific changes.
+
+**Search entries.** `tv` is index 7 in a site shard (index 8 in a stage's `search.ndjson`, which
+leads with `streetChars`), after `tax` and before `by`; null on an exempt
+parcel, like `tax` and `by`. Every later field moves up one: `burned` is the 13th. Putting it
+beside `tax` adds no null padding: an entry that has a tax has a `tv`. The shards grow by about
+the width of one integer per entry. Search entries carry no `mkt`: only a house on no block face
+would show it, and that is too few to pay for a field on every house.
+
+**Site.** The block receipts read Tax set in / Taxable value / × Rate / = Tax on value / ÷ Size /
+= Per sq ft, then "Est. worth" (the house's `mkt`, rounded, `format.worth`) apart from the sum,
+left out for a house with no `mkt` (`nq`; burned lots are never on a receipt). Taxable value and
+tax are whole dollars. The rate is `tax ÷ tv`, the house's own, to the fewest decimals (3 to 6)
+that make taxable value × the shown rate round to the tax (`format.ratePct`); a house with
+`tax` 0 (a rate area that lists no rate, or a value of a few dollars) has no rate line and is not compared per square foot. The estimate
+is rounded to two significant figures ("~$310k", "~$1.6M", "~$34M"): a typical estimate misses
+by 17-18%. On a 390 px phone a line holds about 23 characters, so a taxable value of $10 million
+or more, or a tax of $1 million or more, drops under its label. The block table
+adds Taxable value and Est. worth; the searched-parcel card adds Taxable value.
+
+**Quality.** `quality.reason` gains the mirror of the `size` rule: a house under `SMALL_TIMES`
+(0.5) times its comps' median size whose estimate is under `SMALL_VALUE` (0.5) of its own assessed
+value gets `nq: "size"`, since Prop 13 keeps an assessment at or below market (its size on record
+is part of the house, such as a guest house). Under 0.05% of houses; region quality counts change.
+
+**meta.json, tiles, cells:** unchanged.

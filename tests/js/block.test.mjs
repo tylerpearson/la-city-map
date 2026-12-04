@@ -59,3 +59,66 @@ test("the newcomer line names LA's cutoffs as it always has", () => {
 test("in San Francisco the newcomer line's old side is the estimate's floor", () => {
   assert.equal(newcomer(sf), "Tax set since 2024: $7.45 per sq ft; 2007 or earlier: $1.27");
 });
+
+import { receipt, houseTable } from "../../site/js/block.js";
+
+const year = (by) => String(by);
+const lines = (node) => {
+  const out = [];
+  const walk = (n) => {
+    const cls = n.getAttribute?.("class");
+    if (cls === "line" || cls === "total" || cls === "est") out.push(n.childNodes.map((c) => c.textContent));
+    else n.childNodes?.forEach(walk);
+  };
+  walk(node);
+  return out;
+};
+
+test("a receipt works taxable value × rate = tax on value, ÷ size, then the estimate apart", () => {
+  const x = house("3731 Monteith Dr", 4845, 1850, { by: 1998, tv: 412300, mkt: 1_640_000 });
+  assert.deepEqual(lines(receipt(x, year)), [
+    ["Tax set in", "1998"],
+    ["Taxable value", "$412,300"],
+    ["× Rate", "1.175%"],
+    ["= Tax on value", "$4,845"],
+    ["÷ Size", "1,850 sq ft"],
+    ["= Per sq ft", "$2.62"],
+    ["Est. worth", "~$1.6M"],
+  ]);
+});
+
+test("a house with no estimate has no estimate line", () => {
+  const x = house("1 Elm St", 4845, 1850, { by: 1998, tv: 412300, nq: "built" });
+  assert.ok(lines(receipt(x, year)).every(([k]) => k !== "Est. worth"));
+});
+
+test("a large taxable value stays in whole dollars, so the sum checks", () => {
+  const x = house("2845 Broadway", 452_801, 13_278, { by: 2014, tv: 38_320_052, mkt: 34_000_000 });
+  const rows = Object.fromEntries(lines(receipt(x, year)));
+  assert.equal(rows["Taxable value"], "$38,320,052");
+  assert.equal(Math.round((38_320_052 * parseFloat(rows["× Rate"])) / 100), 452_801);
+  assert.equal(rows["Est. worth"], "~$34M");
+});
+
+test("a house with no tax on its value has no rate line and is not compared", () => {
+  const zero = house("1 Elm St", 0, 1850, { by: 1998, tv: 412300 });
+  assert.deepEqual(lines(receipt(zero, year)).map(([k]) => k), ["Tax set in", "Tax on value", "÷ Size", "= Per sq ft"]);
+  const a = house("2 Elm St", 4845, 1850, { by: 1998, tv: 412300 });
+  const b = house("3 Elm St", 9690, 1850, { by: 2020, tv: 824600 });
+  const pair = receiptPair([zero, a, b]);
+  assert.equal(pair.low, a);
+  assert.equal(pair.high, b);
+});
+
+test("a receipt with no taxable value keeps the old sum", () => {
+  const rows = lines(receipt(house("1 Elm St", 4845, 1850, { by: 1998 }), year));
+  assert.deepEqual(rows.map(([k]) => k), ["Tax set in", "Tax on value", "÷ Size", "= Per sq ft"]);
+});
+
+test("the table carries taxable value and estimated worth", () => {
+  const x = house("1 Elm St", 4845, 1850, { by: 1998, tv: 412300, mkt: 1_640_000 });
+  const table = houseTable([x], null, year);
+  const text = table.textContent;
+  assert.ok(text.includes("Taxable value") && text.includes("Est. worth"));
+  assert.ok(text.includes("$412,300") && text.includes("~$1.6M"));
+});

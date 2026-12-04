@@ -13,7 +13,7 @@ CASES = json.loads((Path(__file__).parent / "fixtures/shard_cases.json").read_te
 
 
 def parcel(addr, house_no=1, center=(-118.25, 34.05), city="Pasadena", area="Pasadena", **props):
-    base = {"addr": addr, "kind": "h", "tax": 5000, "by": 1990}
+    base = {"addr": addr, "kind": "h", "tax": 5000, "tv": 420000, "by": 1990}
     return SimpleNamespace(props={**base, **props}, house_no=house_no, center=center, city=city, area=area)
 
 
@@ -35,11 +35,14 @@ class FindShard(unittest.TestCase):
 class Entry(unittest.TestCase):
     def test_drops_trailing_nones(self):
         e = entry(parcel("12 Elm St", blk="elm-st-0-even-91101"))
-        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, "Pasadena", "elm-st-0-even-91101", "h", 5000, 1990])
+        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, "Pasadena", "elm-st-0-even-91101", "h", 5000, 420000, 1990])
 
-    def test_exempt_nulls_tax_and_base_year(self):
+    def test_exempt_nulls_tax_taxable_value_and_base_year(self):
         e = entry(parcel("12 Elm St", ex=True, units=4, kind="a", area="Altadena"))
-        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, "Altadena", None, "a", None, None, None, 4])
+        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, "Altadena", None, "a", None, None, None, None, 4])
+
+    def test_taxable_value_follows_tax(self):
+        self.assertEqual(entry(parcel("12 Elm St"))[6:9], [5000, 420000, 1990])
 
     def test_area_is_the_fourth_field(self):
         self.assertEqual(entry(parcel("12 Elm St", area="Altadena"))[3], "Altadena")
@@ -51,13 +54,13 @@ class Entry(unittest.TestCase):
     def test_carries_no_estimate_reason(self):
         e = entry(parcel("12 Elm St", nq="built"))
         self.assertEqual(e[-1], "built")
-        self.assertIsNone(e[8])
+        self.assertIsNone(e[9])
 
-    def test_burned_is_the_twelfth_field(self):
+    def test_burned_is_the_thirteenth_field(self):
         e = entry(parcel("12 Elm St", kind="o", burned="Eaton"))
-        self.assertEqual(len(e), 12)
+        self.assertEqual(len(e), 13)
         self.assertEqual(e[-1], "Eaton")
-        self.assertEqual(e[8:11], [None, None, None])
+        self.assertEqual(e[9:12], [None, None, None])
 
     def test_label_without_city(self):
         self.assertEqual(entry(parcel("12 Elm St", city=""))[0], "12 Elm St")

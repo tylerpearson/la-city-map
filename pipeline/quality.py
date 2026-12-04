@@ -23,6 +23,11 @@ ASSESSED_FLOOR = 1000
 # that size), and its record lists at least ROOM_SQFT sq ft per bedroom and bathroom, or none.
 SIZE_TIMES, SIZE_EXCESS, ROOM_SQFT = 3, 5, 1000
 
+# "size", the other way: the house is under SMALL_TIMES the median size of its comps and its
+# estimate is under SMALL_VALUE of its own assessed value. Prop 13 keeps an assessment at or below
+# market, so the size on record is a fraction of the house (a guest house's or ADU's footage).
+SMALL_TIMES, SMALL_VALUE = 0.5, 0.5
+
 # "built": first assessed as new (base year within BUILT_YEARS of the year built, after the
 # region's year_floor) at
 # an excess of BUILT_EXCESS or more, net of the estimate's size bias. Prop 13 can't put a new
@@ -63,6 +68,8 @@ def reason(p, ratios, year_floor):
         return None
     if p.assessed < ASSESSED_FLOOR:
         return "assessed"
+    if props["sqft"] < SMALL_TIMES * p.comp_sqft and props["mkt"] < SMALL_VALUE * p.assessed:
+        return "size"
     by = props.get("by")
     if by is None or not ratios.get(by):
         return None

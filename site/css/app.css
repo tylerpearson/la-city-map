@@ -10,7 +10,7 @@
   --serif: "Young Serif", Georgia, serif;
   --sans: "Public Sans", system-ui, sans-serif;
   --rail-w: 340px;
-  --block-body-h: 354px; /* receipts and row; the panel adds its header (and the searched house) */
+  --block-body-h: 410px; /* receipts and row; the panel adds its header (and the searched house) */
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   --paper: #fffefb;
 }
@@ -238,7 +238,10 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--tooth)) 100%;
 }
 .receipt h3 { margin: 0 0 4px; font: 600 11.5px/1.35 var(--mono); color: var(--ink); text-transform: uppercase; letter-spacing: 0.02em; }
-.receipt .line { display: flex; justify-content: space-between; gap: 8px; }
+.receipt .line, .receipt .est { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.receipt .line span:last-child, .receipt .est span:last-child { margin-left: auto; }
+/* the estimate sits apart from the sum: it is not part of it */
+.receipt .est { margin-top: 6px; font-style: italic; }
 .receipt .total {
   display: flex; justify-content: space-between; align-items: baseline;
   margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--ink-3); color: var(--ink);
@@ -251,6 +254,10 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
 .table-wrap th, .table-wrap td { padding: 6px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--rule); }
 .table-wrap th:first-child { text-align: left; font-weight: 500; }
 .table-wrap thead th { position: sticky; top: 0; background: var(--surface); font-weight: 500; color: var(--ink-2); }
+/* the address stays in view while the row scrolls sideways */
+.table-wrap th:first-child { position: sticky; left: 0; background: var(--surface); }
+.table-wrap th:first-child::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 20px; background: var(--surface); }
+.table-wrap thead th:first-child { z-index: 1; }
 .table-wrap td { font-variant-numeric: tabular-nums; }
 .table-wrap tr.focus th, .table-wrap tr.focus td { font-weight: 700; }
 .row-wrap { position: relative; flex: 1; overflow-x: auto; overflow-y: hidden; padding: 0 12px; }
@@ -330,6 +337,9 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
   /* the multiple above, the two receipts side by side */
   .receipts { flex-wrap: wrap; gap: 8px 10px; padding: 12px 16px 14px; }
   .receipt { flex: 1 1 0; }
+  /* 23 characters to a line at 390 px: "Taxable value $9,999,999" stays on one; a longer value drops
+     under its label */
+  .receipt .paper { padding-left: 9px; padding-right: 9px; font-size: 10.5px; }
   .times { flex-basis: 100%; order: -1; text-align: left; font-size: 24px; }
   .times span { display: inline; margin-left: 6px; }
   .receipt .total { flex-direction: column; align-items: flex-start; gap: 2px; }

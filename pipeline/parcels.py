@@ -87,7 +87,9 @@ def from_record(rec, cfg, perimeters=None, center=None):
     burn = fire.burned(rec, center, perimeters) if perimeters and center else None
     sqft = 0 if burn else rec.sqft
     tax = round(rec.net_taxable * rec.rate)
-    props = {"kind": kind_of(rec, burn), "addr": address(rec), "by": rec.base_year, "tax": tax, "sqft": sqft,
+    # `tv` is the taxable value the rate is applied to, so tv × rate is tax. Not a tile prop.
+    props = {"kind": kind_of(rec, burn), "addr": address(rec), "by": rec.base_year, "tax": tax,
+             "tv": rec.net_taxable, "sqft": sqft,
              "yb": None if burn else rec.yb,
              "bd": None if burn else rec.beds, "ba": None if burn else rec.baths}
     if burn:

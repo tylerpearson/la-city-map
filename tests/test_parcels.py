@@ -132,6 +132,7 @@ class FromRow(unittest.TestCase):
     def test_house(self):
         p = from_row(house(), RATES)
         self.assertEqual(p.props["tax"], 3000)
+        self.assertEqual(p.props["tv"], 300000)  # netTaxableValue: tv × rate is tax
         self.assertEqual(p.props["tpsf"], 2.5)
         self.assertEqual(p.props["blk"], "lockhaven-ave-4800-odd-90041")
         self.assertNotIn("ex", p.props)
@@ -170,6 +171,7 @@ class FromRow(unittest.TestCase):
         self.assertIn("hox", parcels.TILE_PROPS)
         self.assertIn("nq", parcels.TILE_PROPS)
         self.assertIn("share", parcels.TILE_PROPS)
+        self.assertNotIn("tv", parcels.TILE_PROPS)  # in block house records and search only
 
 
 class RecordRules(unittest.TestCase):
@@ -187,7 +189,7 @@ class RecordRules(unittest.TestCase):
 
     def test_props_order(self):
         p = from_row(house(Roll_HomeOwnersExemp=7000, YearBuilt="1950", EffectiveYearBuilt="1990"))
-        self.assertEqual(list(p.props), ["kind", "addr", "by", "tax", "sqft", "yb", "bd", "ba", "tpsf", "hox",
+        self.assertEqual(list(p.props), ["kind", "addr", "by", "tax", "tv", "sqft", "yb", "bd", "ba", "tpsf", "hox",
                                          "blk", "remod"])
         self.assertTrue(p.props["remod"])
 

@@ -45,15 +45,15 @@ def label(parcel):
 
 
 def entry(p, area_name):
-    """[label, lon, lat, area, blockKey, kind, tax, by, mktTax, units, nq, burned], trailing nulls
-    dropped. `area` is `area_name` as given: a county stage writes the name, and the merge replaces
-    it with its index in index.json's "areas" (to_ids). An exempt parcel keeps its kind with tax and
-    by null."""
+    """[label, lon, lat, area, blockKey, kind, tax, tv, by, mktTax, units, nq, burned], trailing
+    nulls dropped. `area` is `area_name` as given: a county stage writes the name, and the merge replaces
+    it with its index in index.json's "areas" (to_ids). An exempt parcel keeps its kind with tax, tv
+    and by null."""
     props = p.props
     exempt = props.get("ex")
     lon, lat = p.center
     row = [label(p), round(lon, 6), round(lat, 6), area_name, props.get("blk"), props["kind"],
-           None if exempt else props["tax"], None if exempt else props["by"],
+           *((None, None, None) if exempt else (props["tax"], props["tv"], props["by"])),
            props.get("mktTax"), props.get("units"), props.get("nq"), props.get("burned")]
     return _trim(row)
 

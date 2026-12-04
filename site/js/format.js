@@ -14,6 +14,32 @@ export const estimate = (n) => (n == null ? "—" : `~${usd.format(Math.round(n 
 // estimate.
 export const newBuyerTax = (x) => (x.burned ? "Burned" : x.nq ? "Not estimated" : estimate(x.mktTax));
 
+// A house's estimated market value (the value behind its new buyer's tax), to two significant
+// figures, since a typical estimate misses by about a sixth: "~$310k", "~$1.6M", "~$34M". Like
+// newBuyerTax, it says why a house has none.
+export const worth = (x) => (x.burned ? "Burned" : x.nq ? "Not estimated" : x.mkt == null ? "—" : `~${roughMoney(x.mkt)}`);
+
+function roughMoney(n) {
+  const r = Number(n.toPrecision(2));
+  if (r >= 1e9) return `$${+(r / 1e9).toPrecision(2)}B`;
+  if (r >= 1e6) return `$${(r / 1e6).toFixed(r < 1e7 ? 1 : 0)}M`;
+  if (r >= 1e3) return `$${r / 1e3}k`;
+  return usd.format(r);
+}
+
+// The rate that turns a taxable value into its tax, to as few decimals (3 to 6) as make taxable
+// value × the shown rate come to the tax to the dollar: "1.1817%". None without a tax or a value.
+export function ratePct(tax, tv) {
+  if (!(tax > 0) || !(tv > 0)) return "—";
+  const pct = (100 * tax) / tv;
+  let shown;
+  for (let d = 3; d <= 6; d++) {
+    shown = pct.toFixed(d);
+    if (Math.round((tv * Number(shown)) / 100) === tax) break;
+  }
+  return `${shown}%`;
+}
+
 // The line a burned lot leads with: "Burned in the Eaton fire".
 export const burnedIn = (fire) => `Burned in the ${fire} fire`;
 

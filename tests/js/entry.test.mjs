@@ -25,3 +25,8 @@ test("an entry outside every area, or with its fields dropped, has none", () => 
   assert.equal(short.area, null);
   assert.equal(short.block, null);
 });
+
+test("parseEntry reads the taxable value after the tax", () => {
+  const e = parseEntry(["1 Elm St, Avalon", 0, 0, null, null, "a", 9035, 765000, 2021, null, 12], areas);
+  assert.deepEqual([e.tax, e.tv, e.by, e.units], [9035, 765000, 2021, 12]);
+});

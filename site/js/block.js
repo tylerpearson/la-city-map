@@ -1,11 +1,12 @@
 // "Same street, different bill": one side of a block. Two receipts set the standing houses with the
-// lowest and highest tax per square foot against each other, each worked as tax on value ÷ size;
+// lowest and highest tax per square foot against each other, each worked as taxable value × rate =
+// tax on value, ÷ size, with the house's estimated worth below;
 // the row below draws every house as a bar of its tax on value inside an outline of a new buyer's
 // tax. A burned lot (pipeline/fire.py) keeps its place in the row and table, in ash, but is never
 // compared. A table carries the same values.
 import { houseColor } from "./scales.js";
 import { scale } from "./legend.js";
-import { money, newBuyerTax, gapWords, perSqft, times, taxYear, blockTitle, count } from "./format.js";
+import { money, newBuyerTax, worth, ratePct, gapWords, perSqft, times, taxYear, blockTitle, count } from "./format.js";
 import { yearLabels } from "./regions.js";
 import { h, s } from "./dom.js";
 
@@ -95,12 +96,12 @@ function newcomerLine(block, region) {
 // standing houses, so a big house is never set against a small one on size alone. `ratio` is how
 // many times more the higher one pays per square foot. With fewer than two sized houses, the
 // lowest and highest bills, with no multiple. A house whose size on record is left out (no
-// `tpsf`) is not compared. Null with fewer than two standing houses: burned lots are never
-// compared.
+// `tpsf`), or with no tax on its value (see receipt), is not compared. Null with
+// fewer than two standing houses: burned lots are never compared.
 export function receiptPair(houses) {
   const up = standing(houses);
   if (up.length < 2) return null;
-  const sized = up.filter((x) => x.tpsf != null && x.tax != null && x.sqft > 0).sort((a, b) => rate(a) - rate(b));
+  const sized = up.filter((x) => x.tpsf != null && x.tax > 0 && x.sqft > 0).sort((a, b) => rate(a) - rate(b));
   if (sized.length >= 2) {
     const low = sized[0];
     const high = sized.at(-1);
@@ -110,24 +111,36 @@ export function receiptPair(houses) {
   return { low: byTax[0], high: byTax.at(-1), ratio: null };
 }
 
-// Each receipt works the sum the multiple compares: tax on value ÷ size = tax per square foot.
-function receipts(pair, year) {
-  if (!pair) return null;
-  const { low, high, ratio } = pair;
-  const line = (k, v) => h("div", { class: "line" }, h("span", {}, k), h("span", {}, v));
+// One receipt works the sum the multiple compares: taxable value × rate = tax on value, ÷ size =
+// tax per square foot. The rate is the house's own, tax ÷ taxable value, shown to as many decimals
+// as the sum needs to check to the dollar; a house with no tax on its value (a rate area that lists
+// no rate, or a value of a few dollars) has no sum to work. Below the total, the house's estimated
+// worth (pipeline/parcels.py MarketEstimator), rounded; a house with none has no such line. `year`
+// words a base year (taxYear).
+export function receipt(x, year) {
+  const line = (k, v, cls = "line") => h("div", { class: cls }, h("span", {}, k), h("span", {}, v));
+  const valued = x.tv > 0 && x.tax > 0;
   // The shadow sits on the outer box: the torn-edge mask on the paper would clip it.
-  const receipt = (x) => h("article", { class: "receipt" }, h("div", { class: "paper" },
+  return h("article", { class: "receipt" }, h("div", { class: "paper" },
     h("h3", {}, x.addr),
     line("Tax set in", year(x.by, true)),
-    line("Tax on value", money(x.tax)),
+    valued ? line("Taxable value", money(x.tv)) : null,
+    valued ? line("× Rate", ratePct(x.tax, x.tv)) : null,
+    line(valued ? "= Tax on value" : "Tax on value", money(x.tax)),
     line("÷ Size", `${count(x.sqft)} sq ft`),
     h("div", { class: "total" },
       h("span", {}, "= Per sq ft"),
-      h("strong", {}, x.tpsf != null && x.sqft > 0 ? perSqft(rate(x)) : "—"))));
+      h("strong", {}, x.tpsf != null && x.sqft > 0 ? perSqft(rate(x)) : "—")),
+    x.mkt != null && !x.nq && !x.burned ? line("Est. worth", worth(x), "est") : null));
+}
+
+function receipts(pair, year) {
+  if (!pair) return null;
+  const { low, high, ratio } = pair;
   return h("div", { class: "receipts" },
-    receipt(low),
+    receipt(low, year),
     ratio != null && low !== high ? h("div", { class: "times" }, times(ratio), h("span", {}, "more per sq ft")) : null,
-    low !== high ? receipt(high) : null);
+    low !== high ? receipt(high, year) : null);
 }
 
 // The searched house against its block: its tax, the typical tax of the block's standing houses
@@ -255,15 +268,18 @@ function tooltip(house, year) {
   ];
 }
 
-function houseTable(houses, focus, year) {
-  const cols = ["Address", "Tax on value", "New buyer's tax", "Tax set in", "Built", "Sq ft", "Homeowner's exemption"];
+export function houseTable(houses, focus, year) {
+  const cols = ["Address", "Taxable value", "Tax on value", "Est. worth", "New buyer's tax", "Tax set in", "Built", "Sq ft",
+    "Homeowner's exemption"];
   return h("div", { class: "table-wrap" },
     h("table", {},
       h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col" }, c)))),
       h("tbody", {}, houses.map((x) =>
         h("tr", { class: x.addr === focus ? "focus" : null },
           h("th", { scope: "row" }, x.addr),
+          h("td", {}, money(x.tv)),
           h("td", {}, money(x.tax)),
+          h("td", {}, worth(x)),
           h("td", {}, newBuyerTax(x)),
           h("td", {}, year(x.by)),
           h("td", {}, built(x)),

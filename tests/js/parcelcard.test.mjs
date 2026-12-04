@@ -11,3 +11,23 @@ test("the line under the address is the area, else the city, else nothing", () =
   assert.equal(city.getAttribute("class"), "area");
   assert.equal(placeLine({ addr: "1 Elm St" }), null);
 });
+
+import { renderParcel } from "../../site/js/parcelcard.js";
+import { la } from "./region_fixture.mjs";
+
+const card = (parcel) => {
+  const root = document.createElement("div");
+  root.dataset = {};
+  root.classList = { remove() {} };
+  renderParcel(root, parcel, { onClose: () => {}, region: la });
+  return root.textContent;
+};
+
+test("the card shows a parcel's taxable value before its tax", () => {
+  const text = card({ addr: "1 3rd Pl", kind: "a", tax: 9035, tv: 765000, by: 2021, units: 12 });
+  assert.ok(text.indexOf("Taxable value$765,000") < text.indexOf("Tax on value$9,035"));
+});
+
+test("an exempt parcel shows no taxable value", () => {
+  assert.ok(!card({ addr: "1 Church St", kind: "o" }).includes("Taxable value"));
+});

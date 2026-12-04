@@ -86,6 +86,28 @@ class Size(unittest.TestCase):
     def test_no_rooms_on_record_flagged(self):
         self.assertEqual(quality.reason(house(sqft=9000, excess=6.0, bd=None, ba=0), RATIOS, LA.year_floor), "size")
 
+    def test_fraction_of_house_on_record_flagged(self):
+        # 610 sq ft against comps of 2,197, assessed $27.23M, estimated at $1.09M: the size on
+        # record is a guest house's.
+        p = house(sqft=610, comp_sqft=2197.0, assessed=27_230_000)
+        p.props.update(mkt=1_090_000, mktTax=12_900, gap=11_900)
+        self.assertEqual(quality.reason(p, RATIOS, LA.year_floor), "size")
+        quality.flag([p] + cohort(1975), LA)
+        for key in ("mkt", "mktTax", "gap", "share", "tpsf"):
+            self.assertNotIn(key, p.props)
+        self.assertEqual(p.props["nq"], "size")
+
+    def test_small_house_priced_near_its_assessment_kept(self):
+        # Under half its comps' size, but its estimate is over half its assessed value.
+        p = house(sqft=700, comp_sqft=2000.0)
+        p.props["mkt"] = round(0.6 * ASSESSED)
+        self.assertIsNone(quality.reason(p, RATIOS, LA.year_floor))
+
+    def test_half_comps_size_or_more_kept(self):
+        p = house(sqft=1000, comp_sqft=2000.0)
+        p.props["mkt"] = round(0.3 * ASSESSED)
+        self.assertIsNone(quality.reason(p, RATIOS, LA.year_floor))
+
 
 class Built(unittest.TestCase):
     def test_price_restricted_new_house_flagged(self):
