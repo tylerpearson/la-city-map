@@ -192,6 +192,10 @@ def run_stage(county, bbox=None, store=None):
     by_pid = {pid: p for pid, p in by_pid.items() if pid in keys}  # only parcels with a shape
     if len(by_pid) >= MAX_PARCELS:
         raise SystemExit(f"{cfg.id}: {len(by_pid):,} parcels overflow the region's id range")
+    if bbox is None and len(by_pid) < cfg.min_parcels:
+        raise SystemExit(f"{cfg.id}: {len(by_pid):,} parcels have a shape, fewer than min_parcels "
+                         f"{cfg.min_parcels:,}. Check the fetch, or lower min_parcels in the county's config.py "
+                         "if the roll really shrank.")
     log(start, f"shapes: {len(by_pid):,} parcels have one")
     for p in by_pid.values():
         p.area = inputs.areas.at(p.center)

@@ -145,4 +145,5 @@ COUNTY = CountyConfig(
     census=CensusSource(state="06", county="075",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),
+    min_parcels=140_000,  # the 2026 build draws 154,174
 )

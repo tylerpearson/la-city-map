@@ -90,7 +90,7 @@ def square(x, y, d=0.0002):
 
 
 def make_config(cid, id_base):
-    return dataclasses.replace(LA, id=cid, name=cid.upper(), id_base=id_base, latitude=0.0)
+    return dataclasses.replace(LA, id=cid, name=cid.upper(), id_base=id_base, latitude=0.0, min_parcels=0)
 
 
 class Areas:
@@ -253,6 +253,12 @@ class StageAndMerge(unittest.TestCase):
         with self.assertRaises(SystemExit) as err:
             self.merged()
         self.assertIn("overlap", str(err.exception))
+
+    def test_a_full_stage_below_its_parcel_floor_stops(self):
+        short = County(dataclasses.replace(make_config("aa", 0), min_parcels=100), 0.0, "11111")
+        with patch("sys.stderr"), self.assertRaises(SystemExit) as err:
+            stage.run_stage(short)
+        self.assertIn("min_parcels", str(err.exception))
 
     def test_roll_year_mismatch_refused(self):
         bad = County(make_config("aa", 0), 0.0, "11111")
