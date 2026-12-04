@@ -269,10 +269,10 @@ def sale(i, ppsf=500.0, sqft=1000):
     return SimpleNamespace(sale_ppsf=ppsf, center=center, props={"sqft": sqft})
 
 
-def subject(by, sale_ppsf=None):
-    props = {"kind": "h", "by": by, "tax": 3000, "sqft": 1000}
+def subject(by, sale_ppsf=None, assessed=300_000, tv=300_000):
+    props = {"kind": "h", "by": by, "tax": 3000, "tv": tv, "sqft": 1000}
     return SimpleNamespace(props=props, center=(-118.199, 34.1005), rate=0.01, sale_ppsf=sale_ppsf,
-                           comp_sqft=None, comp_count=None)
+                           assessed=assessed, comp_sqft=None, comp_count=None)
 
 
 class Market(unittest.TestCase):
@@ -289,6 +289,28 @@ class Market(unittest.TestCase):
         self.assertEqual(p.props["mktTax"], 5000)
         self.assertEqual(p.props["gap"], 2000)
         self.assertEqual(p.props["share"], 60)  # round(100 * 3000 / 5000)
+
+    def test_exemption_carries_to_new_buyer(self):
+        p = subject(1980, tv=300_000 - 7_000)
+        self.est.apply(p)
+        self.assertEqual(p.props["mkt"], 500000)
+        self.assertEqual(p.props["mktTax"], round((500_000 - 7_000) * 0.01))
+        self.assertEqual(p.props["gap"], 1930)
+
+    def test_deduction_above_estimate(self):
+        p = subject(1980, assessed=900_000, tv=100_000)
+        self.est.apply(p)
+        self.assertEqual(p.props["mktTax"], 0)
+        self.assertNotIn("share", p.props)
+
+    def test_recent_sale_worth_is_assessed(self):
+        p = subject(LA.recent_sale_from, sale_ppsf=607.4, assessed=607_400, tv=600_400)
+        p.props["tax"] = 6004
+        self.est.apply(p)
+        self.assertEqual(p.props["mkt"], 607000)
+        self.assertEqual(p.props["mktTax"], 6004)
+        self.assertEqual(p.props["gap"], 0)
+        self.assertEqual(p.props["share"], 100)
 
     def test_share_rounds(self):
         p = subject(1980)

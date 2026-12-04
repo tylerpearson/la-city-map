@@ -181,13 +181,14 @@ class MarketEstimator:
     def apply(self, parcel):
         """Add the market value, the bill at that value, the gap and the share (tax as a percent of
         the bill at market) to a comparable house. A house whose tax was set by a recent sale at
-        market already pays about a new buyer's tax: its own taxable value is the market value,
-        its gap is 0 and its share 100."""
+        market already pays a new buyer's tax: its market value is its assessed value, its gap is 0
+        and its share 100. Every new buyer's tax is the market value less the house's own exemptions
+        (assessed - tv), times its rate."""
         props = parcel.props
         if props["kind"] != "h" or not parcel.center or parcel.rate <= 0:  # a few rate areas list no rate
             return
         if parcel.sale_ppsf is not None:
-            props["mkt"] = int(round(props["tax"] / parcel.rate, -3))
+            props["mkt"] = int(round(parcel.assessed, -3))
             props["mktTax"], props["gap"] = props["tax"], 0
         else:
             comps = self.comps(parcel.center)
@@ -195,7 +196,8 @@ class MarketEstimator:
                 return
             ppsf, parcel.comp_sqft, parcel.comp_count = comps
             props["mkt"] = int(round(ppsf * props["sqft"], -3))
-            props["mktTax"] = round(props["mkt"] * parcel.rate)
+            exempt = parcel.assessed - props["tv"]  # the roll's exemptions net of fixtures; a new owner gets the same
+            props["mktTax"] = round(max(0, props["mkt"] - exempt) * parcel.rate)
             props["gap"] = props["mktTax"] - props["tax"]
         if props["mktTax"] > 0:
             props["share"] = round(100 * props["tax"] / props["mktTax"])
