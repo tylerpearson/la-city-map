@@ -57,6 +57,14 @@ export function findBlock(blocks, key) {
 
 const optional = (url) => getJSON(url).catch(() => null);
 
+// The PMTiles archives of one build: R2 holds each build's under data/v/<build id>/, so the code,
+// JSON and tiles a deploy switches always match (docs/county-architecture.md "Hosting").
+export function tileUrls(dataDir, build) {
+  if (!build?.id) throw new Error("meta.json has no build id");
+  const dir = `${dataDir}/v/${encodeURIComponent(build.id)}`;
+  return { parcelsIndex: `${dataDir}/parcels/index.json`, parcelsDir: `${dir}/parcels`, cellsUrl: `${dir}/cells.pmtiles` };
+}
+
 export async function loadData({ dataDir = "data", contentDir = "content" } = {}) {
   const [meta, searchIndex, regionsJson, fairness] = await Promise.all([
     getJSON(`${dataDir}/meta.json`),
@@ -98,5 +106,6 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
       .map((e) => [e.lon, e.lat]);
   };
 
-  return { meta, regions, areas: searchIndex.areas ?? [], block, blockPoints, searchEntries };
+  return { meta, regions, tiles: tileUrls(dataDir, meta.build), areas: searchIndex.areas ?? [], block, blockPoints,
+    searchEntries };
 }

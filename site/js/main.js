@@ -160,8 +160,7 @@ async function blockCenter(key) {
 // ---------- map events ----------
 
 map?.on("load", () => {
-  addLayers(map, { parcelsDir: "data/parcels", cellsUrl: "data/cells.pmtiles", tractsUrl: "data/tracts.geojson",
-    regions });
+  addLayers(map, { ...data.tiles, tractsUrl: "data/tracts.geojson", regions });
   render(map, store.get());
   syncLevel(map, store);
   onFeatureHover(map, showMapTip);

@@ -1,7 +1,8 @@
 """split_tiles: regional ancestor and tile bounds."""
+import json
 import unittest
 
-from tests import _path  # noqa: F401
+from tests._path import ROOT
 import split_tiles
 
 
@@ -18,6 +19,13 @@ class RegionOf(unittest.TestCase):
         shift = 15 - split_tiles.REGION_ZOOM
         x, y = (351 << shift) + 3, (817 << shift) + (1 << shift) - 1
         self.assertEqual(split_tiles.region_of(15, x, tms(15, y)), (351, 817))
+
+    def test_shared_fixture(self):
+        # The same rows test site/js/tiles.js archiveKey, which takes an XYZ y.
+        rows = json.loads((ROOT / "tests/fixtures/archive_keys.json").read_text())
+        for z, x, y, name in rows:
+            rx, ry = map(int, name.split("-"))
+            self.assertEqual(split_tiles.region_of(z, x, tms(z, y)), (rx, ry), (z, x, y))
 
 
 class TileBounds(unittest.TestCase):
