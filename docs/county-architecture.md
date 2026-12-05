@@ -598,11 +598,13 @@ The gate (`tools/check_build.py`, run by `tools/deploy.sh`) refuses unless `meta
 - each region's figures in `meta.regions` fall inside `PLAUSIBLE` in `tools/check_build.py`: rate,
   priced, paidShare, comps, over, noEstimate, premium, billRise and meanValue;
 - block files sit in a region's directory and hold only `blocks.FACE_KEYS` and
-  `blocks.HOUSE_PROPS`, search entries at most `search_index.ENTRY_FIELDS`, and no public value is
+  `blocks.HOUSE_PROPS`, search entries at most `search_index.ENTRY_FIELDS`, and no public value
+  (block files, search shards, and the tile props in each `data/build/<id>/parcels.ndjson`) is
   shaped like a parcel number: a string holding its county's `CountyConfig.pid_shape` (LA
   1234-567-890, SD 123-456-78-90, SB 0123-456-78(-0-000), CC and Sonoma 123-456-789, SJ
-  123-456-78, SF block and lot; dashes optional), or, anywhere nested, an integer of 8 digits or
-  more outside the dollar fields (`tax`, `tv`, `mktTax`, `gap`);
+  123-456-78, SF block and lot; dashes optional, with no digit on either side), a block key or
+  `blk` slug holding one whole or with every dash, or, anywhere nested, an integer of 8 digits or
+  more outside `parcels.DOLLAR_PROPS` (`tax`, `tv`, `mkt`, `mktTax`, `gap`);
 - a county with `counties/<id>/validate.py` has a `data/build/<id>/validation.json` for the
   deployed stage with every check true.
 

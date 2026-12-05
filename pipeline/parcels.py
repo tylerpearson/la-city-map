@@ -18,6 +18,11 @@ TILE_PROPS = ("kind", "addr", "by", "tax", "tpsf", "gap", "blk", "ex", "units", 
 # quality.flag. `share` is tax as a percent of mktTax.
 ESTIMATE_KEYS = ("mkt", "mktTax", "gap", "share")
 
+# The props in whole dollars, wherever they are published (tiles, blocks.HOUSE_PROPS,
+# search_index.ENTRY_FIELDS). A large building's runs to 10 digits, so tools/check_build.py
+# exempts these, and only these, from reading a long integer as a parcel number.
+DOLLAR_PROPS = ("tax", "tv", "mkt", "mktTax", "gap")
+
 KINDS_BY_GROUP = {"res_income": "a", "ci": "c"}
 
 

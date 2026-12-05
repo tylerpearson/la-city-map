@@ -47,6 +47,9 @@ class Gate(unittest.TestCase):
         site = Path(self._tmp.name)
         self.build = site / "build"
         (self.build / "sf").mkdir(parents=True)
+        (self.build / "la").mkdir()
+        self.write_tiles("la", [{"addr": "1 Elm St", "tax": 900, "rg": "la"}])
+        self.write_tiles("sf", [{"addr": "1 Pine St", "rg": "sf"}])
         self.validate({"build": "S1", "checks": {"levyPct": True}})
         self.data = site / "data"
         self.content = site / "content"
@@ -89,6 +92,12 @@ class Gate(unittest.TestCase):
         """Rewrite meta.json without making it newer than the files built after it."""
         self.write("meta.json", meta)
         os.utime(self.data / "meta.json", (1, 1))
+
+    def write_tiles(self, rid, props):
+        """The region's parcels.ndjson, one Feature per props."""
+        (self.build / rid / "parcels.ndjson").write_text("".join(
+            json.dumps({"type": "Feature", "id": i, "geometry": None, "properties": p}) + "\n"
+            for i, p in enumerate(props, 1)))
 
     def validate(self, report):
         (self.build / "sf" / "validation.json").write_text(json.dumps(report))
@@ -241,27 +250,67 @@ class Gate(unittest.TestCase):
                 "sj": ("123-456-78", "12345678")}
         self.assertEqual(set(pids), set(check_build.counties.REGISTRY))
         for rid, shapes in pids.items():
-            pattern = check_build.pid_pattern([rid])
+            pattern = check_build.parcel_shapes([rid])
             for pid in shapes:
                 with self.subTest(rid=rid, pid=pid):
                     self.assertTrue(check_build.parcel_shaped("addr", f"10 Elm St #{pid}", pattern))
                     self.assertTrue(check_build.parcel_shaped("addr", pid, pattern))
 
     def test_legit_strings_pass(self):
-        every = check_build.pid_pattern(check_build.counties.REGISTRY)
+        every = check_build.parcel_shapes(check_build.counties.REGISTRY)
         for text in ("12345 Ventura Blvd, Los Angeles", "1640 Chase Ln B, El Cajon", "92020-8306",
-                     "n-elm-st-12300-even-91709", "hwy-395-12300-odd-92301", "2024-01-15",
-                     "1 1/2 Main St", "Near Fontana", "123456 Rd 7"):
+                     "2024-01-15", "1 1/2 Main St", "Near Fontana", "123456 Rd 7"):
             with self.subTest(text=text):
                 self.assertFalse(check_build.parcel_shaped("addr", text, every))
 
+    def test_legit_slugs_pass(self):
+        # A street number then the hundred: San Joaquin's 3-3-2 reads "395-12300" as a mixed form.
+        every = check_build.parcel_shapes(check_build.counties.REGISTRY)
+        for slug in ("n-elm-st-12300-even-91709", "hwy-395-12300-odd-92301", "21st-st-3400-even-94110"):
+            with self.subTest(slug=slug):
+                self.assertFalse(every.in_slug(slug))
+                self.assertFalse(check_build.parcel_shaped("blk", slug, every))
+
+    def test_parcel_number_after_a_hyphen(self):
+        la = check_build.parcel_shapes(["la"])
+        for text in ("APN-1234-567-890", "foo-1234567890", "12-1234-567-890"):
+            with self.subTest(text=text):
+                self.assertTrue(check_build.parcel_shaped("addr", text, la))
+        for slug in ("apn-1234-567-890", "foo-1234567890-odd-90001", "12-1234-567-890"):
+            with self.subTest(slug=slug):
+                self.assertTrue(check_build.parcel_shaped("blk", slug, la))
+
+    def test_parcel_number_in_a_block_key_or_label(self):
+        key = "apn-1234-567-890-st-100-even-90001"
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la"}, key: {"rg": "la"}})
+        self.assertRefused("blocks/la/90001.json: a parcel-number-shaped block key")
+        self.assertFalse(any("1234" in e for e in self.errors()))
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la"}})
+        self.write("search/elm.json", [["100 Apn-1234-567-890 St", 0, 0, 0]])
+        self.assertRefused("search/elm.json: a parcel-number-shaped value in an entry")
+        self.write("search/elm.json", [["100 Elm St", 0, 0, 0, None, key]])
+        self.assertRefused("search/elm.json: a parcel-number-shaped value in an entry")
+
+    def test_parcel_number_in_a_tile_prop(self):
+        self.write_tiles("la", [{"addr": "1 Elm St", "rg": "la"}, {"addr": "Elm St #1234-567-890", "rg": "la"}])
+        self.assertRefused("la parcels.ndjson line 2: a parcel-number-shaped tile prop")
+        self.assertFalse(any("1234" in e for e in self.errors()))
+        self.write_tiles("la", [{"addr": "Elm St", "units": 12345678, "rg": "la"}])
+        self.assertRefused("la parcels.ndjson line 1")
+        self.write_tiles("la", [{"addr": "Elm St", "tax": 12_345_678, "gap": 10_000_000, "rg": "la"}])
+        self.assertNotRefused("parcels.ndjson")
+
+    def test_tiles_must_be_there_to_check(self):
+        (self.build / "la" / "parcels.ndjson").unlink()
+        self.assertRefused("no la parcels.ndjson in")
+
     def test_a_number_is_checked_by_its_own_countys_shape(self):
         # An eight-digit unit number reads as an SJ parcel number, not an LA one.
-        self.assertFalse(check_build.parcel_shaped("addr", "1 Mayfield Ave #12345678", check_build.pid_pattern(["la"])))
-        self.assertTrue(check_build.parcel_shaped("addr", "1 Mayfield Ave #12345678", check_build.pid_pattern(["sj"])))
+        self.assertFalse(check_build.parcel_shaped("addr", "1 Mayfield Ave #12345678", check_build.parcel_shapes(["la"])))
+        self.assertTrue(check_build.parcel_shaped("addr", "1 Mayfield Ave #12345678", check_build.parcel_shapes(["sj"])))
 
     def test_long_integers_outside_dollar_fields(self):
-        la = check_build.pid_pattern(["la"])
+        la = check_build.parcel_shapes(["la"])
         self.assertTrue(check_build.parcel_shaped("sqft", 4982603900, la))
         self.assertTrue(check_build.parcel_shaped(None, 12345678, la))
         self.assertFalse(check_build.parcel_shaped("tv", 1_990_702_332, la))  # a tower's taxable value
@@ -269,6 +318,14 @@ class Gate(unittest.TestCase):
         self.assertFalse(check_build.parcel_shaped("hundred", 41700, la))
         self.assertFalse(check_build.parcel_shaped("lon", -118.123456, la))
         self.assertFalse(check_build.parcel_shaped("hox", True, la))
+        self.assertFalse(check_build.parcel_shaped("mkt", 13_251_000, la))  # a $13M house
+        self.assertTrue(check_build.parcel_shaped("units", 12_345_678, la))
+        self.assertTrue(check_build.parcel_shaped("by", 12_345_678, la))
+
+    def test_every_published_dollar_prop_is_exempt(self):
+        # The dollar props each schema publishes; anything else in whole dollars must join them.
+        published = set(check_build.blocks.HOUSE_PROPS) | set(check_build.search_index.ENTRY_FIELDS)
+        self.assertEqual(published & {"tax", "tv", "mkt", "mktTax", "gap"}, set(check_build.parcels.DOLLAR_PROPS))
 
     def test_nested_and_integer_parcel_numbers_are_refused(self):
         self.write("blocks/la/90001.json", {STOP: {"rg": "la", "premium": {"new": 1.0, "old": [4982603900]}}})
@@ -280,8 +337,9 @@ class Gate(unittest.TestCase):
         self.assertRefused("search/elm.json: a parcel-number-shaped value in an entry")
 
     def test_large_dollar_values_pass(self):
-        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1 Elm St", "tv": 1_990_702_332,
-                                                                            "tax": 23_000_000, "gap": 10_000_000}]}})
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "houses": [
+            {"addr": "1 Elm St", "tv": 1_990_702_332, "tax": 23_000_000, "gap": 10_000_000},
+            {"addr": "100 N Hudson Ave", "tv": 2_400_000, "mkt": 13_251_000, "mktTax": 160_000}]}})
         self.write("search/elm.json", [["1 Elm Tower, Los Angeles", -118.25, 34.05, 0, 3, None, "c", 23_000_000,
                                          1_990_702_332, 2019, 25_000_000]])
         self.assertEqual(self.check(), ([], []))
@@ -381,7 +439,7 @@ class Gate(unittest.TestCase):
         self.assertRefused("sf validation failed: pidScanClean")
 
     def test_a_county_without_validate_needs_no_validation(self):
-        self.assertFalse((self.build / "la").exists())
+        self.assertFalse((self.build / "la" / "validation.json").exists())
         self.assertNotRefused("la validation")
 
 
