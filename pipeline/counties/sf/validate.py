@@ -10,6 +10,7 @@ its numbers rather than tuned around.
 import argparse
 import json
 import random
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -75,13 +76,17 @@ def masked(h):
     return {y: (land, imp, 0) for y, (land, imp, _) in h.items()}
 
 
-# The roll writes block and lot with a space ("0001 001").
-SCAN_SHAPE = r"[0-9]{4} ?[0-9]{3}[A-Z]?"
+# Block and lot, each with a letter on some ("0047C001"); the roll writes them with a space
+# ("0001 001", "0047C 001").
+BLOCK_LOT = re.compile(r"([0-9]{4}[A-Z]?)([0-9]{3}[A-Z]?)")
+SCAN_SHAPE = r"[0-9]{4}[A-Z]? ?[0-9]{3}[A-Z]?"
 
 
 def spellings(pid):
-    """A roll parcel number as "0001001" and as the roll's "0001 001"."""
-    return pid, f"{pid[:4]} {pid[4:]}"
+    """A roll parcel number as "0001001" and as the roll's "0001 001", the block with its letter
+    ("0047C 001")."""
+    m = BLOCK_LOT.fullmatch(pid)
+    return (pid, f"{m[1]} {m[2]}") if m else (pid,)
 
 
 def situs_agreement(current, seed):

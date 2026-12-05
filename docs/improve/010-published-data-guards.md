@@ -75,8 +75,9 @@ per region, by the owner.
   dropped. There is no named constant for the field list.
 - `pipeline/counties/sf/validate.py` — writes `data/build/sf/validation.json` with
   `"build"` (the SF stage id) and `"checks"` (bools incl. `levyPct`, `pidScanClean`; lines
-  291–298) and exits 1 on a miss. `pid_scan` (118–143) searches every SF stage output for 1,000
-  real roll parcel numbers. README.md:22 lists it as a manual step; deploy does not require it.
+  291–298) and exits 1 on a miss. `pid_scan` (then lines 118–143; now
+  `pipeline/validation.pid_scan`, called with SF's spellings) searches every SF stage output for
+  1,000 real roll parcel numbers. README.md:22 lists it as a manual step; deploy does not require it.
 - `pipeline/counties/__init__.py` — `REGISTRY = ("la", "sf")`; a county is the package
   `counties/<id>/`. Only `sf` has a `validate.py` today.
 - `pipeline/config.py` — `BUILD_DIR = "data/build"`; `REGIONS = ("la", "sf")`.
@@ -99,8 +100,8 @@ area names):
 - LA AIN form `(?<![0-9])[0-9]{4}-?[0-9]{3}-?[0-9]{3}(?![0-9])`: **0 hits**.
 - SF blklot form (7 digits plus optional letter): 3 false positives, all real LA addresses
   (`... Gale Avenue #0000000B`, `... Golden State Hwy -2102202`). So the gate scans only the AIN
-  form; SF parcel numbers stay with `validate.py`'s exact `pid_scan`, which the gate will now
-  require.
+  form; SF parcel numbers stay with the exact `pid_scan` (now `pipeline/validation.pid_scan`),
+  which the gate will now require.
 
 Region ratios in `meta.json` (`meta.regions[]`, written by `pipeline/stage.py:249-261`; the merge
 copies them, no change needed):

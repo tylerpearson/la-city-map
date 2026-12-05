@@ -1,6 +1,6 @@
 """Helpers every county's validate.py shares: percentages, deciles, reading a stage's ndjson, the
-non-market sale histogram and the scan of a stage's outputs for parcel numbers. What a county checks, and against which published figures, stays
-in its own counties/<id>/validate.py."""
+non-market sale histogram and the scan of a stage's outputs for parcel numbers. What a county
+checks, and against which published figures, stays in its own counties/<id>/validate.py."""
 import json
 import random
 import re
@@ -59,8 +59,10 @@ _BEFORE, _AFTER = r"(?<![0-9A-Za-z.])", r"(?![0-9A-Za-z])"
 
 def _json_number(text, start, end):
     """Whether text[start:end] sits where a JSON array or object holds a value: after ":", "," or
-    "[" and before ",", "]" or "}", whitespace aside."""
+    "[" and before ",", "]" or "}", whitespace and a minus sign aside."""
     i, j = start - 1, end
+    if i >= 0 and text[i] == "-":
+        i -= 1
     while i >= 0 and text[i].isspace():
         i -= 1
     while j < len(text) and text[j].isspace():
