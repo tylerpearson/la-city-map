@@ -59,18 +59,28 @@ facts reach the shared code in two ways: per record (`RollRecord`) and per regio
 | `id_base` (`counties.ID_BASE`) | 0 | 300M | 400M | 100M | 800M | 600M | 700M |
 | `buckets` (`billByYear`, contiguous 0–9999) | ≤1975 … 2020s | ≤2000 … 2022+ | ≤1975 … 2020s | ≤2007 … 2023+ | ≤1975 … 2020s | ≤1988 … 2020s | ≤2008 … 2024+ |
 | `non_market_share` | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 |
+| `non_market_hox_share` (default 0: off) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `census` (06 / county) | 037 | 073 | 071 | 075 | 013 | 097 | 077 |
 | `min_parcels` (a full stage with fewer drawn parcels stops) | 2,000,000 | 700,000 | 780,000 | 140,000 | 350,000 | 170,000 | 230,000 |
 | `pid_shape` (the deploy gate's parcel number) | 1234-567-890 | 123-456-78-90 | 0123-456-78(-0-000) | block-lot | 123-456-789 | 123-456-789 | 123-456-78 |
 
-**`RollRecord`**: one per roll row, in a deterministic order. `pid` is the roll's parcel id
-(AIN, SF parcel number). It never reaches an output. The shared rules read only these fields:
+**`RollRecord`**: one per roll row, in a deterministic order, as raw facts. `pid` is the roll's
+parcel id (AIN, SF parcel number). It never reaches an output. Base years follow the roll-year
+convention (`boe.base_year_of`: July to December counts toward the next year) and are None when
+unknown, never 0. The shared rules (`parcels.py`) read only these fields:
 
-- comparable house: `house_use and sqft > 400 and imp > 0 and not re_exempt and (units or 1) <= 1`,
-  and not burned;
+- exemption state (`ex`, `parcels.exempt_state`): `true` (exempt) when `not taxable`, or
+  `net_taxable <= 0` with `land + imp > 0`; else `"may"` (may be exempt) when `exempt_unknown` or
+  `rate <= 0`; else none. `re_exempt` is a fact only and decides nothing;
+- comparable house: `house_use and sqft > 400 and imp > 0`, no exemption state,
+  `(units or 1) <= 1`, and not burned;
 - kind: comparable house `h`, else `res_income` → `a`, `ci` → `c`, else `o`;
-- exempt (`ex`): `not taxable or re_exempt`; tax: `round(net_taxable × rate)`;
-- recent sale at market (a comp): kind `h`, `base_year >= recent_sale_from` and `market_reset`;
+- tax: `round(net_taxable × rate)`; null, with `tv`, when may be exempt;
+- shown year (`by`, `parcels.shown_year`): `imp_base_year` when later than `base_year` and
+  `imp >= land`, else `base_year`; held year (`Parcel.held_year`, `parcels.held_year`): the two
+  weighted by `land` and `imp`, rounded, for every year bucket and long-held test;
+- recent sale at market (a comp): kind `h`, `base_year >= recent_sale_from` (the land's, never
+  the improvements') and `market_reset`;
 - remodeled: `eff_yb > yb + 10`;
 - had a building (fire): `use_group` sfr, condo or res_income, or ci with `sqft > 0`;
 - public id order: `(street, house_no or 0, pid)`, on the situs strings as the roll has them.
@@ -919,3 +929,32 @@ new `regions`. A pick takes its region from it, never from its point.
 
 **Feature ids** come from `counties.ID_BASE`; each new county has a parcel floor (`min_parcels`)
 and a parcel number shape (`pid_shape`) for the deploy gate.
+
+## Additions (round 10: accuracy, `DATA_VERSION` 10)
+
+**Exemption state.** A parcel is exempt only when nothing on it is taxable (`exempt_state` above):
+a partly exempt house (a disabled veteran's) is a house with its real tax, and its new buyer's tax
+nets its own exemptions as before. `RollRecord.exempt_unknown` (default false) marks a parcel the
+roll taxes but whose exemption it gives no amount for, or whose use is usually wholly exempt
+(San Diego's 7xx institutional codes, San Joaquin's exemption codes other than the homeowner's).
+Such a parcel, and one in a rate area that levies nothing, has `ex: "may"`, no `tax` or `tv`, and
+stays out of the house set, `byKind`, cells' years and tax per sq ft. The map tip and parcel card
+read "May be exempt".
+
+**Years.** `RollRecord.imp_base_year` (default None; LA's `Roll_ImpBaseYear`). `by` is the shown
+year and `Parcel.held_year` the value-weighted one (above): `billByYear`, `byKind.prePct`, cell
+`by` and `pre`, and the block premium's old group read `held_year`. `boe.base_year_of(date)` turns a
+dated change of ownership into its roll base year; every county that dates a sale uses it.
+
+**Non-market test.** `CountyConfig.non_market_hox_share` (default 0, off): a recent base year
+under it that holds the homeowner's exemption is not a sale at market, beside `non_market_share`.
+`MarketEstimator.ratio` judges a sale against its nearest other sales when there are at least
+`COMPS_MIN`; `is_non_market(ratio, hox)` applies both shares. `validation.non_market_ratios`
+reports `hoxShare` and counts in `below` what the test drops.
+
+**Comps.** Every comp lies within `config.COMPS_REACH_KM` (2.0) of the house. A house with no sale
+in reach gets `comp_count` 0 and `nq: "comps"`, like one with 1 to 4.
+
+**meta.json:** `quality` gains `fewComps` (houses still priced from fewer than `COMPS_K` sales).
+The gate's `noEstimate` counts only `quality.REASONS`. **Tiles:** `ex` is `true` or `"may"`.
+**Search entries** gain `ex` (index 14, last). **Blocks, cells:** same fields.
