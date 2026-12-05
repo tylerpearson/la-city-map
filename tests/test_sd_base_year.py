@@ -2,6 +2,7 @@
 curve, each branch of the estimate and the local value level, on synthetic numbers."""
 import math
 import unittest
+import unittest.mock
 
 from tests import _path  # noqa: F401
 import boe
@@ -17,8 +18,28 @@ class DocYear(unittest.TestCase):
     def test_century(self):
         self.assertEqual([by.doc_year(t) for t in ("072020", "011599", "123126", "010127")], [2020, 1999, 2026, 1927])
 
+    def test_month(self):
+        self.assertEqual(by.doc_date("072020"), by.DocDate(2020, 7))
+
     def test_blank(self):
         self.assertEqual([by.doc_year(t) for t in ("000000", "", None, "  ", "12345")], [None] * 5)
+
+
+class ShownYear(unittest.TestCase):
+    def test_deed_year_follows_the_roll(self):
+        est = by.Estimate(2020, "doc")
+        self.assertEqual(by.shown_year(est, by.DocDate(2020, 6), ODD), 2020)
+        self.assertEqual(by.shown_year(est, by.DocDate(2020, 7), ODD), 2021)  # July to December: the next
+        self.assertEqual(by.shown_year(by.Estimate(2020, "priced"), by.DocDate(2020, 12), ODD), 2021)
+
+    def test_trail_reads_its_chain(self):
+        # First factored at the next lien date: base year 2010; one later: 2011.
+        self.assertEqual(by.shown_year(by.Estimate(2010, "trail"), by.DocDate(2024, 3), trended(430_000, 2010)), 2010)
+        self.assertEqual(by.shown_year(by.Estimate(2010, "trail"), None, trended(430_000, 2010, skip=1)), 2011)
+
+    def test_value_year_and_floor(self):
+        self.assertEqual(by.shown_year(by.Estimate(2012, "value"), by.DocDate(2024, 9), ODD), 2012)
+        self.assertEqual(by.shown_year(by.Estimate(by.FLOOR, "doc"), by.DocDate(by.FLOOR, 3), ODD), by.FLOOR)
 
 
 class Curve(unittest.TestCase):
@@ -68,16 +89,17 @@ class Priced(unittest.TestCase):
 
     def test_factors_cover_the_chain(self):
         self.assertLessEqual(set(range(by.FLOOR + 1, by.ROLL_LIEN + 1)), set(boe.FACTORS))
-        self.assertEqual(by.chain(2025), [(1, 1.02), (0, 1.0)])
+        self.assertEqual(by.chain(2025), [(2025, 1, 1.02), (2026, 0, 1.0)])
 
 
 class Estimate(unittest.TestCase):
     def test_sale_that_fits_is_its_year(self):
         est = by.estimate(2005, "1", 0.9, CURVE, ODD)
         self.assertEqual(est, by.Estimate(2005, "doc"))
-        self.assertTrue(by.market_reset(est, 1, ODD))   # no price test before PRICED_YEARS
-        self.assertTrue(by.market_reset(est, 5, ODD))   # joint tenants: the whole parcel
-        self.assertFalse(by.market_reset(est, 2, ODD))  # multiple interests
+        self.assertTrue(by.market_reset(est, 1, ODD, "1"))   # no price test before PRICED_YEARS
+        self.assertTrue(by.market_reset(est, 5, ODD, "1"))   # joint tenants: the whole parcel
+        self.assertFalse(by.market_reset(est, 2, ODD, "1"))  # multiple interests
+        self.assertFalse(by.market_reset(est, 1, ODD, by.FORECLOSURE))  # dated, but not at market
 
     def test_sale_fit_by_era(self):
         self.assertEqual([by.sale_fit(y) for y in (2001, 2007, 2008, 2013, 2020, 2023, 2024, 2025)],
@@ -97,13 +119,13 @@ class Estimate(unittest.TestCase):
         self.assertEqual(by.estimate(2024, "1", 0.75, CURVE, ODD).src, "value")               # neither test
         est = by.estimate(2024, "1", 1.3, CURVE, ODD)  # at market but no price: a year, not a comp
         self.assertEqual(est, by.Estimate(2024, "doc"))
-        self.assertFalse(by.market_reset(est, 1, ODD))
-        self.assertTrue(by.market_reset(by.estimate(2024, "1", 1.3, CURVE, PRICE), 1, PRICE))
+        self.assertFalse(by.market_reset(est, 1, ODD, "1"))
+        self.assertTrue(by.market_reset(by.estimate(2024, "1", 1.3, CURVE, PRICE), 1, PRICE, "1"))
 
     def test_sale_far_below_its_year_is_dated_by_value(self):
         est = by.estimate(2024, "1", 0.37, CURVE, PRICE)
         self.assertEqual(est, by.Estimate(2000, "value"))
-        self.assertFalse(by.market_reset(est, 1, PRICE))
+        self.assertFalse(by.market_reset(est, 1, PRICE, "1"))
 
     def test_quitclaim_is_before_the_document_unless_priced_that_year(self):
         est = by.estimate(2024, "2", 1.15, CURVE, ODD)
@@ -112,22 +134,70 @@ class Estimate(unittest.TestCase):
         # Priced for its own year: a buyer added a spouse or a trust soon after buying.
         est = by.estimate(2024, "2", 1.15, CURVE, PRICE)
         self.assertEqual(est, by.Estimate(2024, "priced"))
-        self.assertFalse(by.market_reset(est, 1, PRICE))  # a sale, but not on a deed: no comp
+        self.assertFalse(by.market_reset(est, 1, PRICE, "2"))  # a sale, but not on a deed: no comp
         self.assertEqual([by.transfer_fit(y) for y in (2008, 2019, 2020, 2024)], [0.85, 0.85, 0.75, 0.65])
         # Priced but under TRANSFER_FIT: an older base carried over, as when unpriced.
         self.assertEqual(by.estimate(2024, "2", 0.7, CURVE, PRICE), by.Estimate(2015, "value"))  # 0.61 of 2024
 
     def test_old_document_is_the_floor(self):
         self.assertEqual(by.estimate(1987, "2", None, CURVE, ODD), by.Estimate(by.FLOOR, "old"))
-        self.assertEqual(by.base_year(by.Estimate(by.FLOOR, "old")), COUNTY.year_floor)
+        self.assertEqual(by.shown_year(by.Estimate(by.FLOOR, "old"), by.DocDate(1987, 3), ODD), COUNTY.year_floor)
 
     def test_document_after_the_lien_date_is_only_a_bound(self):
-        est = by.estimate(2026, "1", 1.15, CURVE, PRICE)
+        est = by.estimate(2026, "1", 1.15, CURVE, ODD)
         self.assertEqual(est, by.Estimate(2025, "value"))
+
+    def test_sale_recorded_after_the_lien_date_already_enrolled(self):
+        est = by.estimate(2026, "1", 1.15, CURVE, 1_400_000)  # a round price, no factor
+        self.assertEqual(est, by.Estimate(by.RECORDED, "doc"))
+        self.assertEqual(by.shown_year(est, by.DocDate(2026, 3), 1_400_000), 2026)
+        self.assertEqual(by.shown_year(est, by.DocDate(2026, 8), 1_400_000), 2027)  # July on: the next
+        self.assertTrue(by.market_reset(est, 1, 1_400_000, "1"))
+        # Not a sale deed: a 2025 sale enrolled unfactored, then a transfer: its trail, capped.
+        self.assertEqual(by.estimate(2026, "2", 1.15, CURVE, 1_400_000), by.Estimate(by.LAST, "trail"))
+        self.assertFalse(by.market_reset(by.estimate(2026, "2", 1.15, CURVE, 1_401_000), 1, 1_401_000, "2"))
+        # Far under the market: not a sale at market.
+        self.assertNotEqual(by.estimate(2026, "1", 0.5, CURVE, 400_000).by, by.RECORDED)
+
+
+class Trail(unittest.TestCase):
+    # A 2010 sale at $430,000, then a quitclaim in 2024: the value still carries the 2010 price.
+    TRAILED = trended(430_000, 2010)
+
+    def test_price_trail_dates_a_later_transfer(self):
+        est = by.estimate(2024, "2", 0.55, CURVE, self.TRAILED)
+        self.assertEqual(est, by.Estimate(2010, "trail"))
+        self.assertTrue(by.market_reset(est, 1, self.TRAILED, "2"))
+
+    def test_trail_needs_the_rounder_price_and_the_level(self):
+        odd = trended(431_000, 2010)  # a $1,000 price: priced, but no trail
+        self.assertTrue(by.priced(odd, 2010))
+        self.assertIsNone(by.trail(odd, 0.55, CURVE, 2023))
+        self.assertIsNone(by.trail(self.TRAILED, 0.55 * 1.5, CURVE, 2023))  # 0.41 in log off 2010's curve
+
+    def test_adjacent_years_are_one_run_read_as_its_latest(self):
+        # Paid in 2010 and first factored in 2012 is the same value as paid in 2011.
+        value = trended(430_000, 2010, skip=1)
+        curve = {**CURVE, 2011: math.log(0.55)}
+        self.assertTrue(by.priced(value, 2010) and by.priced(value, 2011))
+        self.assertEqual(by.trail(value, 0.55, curve, 2023), 2011)
+
+    def test_two_runs_are_no_trail(self):
+        curve = {2010: math.log(0.55), 2014: math.log(0.55)}
+        with unittest.mock.patch.object(by, "priced", lambda v, y, unit=by.PRICE_UNIT: y in (2010, 2014)):
+            self.assertIsNone(by.trail(1, 0.55, curve, 2023))
+
+    def test_unpriced_sale_deed_on_an_earlier_price(self):
+        # A 2015 grant deed at market level but carrying the 2010 price: a trust or a spouse added.
+        curve = {**CURVE, 2015: math.log(0.5)}
+        self.assertEqual(by.estimate(2015, "1", 0.55, curve, self.TRAILED), by.Estimate(2010, "trail"))
+        # Priced for its own year: the deed is the sale.
+        value = trended(500_000, 2015)
+        self.assertEqual(by.estimate(2015, "1", 0.55, curve, value), by.Estimate(2015, "doc"))
 
     def test_no_level_no_year(self):
         self.assertEqual(by.estimate(2015, "1", None, CURVE, ODD), by.Estimate(None, "none"))
-        self.assertIsNone(by.base_year(by.Estimate(None, "none")))
+        self.assertIsNone(by.shown_year(by.Estimate(None, "none"), by.DocDate(2015, 3), ODD))
 
     def test_value_year_prefers_the_later_of_equals(self):
         self.assertEqual(by.value_year(0.85, CURVE, 2025), 2020)

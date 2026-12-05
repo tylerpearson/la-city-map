@@ -64,8 +64,13 @@ FISCAL_YEAR = "2026-27"
 # 2026-07-14), 473,026. So about 22.8k Y homes carry a disabled veterans' exemption ($175k and up)
 # in place of the $7,000, which the layer doesn't show: they get $7,000 off here, a bill about $2k
 # too high each. Other exemptions (welfare, church) are not on the layer either: TAXSTAT "N"
-# parcels are exempt whole, and a partial one is taxed at its full value here.
+# parcels are exempt whole, an institutional one (INSTITUTIONAL) may be exempt, and any other
+# partial one is taxed at its full value here (validate.py "exemptions" sizes what that leaves).
 HOX = 7000
+# NUCLEUS_USE_CD 7xx: institutional (churches 710, colleges 760, hospitals 770, schools 780). Most
+# are exempt in whole or part by the welfare or church exemption, with no amount on the layer, so
+# a taxable one shows "may be exempt" with no tax (RollRecord.exempt_unknown).
+INSTITUTIONAL = "7"
 GENERAL_LEVY = 0.01  # the rate of a parcel whose TRA isn't in the rate book (the 1% general levy)
 
 # NUCLEUS_USE_CD (the metadata's 225 codes) -> counties.base.RollRecord.use_group; else "other"
@@ -102,9 +107,11 @@ COUNTY = CountyConfig(
     latitude=32.9,
     id_base=ID_BASE["sd"],
     buckets=BUCKETS,
-    # A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales wasn't
-    # set by a sale at market. validation.json "nonMarket" has SD's histogram of that ratio.
-    non_market_share=0.25,
+    # A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales, or
+    # under the hox share with the homeowner's exemption, wasn't set by a sale at market (the
+    # method page's rule). validation.json "nonMarket" has SD's histogram of that ratio.
+    non_market_share=0.4,
+    non_market_hox_share=0.6,
     census=CensusSource(state="06", county="073",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),

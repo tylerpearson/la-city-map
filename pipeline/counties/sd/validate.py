@@ -10,10 +10,18 @@ Exit 1 when a check fails (the report still lists every figure).
 
 The base year has no published truth to test against. What can be measured:
   heldOut     houses dated by a sale deed (src "doc", 2001-2025) with the deed masked: how often the
-              value alone finds the deed's year (the "value" path's accuracy where it is easiest);
+              undocumented estimate (price trail, else value) finds the deed's year, in all and
+              per path ("value" where it is easiest; "trail" on real sales, so it measures the
+              year a true trail reads, not how often a trail is false: see trail);
   bounded     the same, with a later non-sale document the value must predate: a deed year t and a
-              document year d drawn from t+1..2026, the estimate held to d-1 (how most "value"
-              houses are dated);
+              document year d drawn from t+1..2026, the estimate held to d-1 (how most
+              undocumented houses are dated);
+  trail       the price trail's false-match rate: the houses it was tested on, again with their
+              values nudged off any real price (x1.0037, x0.9971, +$1,234), which keeps their levels;
+              the nudged matches over the real ones, per population (sale deeds accepted on level
+              alone; houses with no dating document);
+  recorded    sale deeds recorded after the lien date whose value is already an unfactored round
+              price, against the share of old-document houses whose value is round by chance;
   deeds       per document type, the share of dated documents whose value fits a sale that year;
               a quitclaim that fits is usually a transfer of a recent buyer's house, so a fit is
               not proof of a sale.
@@ -24,11 +32,15 @@ The base year has no published truth to test against. What can be measured:
               SALE_FIT and estimates how many deed-dated houses really sold; "transfers" does the
               same for other documents (quitclaims and the like) and sets TRANSFER_FIT.
   factors     the inflation factor each lien date applied, read off the layer: the ratio between
-              the round-price peaks of consecutive deed years, against boe.FACTORS.
+              the round-price peaks of consecutive deed years, against boe.FACTORS;
+  exemptions  the value the build leaves untaxed (exempt and may-be-exempt parcels) against the
+              county's non-homeowner exemptions on secured real property, less disabled veterans'
+              (which the layer can't show); what is left is taxed in full here.
 """
 import argparse
 import json
 import random
+import statistics
 import sys
 from collections import Counter
 from pathlib import Path
@@ -50,17 +62,24 @@ OUT = stage.stage_dir(CFG.id)
 # 22,817. OWNEROCC "Y" marks both (config.HOX), so the layer's count is checked against their sum. The FY2025-26 secured locally assessed
 # land and improvements are the Auditor's Table 3 (av_county.pdf): 388,737,900,884 + 385,156,806,581.
 # This year's secured land and improvements are expected near those times 1.0486 (the release's
-# growth covers the whole local roll).
+# growth covers the whole local roll). Table 3's regular (non-homeowner) exemptions on the same
+# property are 26,167,940,520, which include the disabled veterans' (each at least the 2025 basic
+# exemption, $175,298) and those on secured personal property (at most its gross, 2,934,423,304).
 PUBLISHED = {
     "hox": 450_209,
     "dv": 22_817,
     "securedLandImpr2025": 388_737_900_884 + 385_156_806_581,
+    "regularExemptions2025": 26_167_940_520,
+    "personalProperty2025": 2_934_423_304,
+    "dvBasic2025": 175_298,
     "growth": 1.0486,
     "release": "https://www.sdarcc.gov/content/arcc/home/newsroom/newsarticle.1782947681573.html",
     "table3": "https://www.sandiegocounty.gov/content/dam/sdc/auditor/trb2526/av_county.pdf",
 }
 TARGETS = {"hoxPct": 1.0, "landImprPct": 3.0, "zipPct": 98.0, "docSoldPct": 90.0,
-           "transferSoldPct": 80.0}
+           "transferSoldPct": 80.0, "trailFalsePct": 15.0, "untaxedGapPct": 2.0}
+# Values nudged off any real price, keeping the level (module docstring: trail).
+NUDGES = ((1.0037, 0), (0.9971, 0), (1, 1234))
 # Every lien date after the first priced year: its factor read off the layer is within this of
 # boe.FACTORS.
 FACTOR_TOLERANCE = 2e-5
@@ -69,15 +88,15 @@ DISPLAY_DATED_PCT = 50.0
 
 
 def agreement(pairs):
-    """pairs: (estimated year or None, true year) -> exact / within-1 / within-3 shares, with the
-    year as the site shows it (at or before the floor reads the floor)."""
+    """pairs: (shown year or None, true base year) -> exact / within-1 / within-3 shares, the true
+    year read as the site shows it (at or before the floor reads the floor)."""
     st = Counter()
     for by, true in pairs:
         st["n"] += 1
         if by is None:
             st["none"] += 1
             continue
-        d = abs(base_year.base_year(base_year.Estimate(by, "")) - max(true, base_year.FLOOR))
+        d = abs(by - max(true, base_year.FLOOR))
         st["exact"] += d == 0
         st["w1"] += d <= 1
         st["w3"] += d <= 3
@@ -87,19 +106,103 @@ def agreement(pairs):
             "within3Pct": pct(st["w3"], n), "earlierPct": pct(st["earlier"], n), "nonePct": pct(st["none"], n)}
 
 
+def by_path(results):
+    """results: (src, shown year, true base year) -> agreement in all and per estimate path."""
+    out = agreement([(by, t) for _, by, t in results])
+    for src in ("trail", "value"):
+        out[src] = agreement([(by, t) for s, by, t in results if s == src])
+    return out
+
+
 def held_out(houses, levels, curve, rng):
-    """(masked, bounded, by era) agreement for the deed-dated houses (module docstring)."""
-    dated = [(r, base_year.doc_year(r["docdate"])) for r in houses
-             if adapter.estimate_of(r, levels, curve).src == "doc"]
-    masked = [(base_year.value_year(levels[r["apn"]], curve, base_year.LAST), t) for r, t in dated]
+    """(masked, bounded, by era) agreement for the deed-dated houses (module docstring), each
+    deed's year read as the roll's base year, as the site shows it."""
+    dated = []
+    for r in houses:
+        est = adapter.estimate_of(r, levels, curve)
+        if est.src == "doc" and est.by <= base_year.LAST:
+            dated.append((r, est.by, adapter.shown_year(r, est)))
+
+    def undocumented(r, latest, truth):
+        est = base_year.undocumented(levels[r["apn"]], curve, adapter.assessed(r), latest)
+        return est.src, base_year.shown_year(est, None, adapter.assessed(r)), truth
+
+    masked = [undocumented(r, base_year.LAST, truth) for r, _, truth in dated]
     bounded = []
-    for r, t in dated:
-        if t < base_year.LAST + 1:
-            d = rng.randint(t + 1, base_year.LAST + 1)
-            bounded.append((base_year.value_year(levels[r["apn"]], curve, min(d - 1, base_year.LAST)), t))
-    eras = ((2001, 2007), (2008, 2012), (2013, 2019), (2020, 2025))
-    by_era = {f"{lo}-{hi}": agreement([p for p in masked if lo <= p[1] <= hi]) for lo, hi in eras}
-    return agreement(masked), agreement(bounded), by_era
+    for r, t, truth in dated:
+        d = rng.randint(t + 1, base_year.LAST + 1)
+        bounded.append(undocumented(r, min(d - 1, base_year.LAST), truth))
+    eras = ((2001, 2007), (2008, 2012), (2013, 2019), (2020, 2026))
+    by_era = {f"{lo}-{hi}": agreement([(by, t) for _, by, t in masked if lo <= t <= hi]) for lo, hi in eras}
+    return by_path(masked), by_path(bounded), by_era
+
+
+def trail_tests(rows, levels, curve):
+    """{population: [(assessed, level, latest)]} of the houses the price trail is tested on, as
+    base_year.estimate tests it: sale deeds accepted on level alone, and undocumented houses."""
+    out = {"deeds": [], "undocumented": []}
+    for r in rows:
+        y, dt, lv, v = base_year.doc_year(r["docdate"]), adapter.text(r["doctype"]), levels.get(r["apn"]), adapter.assessed(r)
+        if lv is None or (y is not None and y <= base_year.FLOOR) or base_year.recorded_sale(y, dt, lv, curve, v):
+            continue
+        known = y if y is not None and y <= base_year.LAST else None
+        if known is not None and base_year.sale(known, dt, lv, curve, v):
+            if known in base_year.PRICED_YEARS and not base_year.priced(v, known):
+                out["deeds"].append((v, lv, known - 1))
+        elif known is None or not base_year.transfer_after_sale(known, lv, curve, v):
+            out["undocumented"].append((v, lv, min(y - 1, base_year.LAST) if y is not None else base_year.LAST))
+    return out
+
+
+def trail_check(rows, levels, curve):
+    """The price trail's matches and false-match rate per population (module docstring)."""
+    out = {}
+    for name, tested in trail_tests(rows, levels, curve).items():
+        real = sum(base_year.trail(v, lv, curve, latest) is not None for v, lv, latest in tested)
+        nudged = [sum(base_year.trail(int(v * k) + add, lv, curve, latest) is not None for v, lv, latest in tested)
+                  for k, add in NUDGES]
+        chance = sum(nudged) / len(nudged)
+        out[name] = {"tested": len(tested), "matched": real, "nudged": nudged,
+                     "falsePct": pct(chance, real), "netMatched": round(real - chance)}
+    matched = sum(p["matched"] for p in out.values())
+    out["falsePct"] = pct(sum(p["matched"] * p["falsePct"] / 100 for p in out.values()), matched)
+    return out
+
+
+def recorded_check(rows, levels, curve):
+    """RECORDED sale deeds already enrolled at their price, against the chance a value is round."""
+    deeds = [r for r in rows if base_year.doc_year(r["docdate"]) == base_year.RECORDED
+             and adapter.text(r["doctype"]) in base_year.SALE_TYPES]
+    old = [r for r in rows if (base_year.doc_year(r["docdate"]) or 9999) <= base_year.FLOOR]
+    dated = sum(base_year.recorded_sale(base_year.RECORDED, adapter.text(r["doctype"]), levels.get(r["apn"]), curve,
+                                        adapter.assessed(r)) for r in deeds)
+    return {"saleDeeds": len(deeds), "enrolledPct": pct(sum(base_year.enrolled(adapter.assessed(r)) for r in deeds), len(deeds)),
+            "dated": dated, "chancePct": pct(sum(base_year.enrolled(adapter.assessed(r)) for r in old), len(old))}
+
+
+def untaxed(records):
+    """The value the build leaves untaxed beyond the homeowner's exemption, against the county's
+    regular exemptions on secured real property less disabled veterans' (module docstring:
+    exemptions), grown to this roll. The expected figure is the middle of what Table 3 allows:
+    personal property's exemptions are somewhere from none to its whole gross."""
+    by_state = Counter()
+    for r in records:
+        state = parcel_records.exempt_state(r)
+        if state is not None:
+            by_state["exempt" if state is parcel_records.EXEMPT else "may"] += r.land + r.imp
+    dv = PUBLISHED["dv"] * PUBLISHED["dvBasic2025"]
+    hi = PUBLISHED["regularExemptions2025"] - dv
+    lo = hi - PUBLISHED["personalProperty2025"]
+    expected = (lo + hi) / 2 * PUBLISHED["growth"]
+    net = sum(r.net_taxable for r in records if parcel_records.exempt_state(r) is None)
+    gap = expected - by_state["exempt"] - by_state["may"]
+    return {"exemptValue": by_state["exempt"], "mayBeExemptValue": by_state["may"],
+            "mayBeExempt": sum(parcel_records.exempt_state(r) == parcel_records.MAY_BE_EXEMPT for r in records),
+            "mayBeExemptTaxNotShown": round(sum(r.net_taxable * r.rate for r in records
+                                                if parcel_records.exempt_state(r) == parcel_records.MAY_BE_EXEMPT)),
+            "dvValueAtLeast": dv, "expected": round(expected),
+            "expectedRange": [round(lo * PUBLISHED["growth"]), round(hi * PUBLISHED["growth"])],
+            "taxedInFull": round(gap), "taxedInFullPctOfNet": pct(gap, net)}
 
 
 def deed_fit(houses, levels, curve):
@@ -208,7 +311,7 @@ def implied_factors(rows):
     multiplier is the chain's times the peak of value / (round price x chain) within 4 in 10,000."""
     mult = {base_year.ROLL_LIEN: 1.0}
     for y in range(base_year.FLOOR + 1, base_year.ROLL_LIEN):
-        _, chain = base_year.chain(y)[0]
+        chain = base_year.chain(y)[0].mult
         hist = Counter()
         for r in rows:
             v = adapter.assessed(r)
@@ -261,6 +364,8 @@ def main(argv=None):
     condo_masked, condo_bounded, _ = held_out(condo_rows, levels, curve, rng)
     src = Counter(est[r.pid].src for r in houses)
     dated = src["doc"] + src["priced"] + src["old"]
+    trail = trail_check(house_rows, levels, curve)
+    shown_right = dated + src["trail"] * (1 - trail["falsePct"] / 100)
     dated_house_years = [r.base_year for r in houses if r.base_year is not None]
 
     tiles = list(read_ndjson(OUT / "parcels.ndjson"))
@@ -297,10 +402,18 @@ def main(argv=None):
         "baseYear": {
             "curve": {str(y): round(2.718281828 ** v, 3) for y, v in curve.items()},
             "houseSources": dict(src.most_common()),
-            "datedPct": pct(dated, len(houses)),
+            # Dated by a document, or by a price trail (whose false share is "trail" falsePct).
+            "datedPct": pct(dated + src["trail"], len(houses)),
+            "documentDatedPct": pct(dated, len(houses)),
+            "trailPct": pct(src["trail"], len(houses)),
             "valuePct": pct(src["value"], len(houses)),
+            "oldDocumentPct": pct(src["old"], len(houses)),
             "noYearPct": pct(src["none"], len(houses)),
             "floorPct": pct(sum(y == base_year.FLOOR for y in dated_house_years), len(houses)),
+            "floorByValuePct": pct(sum(r.base_year == base_year.FLOOR and est[r.pid].src == "value" for r in houses),
+                                   len(houses)),
+            "trail": trail,
+            "recorded": recorded_check(house_rows, levels, curve),
             "houseBuckets": {k: pct(v, len(houses)) for k, v in Counter(bucket(y) for y in dated_house_years).items()},
             "deeds": deed_fit(house_rows, levels, curve),
             "priced": priced,
@@ -312,17 +425,28 @@ def main(argv=None):
             "heldOut": masked, "heldOutByEra": by_era, "bounded": bounded,
             "condos": {"heldOut": condo_masked, "bounded": condo_bounded},
             # The shown year is right at most this often: every deed-dated and old-document house
-            # counted right (unverifiable), value-dated ones at the bounded hold-out's rates.
-            "shownRightAtMostPct": pct(dated + src["value"] * bounded["exactPct"] / 100, len(houses)),
-            "shownWithin1AtMostPct": pct(dated + src["value"] * bounded["within1Pct"] / 100, len(houses)),
+            # counted right (unverifiable), trail-dated ones less the trail's false share,
+            # value-dated ones at the bounded hold-out's rates.
+            "shownRightAtMostPct": pct(shown_right + src["value"] * bounded["value"]["exactPct"] / 100, len(houses)),
+            "shownWithin1AtMostPct": pct(shown_right + src["value"] * bounded["value"]["within1Pct"] / 100, len(houses)),
         },
         "recentSales": {"comps": region["comps"], "nonMarket": region["quality"]["nonMarket"],
+                        # The price test runs on the estimate's own (document) year.
                         "unpriced": sum(r.market_reset and r.base_year >= CFG.recent_sale_from
-                                        and not base_year.priced(r.land + r.imp, r.base_year) for r in houses),
+                                        and not base_year.price_holds(r.land + r.imp, est[r.pid].by) for r in houses),
+                        "foreclosures": sum(est[r["apn"]].src == "doc" and est[r["apn"]].by >= CFG.recent_sale_from
+                                            and adapter.text(r["doctype"]) == base_year.FORECLOSURE
+                                            and adapter.number(r["fractint"]) in base_year.WHOLE for r in house_rows),
                         "byYear": dict(sorted(Counter(r.base_year for r in houses if r.market_reset
                                                       and r.base_year >= CFG.recent_sale_from).items()))},
         "nonMarket": non_market_ratios(records, CFG),
+        "exemptions": untaxed(records),
+        "institutional": sum(adapter.institutional(r) for r in rows),
         "hox": {"layer": hox, "published": PUBLISHED["hox"], "dv": PUBLISHED["dv"],
+                # A disabled veteran's home gets $7,000 off here in place of at least the basic
+                # exemption: its bill runs this much too high at the median house rate.
+                "dvBillTooHighAtLeast": round((PUBLISHED["dvBasic2025"] - config.HOX)
+                                              * statistics.median(r.rate for r in houses if r.hox)),
                 "diffPct": round(100 * (hox / (PUBLISHED["hox"] + PUBLISHED["dv"]) - 1), 1)},
         "levy": {"securedLandImpr": land_impr, "expected": round(expected),
                  "diffPct": round(100 * (land_impr / expected - 1), 2),
@@ -358,6 +482,8 @@ def main(argv=None):
         "factors": all(abs(f["layer"] / f["used"] - 1) <= FACTOR_TOLERANCE for k, f in report["baseYear"]["factors"].items()
                        if int(k) > min(base_year.PRICED_YEARS)),
         "compsPriced": report["recentSales"]["unpriced"] == 0,
+        "trailFalsePct": report["baseYear"]["trail"]["falsePct"] <= TARGETS["trailFalsePct"],
+        "untaxedGapPct": report["exemptions"]["taxedInFullPctOfNet"] <= TARGETS["untaxedGapPct"],
         "pidScanClean": not report["pidScan"]["hits"],
     }
     report["checks"] = checks

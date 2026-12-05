@@ -38,6 +38,12 @@ def is_house(row):
     return text(row["nucleus_use_cd"]) in config.HOUSE_CODES and not row.get("plan_unit")
 
 
+def institutional(row):
+    """An institutional use (config.INSTITUTIONAL): a church, school, college or hospital, often
+    exempt whole by the welfare exemption, which the layer doesn't carry."""
+    return text(row["nucleus_use_cd"]).startswith(config.INSTITUTIONAL)
+
+
 def use_group(row):
     if row.get("plan_unit"):
         return "condo"
@@ -127,14 +133,15 @@ def record(row, *, est, rate):
         net_taxable=max(0, land + imp - (config.HOX if hox else 0)),
         taxable=taxable,
         re_exempt=False,  # the layer carries no partial exemptions (config.HOX)
+        exempt_unknown=taxable and institutional(row),
         hox=hox,
         units=number(row["unitqty"]) or None,
         yb=None,          # the layer has no year built (YEAR_EFFECTIVE is a 2-digit cut-form date)
         eff_yb=None,
         beds=number(row["bedrooms"]) or None,
         baths=baths(row["baths"]),
-        base_year=base_year.base_year(est),
-        market_reset=base_year.market_reset(est, row["fractint"], assessed(row)),
+        base_year=shown_year(row, est),
+        market_reset=base_year.market_reset(est, row["fractint"], assessed(row), text(row["doctype"])),
         house_no=house_no,
         fraction=fraction(row["situs_fraction"]),
         direction=direction(row["situs_pre_dir"]),
@@ -177,6 +184,11 @@ def estimate_of(row, level, curve):
         return base_year.Estimate(None, "none")
     return base_year.estimate(base_year.doc_year(row["docdate"]), text(row["doctype"]), level.get(row["apn"]), curve,
                               assessed(row))
+
+
+def shown_year(row, est):
+    """The base year the parcel shows (base_year.shown_year)."""
+    return base_year.shown_year(est, base_year.doc_date(row["docdate"]), assessed(row))
 
 
 def _require(relative, target):

@@ -17,23 +17,37 @@ not, though many such transfers are recorded by grant deed too. Two tests tell a
 
 Then:
   doc    a sale deed (SALE_TYPES) that is priced and at least FIT of its year's curve, or at least
-         its era's SALE_FIT, priced or not: the year of the deed ("about" that year on the site);
+         its era's SALE_FIT, priced or not: the year of the deed ("about" that year on the site).
+         So is a sale deed recorded after the lien date (RECORDED) whose value is already a round
+         price with no factor applied, at least FIT of LAST's curve: the Assessor enrolled it;
   priced any other document whose value is priced for its year and at least TRANSFER_FIT of
          its era's curve: the document's year (a buyer adding a spouse or a trust soon after buying);
+  trail  otherwise, a price trail before the document: the value is a TRAIL_UNIT price carried
+         along the chain of one run of adjacent PRICED_YEARS (a sale, then the later transfer that
+         didn't reassess it), each within TRAIL_FIT of its year's curve: the run's latest year. A
+         sale deed accepted on level alone (unpriced for its year) is tested the same way first:
+         a later grant deed that didn't reassess (a trust, a spouse) on an earlier sale's price.
+         Its false-match rate is measured on perturbed values (validate.py "trail");
   value  otherwise, the year whose curve is nearest the level, no later than LAST and no later
          than the year before the document (the base was set before it);
   old    a document dated at or before FLOOR: the base was set then or earlier.
 
+The estimate works in calendar years of documents (the curve, PRICED_YEARS, LAST); the year shown
+is the roll's base year (shown_year, boe.base_year_of): a document from July to December counts
+toward the next year, and a price trail reads the year its chain's first factor follows. A value
+year stays the curve's year: it is coarser than the half year.
+
 SALE_FIT comes from the price test (validate.py "priced" byEra): among the sale deeds of an era
 and a level band, the priced share net of chance over the era's highest band's gives the share that
 sold, and from it the share of the band's unpriced deeds that sold. A comp, a sale at market the
-new-buyer tax is priced from, must pass the price test as well (market_reset).
+new-buyer tax is priced from, must pass the price test as well, and not be a foreclosure (a
+trustee's deed dates a base year but sells below its neighbors) (market_reset).
 
 Years up to FLOOR share one level (the curve is flat from 1985 to 2000: a 1990s buyer's value,
 trended 2%/yr, sits where the 1990s market did), so they read "FLOOR or earlier". A value-fit year
 is coarse (validate.py, data/build/sd/validation.json "heldOut" and "bounded"). A document dated
-after the 1 Jan LAST+1 lien date only bounds the estimate: about half of those sales aren't in the
-values yet.
+after the 1 Jan LAST+1 lien date only bounds the estimate, unless the Assessor has already enrolled
+its price (RECORDED): most of those sales aren't in the values yet.
 """
 import bisect
 import math
@@ -44,6 +58,7 @@ import boe
 
 FLOOR = 2000            # a base year at or before this reads "2000 or earlier"
 LAST = 2025             # the last year whose sales the values hold (lien date 1 Jan 2026)
+RECORDED = LAST + 1     # sales after the lien date the layer already holds at their price, unfactored
 LEVEL_YEARS = (2024, 2025)
 # Deed years whose value can be tested for a price. The 2004-07 buyers' values were cut in the
 # 2009-13 decline and restored since at a composite factor a hair (6-10 in 100,000) off the chain,
@@ -53,6 +68,7 @@ LOCAL_K = 15            # peers that set a parcel's local level
 MIN_PEERS = 5           # fewer within reach: no level
 CELL = 0.01             # degrees, the neighbor grid
 SALE_TYPES = frozenset({"1", "6"})  # grant deed; trustee's deed (a foreclosure sale)
+FORECLOSURE = "6"       # a sale, but not at market: never a comp
 WHOLE = frozenset({1, 5})           # FRACTINT: single interest; all as joint tenants
 FIT = 0.55              # a priced sale whose level is under this share of its year's curve wasn't at
                         # market (about 2 standard deviations of a year's market sales, 0.29 in log)
@@ -67,6 +83,10 @@ SOLD_BAR = 0.8
 # "transfers").
 TRANSFER_FIT = {2008: 0.85, 2020: 0.75, 2024: 0.65}
 PRICE_UNIT = 1000       # a price is a multiple of this
+# A price trail (module docstring: trail) needs the rounder price most sales have (78% of priced
+# sales are multiples of $5,000) and a level within one standard deviation of the year's curve.
+TRAIL_UNIT = 5000
+TRAIL_FIT = 0.29        # log half-width
 ROLL_LIEN = LAST + 1    # the lien date of the values
 # Each lien date's inflation factor is boe.FACTORS. Every factor from 2001 on is confirmed by the
 # layer itself: the ratio between the round-price peaks of consecutive deed years (validate.py
@@ -81,39 +101,71 @@ BIN = 0.15              # log half-width of the mode's window
 
 class Estimate(NamedTuple):
     by: int | None      # None: no document and no level
-    src: str            # doc | value | old | none
+    src: str            # doc | priced | trail | value | old | none
 
 
-def doc_year(text):
-    """DOCDATE "MMDDYY" as a year (20YY when YY <= 26, else 19YY); None when blank or zero."""
+class DocDate(NamedTuple):
+    year: int
+    month: int
+
+
+def doc_date(text):
+    """DOCDATE "MMDDYY" as a DocDate (20YY when YY <= 26, else 19YY); None when blank or zero."""
     text = (text or "").strip()
     if len(text) != 6 or not text.isdigit() or text == "000000":
         return None
     yy = int(text[4:])
-    return 2000 + yy if yy <= 26 else 1900 + yy
+    return DocDate(2000 + yy if yy <= 26 else 1900 + yy, int(text[:2]))
+
+
+def doc_year(text):
+    date = doc_date(text)
+    return None if date is None else date.year
+
+
+class Link(NamedTuple):
+    roll: int           # the roll base year: the chain's first factor is the next lien date's
+    steps: int          # factors applied
+    mult: float
 
 
 def chain(year):
-    """[(factors, multiplier)] a price paid in `year` carries at ROLL_LIEN: the factor of every lien
-    date after the sale, or of every one but the first (the layer holds both: the recording and
-    the change of ownership can fall either side of a lien date)."""
+    """[Link] a price paid in `year` carries at ROLL_LIEN: the factor of every lien date after the
+    sale (a January to June change of ownership, base year `year`), or of every one but the first
+    (July to December, base year `year` + 1; or recorded after the lien date it fell before)."""
+    return [Link(roll, max(0, ROLL_LIEN - roll), boe.growth(roll + 1, ROLL_LIEN)) for roll in (year, year + 1)]
+
+
+def price_rolls(assessed, year, unit=PRICE_UNIT):
+    """The roll base years (the year before the chain's first factor) at which the value is a price
+    paid in `year` (one of PRICED_YEARS), a multiple of `unit`, trended to ROLL_LIEN."""
+    if year not in PRICED_YEARS or assessed <= 0:
+        return []
     out = []
-    for first in (year + 1, year + 2):
-        mult = boe.growth(first, ROLL_LIEN)
-        out.append((max(0, ROLL_LIEN + 1 - first), mult))
+    for roll, steps, mult in chain(year):
+        price = round(assessed / mult / unit) * unit
+        off = assessed - price * mult
+        if price and -(STEP_LOSS[1] * steps + SLACK[1]) <= off <= SLACK[0] - STEP_LOSS[0] * steps:
+            out.append(roll)
     return out
 
 
-def priced(assessed, year):
-    """The value is a round price paid in `year` (one of PRICED_YEARS), trended to ROLL_LIEN."""
-    if year not in PRICED_YEARS or assessed <= 0:
-        return False
-    for steps, mult in chain(year):
-        price = round(assessed / mult / PRICE_UNIT) * PRICE_UNIT
-        off = assessed - price * mult
-        if price and -(STEP_LOSS[1] * steps + SLACK[1]) <= off <= SLACK[0] - STEP_LOSS[0] * steps:
-            return True
-    return False
+def priced(assessed, year, unit=PRICE_UNIT):
+    """The value is a price paid in `year` (one of PRICED_YEARS), a multiple of `unit`, trended to
+    ROLL_LIEN."""
+    return bool(price_rolls(assessed, year, unit))
+
+
+def enrolled(assessed):
+    """The value is a round price with no factor applied: a RECORDED sale already enrolled."""
+    return assessed > 0 and assessed % PRICE_UNIT == 0
+
+
+def price_holds(assessed, year):
+    """The value passes the price test of a sale in `year`, where one can be made."""
+    if year == RECORDED:
+        return enrolled(assessed)
+    return year not in PRICED_YEARS or priced(assessed, year)
 
 
 def log_mode(values):
@@ -175,30 +227,79 @@ def transfer_after_sale(year, level, curve, assessed):
         and math.log(level) - curve[year] >= math.log(transfer_fit(year)) and priced(assessed, year)
 
 
+def recorded_sale(year, doctype, level, curve, assessed):
+    """A sale deed recorded after the lien date whose price the layer already holds (module
+    docstring: RECORDED)."""
+    return year == RECORDED and doctype in SALE_TYPES and enrolled(assessed) and level is not None \
+        and LAST in curve and math.log(level) - curve[LAST] >= math.log(FIT)
+
+
+def trail(assessed, level, curve, latest):
+    """The year of the one price trail the value carries from PRICED_YEARS up to `latest`, or None
+    (module docstring: trail). A price paid in P and first factored at P+2 is the same value as
+    one paid in P+1, so adjacent years are one run, read as its latest year."""
+    if level is None:
+        return None
+    lv = math.log(level)
+    years = [y for y in sorted(PRICED_YEARS) if y <= latest and y in curve
+             and abs(lv - curve[y]) < TRAIL_FIT and priced(assessed, y, TRAIL_UNIT)]
+    runs = sum(1 for i, y in enumerate(years) if i == 0 or y != years[i - 1] + 1)
+    return years[-1] if runs == 1 else None
+
+
 def estimate(year, doctype, level, curve, assessed):
     """One parcel's Estimate from its document year and type, its level (None when unknown) and
     its assessed value (land plus improvements)."""
     if year is not None and year <= FLOOR:
         return Estimate(FLOOR, "old")
+    if recorded_sale(year, doctype, level, curve, assessed):
+        return Estimate(RECORDED, "doc")
     known = year if year is not None and year <= LAST else None
     if known is not None and sale(known, doctype, level, curve, assessed):
+        if known in PRICED_YEARS and not priced(assessed, known):
+            # Accepted on level alone: an earlier sale's price trail outranks it.
+            earlier = trail(assessed, level, curve, known - 1)
+            if earlier is not None:
+                return Estimate(earlier, "trail")
         return Estimate(known, "doc")
     if known is not None and transfer_after_sale(known, level, curve, assessed):
         return Estimate(known, "priced")
     if level is None:
         return Estimate(None, "none")
     latest = min(year - 1, LAST) if year is not None else LAST
+    return undocumented(level, curve, assessed, latest)
+
+
+def undocumented(level, curve, assessed, latest):
+    """The Estimate of a base year no document dates, set no later than `latest`: its price trail,
+    else its value's year."""
+    earlier = trail(assessed, level, curve, latest)
+    if earlier is not None:
+        return Estimate(earlier, "trail")
     return Estimate(value_year(level, curve, latest), "value")
 
 
-def base_year(est):
-    return None if est.by is None else max(est.by, FLOOR)
+def shown_year(est, date, assessed):
+    """The base year an Estimate shows, as the roll records it (module docstring): None when
+    unknown, FLOOR for any year at or before it. `date` is the parcel's DocDate (or None)."""
+    if est.by is None:
+        return None
+    year = est.by
+    if est.src in ("doc", "priced"):
+        year = boe.base_year_of(date)
+    elif est.src == "trail":
+        year = max(price_rolls(assessed, est.by, TRAIL_UNIT))
+    return max(year, FLOOR)
 
 
-def market_reset(est, fractint, assessed):
-    """A deed-dated sale of the whole parcel, priced when its year can be tested, can be a sale at
-    market."""
-    return est.src == "doc" and fractint in WHOLE and (est.by not in PRICED_YEARS or priced(assessed, est.by))
+def market_reset(est, fractint, assessed, doctype):
+    """A sale of the whole parcel dated by its deed, priced when its year can be tested and not a
+    foreclosure, or by its price trail, can be a sale at market."""
+    if fractint not in WHOLE:
+        return False
+    if est.src == "trail":
+        return True
+    return est.src == "doc" and doctype != FORECLOSURE and price_holds(assessed, est.by)
 
 
 class LocalLevel:

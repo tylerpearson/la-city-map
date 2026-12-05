@@ -62,6 +62,19 @@ class Mapping(unittest.TestCase):
         self.assertEqual((r.taxable, r.hox, r.net_taxable), (False, False, 500_000))
         self.assertEqual(adapter.record(row(asr_land=4000, asr_impr=0), est=DOC, rate=0.01).net_taxable, 0)
 
+    def test_institutional_may_be_exempt(self):
+        r = adapter.record(row(nucleus_use_cd="770"), est=DOC, rate=0.0117108)
+        self.assertTrue(r.exempt_unknown)
+        self.assertEqual(parcels.exempt_state(r), parcels.MAY_BE_EXEMPT)
+        self.assertFalse(parcels.is_comparable_house(r))
+        # Exempt whole on the roll: exempt, not "may be".
+        r = adapter.record(row(nucleus_use_cd="710", taxstat="N"), est=DOC, rate=0.01)
+        self.assertEqual(parcels.exempt_state(r), parcels.EXEMPT)
+        self.assertFalse(adapter.record(row(nucleus_use_cd="170"), est=DOC, rate=0.01).exempt_unknown)
+
+    def test_foreclosure_is_no_comp(self):
+        self.assertFalse(adapter.record(row(doctype="6"), est=DOC, rate=0.01).market_reset)
+
     def test_use_groups(self):
         cases = {"109": ("sfr", False), "114": ("sfr", False), "110": ("sfr", True), "171": ("condo", False),
                  "174": ("res_income", False), "130": ("res_income", False), "213": ("ci", False),
