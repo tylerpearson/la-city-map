@@ -31,7 +31,7 @@ def figures(houses, value, paid, at_market, comps, over, premium):
 LA_FIGURES = figures(1000, 1_300_000_000, 8_200_000, 15_300_000, 73, 58, {"new": 7.45, "old": 1.27})
 SF_FIGURES = figures(500, 970_000_000, 6_200_000, 11_400_000, 17, 57, {"new": 9.9, "old": 2.5})
 META = {"build": {"id": BID, "dataVersion": 3, "bbox": None, "dirty": False,
-                  "regions": {"la": {}, "sf": {"stage": "S1"}}},
+                  "regions": {"la": {"stage": "L1"}, "sf": {"stage": "S1"}}},
         "regions": [{"id": "la", "parcels": 10, **LA_FIGURES}, {"id": "sf", "parcels": 5, **SF_FIGURES}]}
 
 
@@ -51,6 +51,7 @@ class Gate(unittest.TestCase):
         self.write_tiles("la", [{"addr": "1 Elm St", "tax": 900, "rg": "la"}])
         self.write_tiles("sf", [{"addr": "1 Pine St", "rg": "sf"}])
         self.validate({"build": "S1", "checks": {"levyPct": True}})
+        self.validate({"build": "L1", "checks": {"zips": True}}, rid="la")
         self.data = site / "data"
         self.content = site / "content"
         self.tour = self.content / "la" / "tour.json"
@@ -99,8 +100,8 @@ class Gate(unittest.TestCase):
             json.dumps({"type": "Feature", "id": i, "geometry": None, "properties": p}) + "\n"
             for i, p in enumerate(props, 1)))
 
-    def validate(self, report):
-        (self.build / "sf" / "validation.json").write_text(json.dumps(report))
+    def validate(self, report, rid="sf"):
+        (self.build / rid / "validation.json").write_text(json.dumps(report))
 
     def check(self, version=3, accept=()):
         return check_build.check(self.data, version, build_dir=self.build, accept=accept)
@@ -446,8 +447,8 @@ class Gate(unittest.TestCase):
         self.assertRefused("sf validation failed: pidScanClean")
 
     def test_a_county_without_validate_needs_no_validation(self):
-        self.assertFalse((self.build / "la" / "validation.json").exists())
-        self.assertNotRefused("la validation")
+        # Every shipped county has a validate.py; an id with none stands in for a new county.
+        self.assertEqual(check_build.region_validation_errors("xx", "X1", self.build), [])
 
 
 if __name__ == "__main__":

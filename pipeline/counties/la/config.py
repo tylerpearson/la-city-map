@@ -59,21 +59,29 @@ COUNTY = CountyConfig(
     name="LA County",
     roll_year=ROLL_YEAR,
     fiscal_year=FISCAL_YEAR,
-    # A parcel counts as a recent sale (its assessment ~= market value) when its land base year
-    # is at least this recent.
+    # Years are roll years, as the roll records them: a transfer recorded July to December
+    # carries the next year. A parcel counts as a recent sale (its assessment ~= market value)
+    # when its land base year is at least this recent: "tax set in 2024 or later", a transfer
+    # recorded from July 2023 on.
     recent_sale_from=2024,
     # "Before 1990" is the site's long-held tax: a cell's `pre`, the rail's by-kind share and a
-    # block's newcomer premium all count base years before this one.
+    # block's newcomer premium all count held years (parcels.held_year) before this one.
     pre_year=1990,
     year_floor=1975,
     base_year_estimated=False,
     latitude=34.1,
     id_base=ID_BASE["la"],
     buckets=BUCKETS,
-    # A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales wasn't
-    # set by a sale at market (a base-value transfer, a family transfer). 0.25 is the top of the
-    # trough between the county's two modes of that ratio.
-    non_market_share=0.25,
+    # A 2024+ base year under non_market_share of the median $/sq ft of its nearest sales, or
+    # under non_market_hox_share with the homeowner's exemption, wasn't set by a sale at market (a
+    # Prop 19 family transfer, a 55+ base-value transfer, a partial interest). The ratio's
+    # histogram has no clean trough between its two modes (validation.json "nonMarket": a shallow
+    # dip of about 330 sales a 0.05 bin at 0.15-0.25, against about 600 below it and rising above),
+    # so the cuts follow the homeowner's exemption instead, which a new buyer rarely holds yet: about
+    # 9% of sales hold it from 0.75 up, 36-47% under 0.4 (mostly not sales, held or not), and
+    # 14-29% at 0.4-0.6 (sales and transfers mixed: only the ones that hold it are dropped).
+    non_market_share=0.4,
+    non_market_hox_share=0.6,
     census=CensusSource(state="06", county="037",
                         acs_cache="data/raw/census/acs_la_tracts_v2.json",
                         tiger_cache="data/raw/census/tiger_county_tracts.geojson"),

@@ -11,6 +11,9 @@ from counties.la import adapter as la
 from counties.la import fetch
 from counties.la.config import COUNTY as LA
 
+# The non-market test's one-part form, pinned so these tests do not move with LA's tuning.
+ONE_PART = dataclasses.replace(LA, non_market_share=0.25, non_market_hox_share=0.0)
+
 RATES = {"00004": 1.2, "00123": 1.0}
 
 
@@ -478,10 +481,10 @@ class NonMarket(unittest.TestCase):
         self.assertIsNone(owner.sale_ppsf)
         self.assertEqual(buyer.sale_ppsf, 250.0)
 
-    def test_hox_share_off_by_default(self):
+    def test_hox_share_off_at_zero(self):
         owner = sale(15, ppsf=150.0)
         owner.props["hox"] = 1
-        est = parcels.MarketEstimator([sale(i) for i in range(15)] + [owner], LA)
+        est = parcels.MarketEstimator([sale(i) for i in range(15)] + [owner], ONE_PART)
         self.assertEqual(est.non_market, 0)
 
     def test_too_few_neighbors_kept(self):
@@ -492,7 +495,7 @@ class NonMarket(unittest.TestCase):
 
     def test_low_market_sale_kept(self):
         low = sale(15, ppsf=130.0)  # 0.26 of its neighbors
-        est = parcels.MarketEstimator([sale(i) for i in range(15)] + [low], LA)
+        est = parcels.MarketEstimator([sale(i) for i in range(15)] + [low], ONE_PART)
         self.assertEqual(est.count, 16)
         self.assertEqual(est.non_market, 0)
         self.assertEqual(low.sale_ppsf, 130.0)

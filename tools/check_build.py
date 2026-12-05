@@ -187,10 +187,18 @@ def stats_errors(region):
     return errors
 
 
+def has_validate(rid):
+    """Whether county `rid` ships a validate.py (False for an id with no county package)."""
+    try:
+        return importlib.util.find_spec(f"counties.{rid}.validate") is not None
+    except ModuleNotFoundError:
+        return False
+
+
 def region_validation_errors(rid, stage, build_dir):
     """Problems with region `rid`'s validation when its county ships a validate.py:
     build_dir/<id>/validation.json must exist, be for `stage` and have every check true."""
-    if importlib.util.find_spec(f"counties.{rid}.validate") is None:
+    if not has_validate(rid):
         return []
     try:
         report = json.loads((Path(build_dir) / rid / "validation.json").read_text())

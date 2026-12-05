@@ -22,11 +22,24 @@ def _int_or_none(text):
     return int(text) if (text or "").isdigit() else None
 
 
-def base_year(row):
+def _year(text):
+    """A roll base-year field as an int; None when it is blank, not a number or 0 (the roll's
+    placeholder for no year on record)."""
     try:
-        return int(row["Roll_LandBaseYear"])
+        return int(text) or None
     except (TypeError, ValueError):
         return None
+
+
+def base_year(row):
+    """The land's base year. The roll records it in the roll-year convention RollRecord follows
+    (a transfer recorded July to December carries the next year), so it is passed on as it is."""
+    return _year(row["Roll_LandBaseYear"])
+
+
+def imp_base_year(row):
+    """The improvements' own base year (a rebuild or major addition sets it apart from the land's)."""
+    return _year(row["Roll_ImpBaseYear"])
 
 
 def roll_year(row):
@@ -67,7 +80,7 @@ def record(row, rates):
         imp=row["Roll_ImpValue"] or 0,
         net_taxable=row["netTaxableValue"] or 0,
         taxable=row["isTaxableParcel"] == "Y",
-        re_exempt=bool(row["Roll_RealEstateExemp"]),
+        re_exempt=bool(row["Roll_RealEstateExemp"]),  # a fact: netTaxableValue already nets it
         hox=(row["Roll_HomeOwnersExemp"] or 0) > 0,
         units=row["Units"],
         yb=_int_or_none(row["YearBuilt"]),
@@ -75,6 +88,7 @@ def record(row, rates):
         beds=row["Bedrooms"],
         baths=row["Bathrooms"],
         base_year=base_year(row),
+        imp_base_year=imp_base_year(row),
         market_reset=True,
         house_no=row["SitusHouseNo"],
         fraction=row["SitusFraction"] or "",
@@ -99,6 +113,15 @@ def check_rate_areas(unknown, limit=config.UNKNOWN_TRA_MAX):
     if n:
         print(f"{n:,} roll rows have a rate area missing from {config.TRA_FILE}; they use "
               f"{config.DEFAULT_TRA}'s rate", file=sys.stderr)
+
+
+def report_zero_rate(zero):
+    """Name the rate areas ({area: rows}) whose rate in the TRA file is 0. The roll still taxes
+    their parcels; the shared stage shows them as may be exempt, with no tax."""
+    if zero:
+        areas = ", ".join(sorted(zero))
+        print(f"{sum(zero.values()):,} roll rows are in rate areas that levy nothing in {config.TRA_FILE} "
+              f"({areas}); they show as may be exempt", file=sys.stderr)
 
 
 def _require(relative, target):
@@ -127,12 +150,16 @@ class Inputs:
                              "run python3 -I pipeline/fetch.py --county la (it resumes, then checks the counts)")
 
     def records(self):
-        unknown = Counter()
+        unknown, zero = Counter(), Counter()
         for row in self.store.roll():
-            if row["TaxRateArea"] not in self.rates:
-                unknown[row["TaxRateArea"]] += 1
+            area = row["TaxRateArea"]
+            if area not in self.rates:
+                unknown[area] += 1
+            elif self.rates[area] <= 0:
+                zero[area] += 1
             yield record(row, self.rates)
         check_rate_areas(unknown)
+        report_zero_rate(zero)
 
     def shapes(self):
         return self.store.shapes()
