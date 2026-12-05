@@ -11,6 +11,7 @@ import sys
 import time
 from pathlib import Path
 
+import boe
 import shapes as shared_shapes
 from counties.base import RollRecord
 
@@ -170,20 +171,30 @@ def levels(rows):
     return out
 
 
+def _house_sales(rows, level):
+    """(DocDate, level) of every house sold by deed with a level."""
+    return [(base_year.doc_date(r["docdate"]), level[r["apn"]]) for r in rows
+            if peer_group(r) == "house" and text(r["doctype"]) in base_year.SALE_TYPES and level.get(r["apn"])]
+
+
 def curve_of(rows, level):
-    """The market curve from every house sold by deed (base_year.market_curve)."""
-    return base_year.market_curve(
-        (base_year.doc_year(r["docdate"]), level[r["apn"]]) for r in rows
-        if peer_group(r) == "house" and text(r["doctype"]) in base_year.SALE_TYPES and level.get(r["apn"]))
+    """The calendar market curve from every house sold by deed (base_year.market_curve)."""
+    return base_year.market_curve((d and d.year, lv) for d, lv in _house_sales(rows, level))
 
 
-def estimate_of(row, level, curve):
+def value_curve_of(rows, level):
+    """The value curve: the same deeds dated before the lien date, keyed by the base year each sets."""
+    return base_year.market_curve(((boe.base_year_of(d.year, d.month), lv) for d, lv in _house_sales(rows, level)
+                                   if d and d.year <= base_year.LAST), base_year.ROLL_LIEN)
+
+
+def estimate_of(row, level, curve, value_curve):
     """Houses and condos only: a value level is what tells a sale from a transfer, and other uses
     have no peers to measure it against, so their base year is unknown (None)."""
     if peer_group(row) is None:
         return base_year.Estimate(None, "none")
     return base_year.estimate(base_year.doc_year(row["docdate"]), text(row["doctype"]), level.get(row["apn"]), curve,
-                              assessed(row))
+                              assessed(row), value_curve)
 
 
 def shown_year(row, est):
@@ -228,13 +239,14 @@ class Inputs:
                    f"{sum(self.file.repeats.values()):,} repeating one; {len(units):,} house-coded condo plan units")
         self.levels = levels(rows)
         self.curve = curve_of(rows, self.levels)
+        self.value_curve = value_curve_of(rows, self.levels)
         log(start, f"levels: {sum(v is not None for v in self.levels.values()):,}; curve "
                    + " ".join(f"{y}:{math.exp(v):.2f}" for y, v in self.curve.items()))
         self.estimates = {}
         self._records = []
         self.unrated = 0
         for row in rows:
-            est = estimate_of(row, self.levels, self.curve)
+            est = estimate_of(row, self.levels, self.curve, self.value_curve)
             self.estimates[row["apn"]] = est
             rate = self.rates.get(text(row["tranum"]).zfill(5))
             if rate is None:

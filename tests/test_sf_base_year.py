@@ -165,7 +165,6 @@ class Estimate(unittest.TestCase):
         est = by.estimate(h)
         self.assertEqual((est.by, est.pending), (None, 20250821))
         self.assertEqual(by.base_year(est), 2007)
-        self.assertEqual(by.base_year(est, owner_changed=True), 2026)
         # Reassessed on the roll after it: no longer pending.
         h = with_sale(reassess(trended(), 2025, 1.5), 20240610)
         self.assertEqual(by.estimate(h)[:2] + (by.estimate(h).pending,), (2024, "jump+sale", 0))

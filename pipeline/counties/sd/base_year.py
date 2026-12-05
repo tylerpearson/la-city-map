@@ -28,14 +28,15 @@ Then:
          sale deed accepted on level alone (unpriced for its year) is tested the same way first:
          a later grant deed that didn't reassess (a trust, a spouse) on an earlier sale's price.
          Its false-match rate is measured on perturbed values (validate.py "trail");
-  value  otherwise, the year whose curve is nearest the level, no later than LAST and no later
-         than the year before the document (the base was set before it);
+  value  otherwise, the year whose value curve is nearest the level, no later than the document
+         (the base was set before it): the value curve is the market curve keyed by the base year
+         each deed sets (boe.base_year_of), so a value year is a roll year like every other;
   old    a document dated at or before FLOOR: the base was set then or earlier.
 
-The estimate works in calendar years of documents (the curve, PRICED_YEARS, LAST); the year shown
-is the roll's base year (shown_year, boe.base_year_of): a document from July to December counts
-toward the next year, and a price trail reads the year its chain's first factor follows. A value
-year stays the curve's year: it is coarser than the half year.
+The document tests work in calendar years of documents (the curve, PRICED_YEARS, LAST); the year
+shown is the roll's base year (shown_year, boe.base_year_of): a document from July to December
+counts toward the next year, a price trail reads the year its chain's first factor follows, and a
+value year is read off the value curve, already in roll years.
 
 SALE_FIT comes from the price test (validate.py "priced" byEra): among the sale deeds of an era
 and a level band, the priced share net of chance over the era's highest band's gives the share that
@@ -181,12 +182,13 @@ def log_mode(values):
     return at
 
 
-def market_curve(sales):
-    """{year: log level} from (year, level) of sale deeds: each year from FLOOR+1 to LAST with
-    MIN_SALES sales, plus FLOOR for the pooled years up to it."""
+def market_curve(sales, last=LAST):
+    """{year: log level} from (year, level) of sale deeds: each year from FLOOR+1 to `last` with
+    MIN_SALES sales, plus FLOOR for the pooled years up to it. The calendar curve keys deeds by
+    their calendar year up to LAST; the value curve by the base year they set, up to ROLL_LIEN."""
     by_year = {}
     for year, level in sales:
-        if level and year is not None and year <= LAST:
+        if level and year is not None and year <= last:
             by_year.setdefault(max(year, FLOOR), []).append(math.log(level))
     return {y: round(log_mode(v), 3) for y, v in sorted(by_year.items()) if len(v) >= MIN_SALES}
 
@@ -247,9 +249,10 @@ def trail(assessed, level, curve, latest):
     return years[-1] if runs == 1 else None
 
 
-def estimate(year, doctype, level, curve, assessed):
+def estimate(year, doctype, level, curve, assessed, value_curve):
     """One parcel's Estimate from its document year and type, its level (None when unknown) and
-    its assessed value (land plus improvements)."""
+    its assessed value (land plus improvements). `curve` is the calendar market curve the document
+    tests read, `value_curve` the roll-year one a value year is read from (market_curve)."""
     if year is not None and year <= FLOOR:
         return Estimate(FLOOR, "old")
     if recorded_sale(year, doctype, level, curve, assessed):
@@ -267,16 +270,17 @@ def estimate(year, doctype, level, curve, assessed):
     if level is None:
         return Estimate(None, "none")
     latest = min(year - 1, LAST) if year is not None else LAST
-    return undocumented(level, curve, assessed, latest)
+    return undocumented(level, curve, assessed, latest, value_curve)
 
 
-def undocumented(level, curve, assessed, latest):
-    """The Estimate of a base year no document dates, set no later than `latest`: its price trail,
-    else its value's year."""
+def undocumented(level, curve, assessed, latest, value_curve):
+    """The Estimate of a base year no document dates, set no later than calendar year `latest`: its
+    price trail, else its value's year off the value curve, no later than the base year a sale in
+    December of `latest` sets."""
     earlier = trail(assessed, level, curve, latest)
     if earlier is not None:
         return Estimate(earlier, "trail")
-    return Estimate(value_year(level, curve, latest), "value")
+    return Estimate(value_year(level, value_curve, boe.base_year_of(latest, 12)), "value")
 
 
 def shown_year(est, date, assessed):
@@ -286,7 +290,7 @@ def shown_year(est, date, assessed):
         return None
     year = est.by
     if est.src in ("doc", "priced"):
-        year = boe.base_year_of(date)
+        year = boe.base_year_of(date.year, date.month)
     elif est.src == "trail":
         year = max(price_rolls(assessed, est.by, TRAIL_UNIT))
     return max(year, FLOOR)
@@ -294,11 +298,10 @@ def shown_year(est, date, assessed):
 
 def market_reset(est, fractint, assessed, doctype):
     """A sale of the whole parcel dated by its deed, priced when its year can be tested and not a
-    foreclosure, or by its price trail, can be a sale at market."""
+    foreclosure, can be a sale at market. A price trail can't: some match by chance (validate.py
+    "trail" falsePct), and a false one would price its neighbors."""
     if fractint not in WHOLE:
         return False
-    if est.src == "trail":
-        return True
     return est.src == "doc" and doctype != FORECLOSURE and price_holds(assessed, est.by)
 
 

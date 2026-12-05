@@ -86,7 +86,7 @@ class Mapping(unittest.TestCase):
     def test_peer_groups(self):
         self.assertEqual([adapter.peer_group(row(nucleus_use_cd=c)) for c in ("111", "109", "172", "130")],
                          ["house", None, "condo", None])
-        self.assertEqual(adapter.estimate_of(row(nucleus_use_cd="213"), {}, {}), base_year.Estimate(None, "none"))
+        self.assertEqual(adapter.estimate_of(row(nucleus_use_cd="213"), {}, {}, {}), base_year.Estimate(None, "none"))
 
     def test_condo_plan_unit(self):
         r = adapter.record(row(plan_unit=True), est=DOC, rate=0.01)

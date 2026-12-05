@@ -102,6 +102,7 @@ def record(pid, row, *, est, rate, center):
         base_year=base_year.base_year(est),
         imp_base_year=base_year.imp_base_year(est),
         market_reset=base_year.market_reset(est),
+        pending=base_year.pending(est),
         house_no=number(row.get("S_STR_NBR")) or None,
         fraction=fraction if "/" in fraction else "",  # the field mostly holds stray digits
         direction=direction,

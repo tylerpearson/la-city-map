@@ -113,8 +113,9 @@ def situs_agreement(current, seed):
 
 def pending_report(records, houses, est, current, hox_before):
     """Sales before the lien date no roll has reassessed (base_year.Estimate.pending): how many, by
-    sale year, how many the homeowner's exemption confirms (adapter.owner_changed: these show the
-    sale's year), and how often the exemption changed for them against houses with no event since."""
+    sale year, how many the homeowner's exemption confirms (adapter.owner_changed), and how often the
+    exemption changed for them against houses with no event since. Every one shows its value's
+    year and gets no new buyer's tax (RollRecord.pending)."""
     house_pids = {r.pid for r in houses}
     pend = [r for r in records if est[r.pid].pending]
     pend_houses = [r for r in pend if r.pid in house_pids]
@@ -131,9 +132,7 @@ def pending_report(records, houses, est, current, hox_before):
         "housesBySaleYear": dict(sorted(Counter(str(base_year.sale_year(est[r.pid].pending))
                                                 for r in pend_houses).items())),
         "housesConfirmed": len(confirmed),
-        "housesConfirmedByYear": dict(sorted(Counter(str(r.base_year) for r in confirmed).items())),
-        "housesUnconfirmedFloor": sum(r.base_year == base_year.FLOOR for r in pend_houses) - sum(
-            r.base_year == base_year.FLOOR for r in confirmed),
+        "housesFloor": sum(r.base_year == base_year.FLOOR for r in pend_houses),
         "hoxChange": {"pending": flips(pend_houses), "noEventHouses": flips(quiet)},
     }
 

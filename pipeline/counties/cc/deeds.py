@@ -19,7 +19,6 @@ The Assessor truncates each roll's step, so a value falls below its factored pri
 dollars a roll (validation.json "priceDrift": 12 rolls on, -14 to -8 dollars), and the test's
 window follows it rather than sitting on zero.
 """
-from types import SimpleNamespace
 from typing import NamedTuple
 
 import boe
@@ -43,7 +42,7 @@ class Deed(NamedTuple):
 
 def base_year(date):
     """The base year a sale on `date` ((year, month, day)) sets (boe.base_year_of)."""
-    return boe.base_year_of(SimpleNamespace(year=date[0], month=date[1]))
+    return boe.base_year_of(date[0], date[1])
 
 
 def factor(date, roll_year):

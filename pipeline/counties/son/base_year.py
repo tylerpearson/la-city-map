@@ -80,13 +80,18 @@ class Building(NamedTuple):
     doc: date | None = None        # the latest recorded document of any kind (CurrentDocDate)
 
 
+def sale_year(sale):
+    """The base year a sale sets (boe.base_year_of): July to December counts toward the next year."""
+    return boe.base_year_of(sale.on.year, sale.on.month)
+
+
 def trend(base, roll_year):
     """The compounded inflation factor from a base year (1975 at the earliest) to the roll year."""
     return boe.trend(max(base, PROP13_BASE), roll_year)
 
 
 def trended(sale, roll_year):
-    return sale.price * trend(boe.base_year_of(sale.on), roll_year)
+    return sale.price * trend(sale_year(sale), roll_year)
 
 
 def fits(sale, value, roll_year):
@@ -135,7 +140,7 @@ def estimate(sales, land, value, roll_year, building=Building(), reduced=False):
     with_price = priced(sales)
     for i, s in enumerate(with_price):
         if value > 0 and fits(s, value, roll_year):
-            return Estimate(boe.base_year_of(s.on), "fit" if i == 0 else "fit-prior")
+            return Estimate(sale_year(s), "fit" if i == 0 else "fit-prior")
     if not with_price:
         return Estimate(None, "reset") if sales else Estimate(FLOOR, "floor")
     last = with_price[0]
@@ -146,7 +151,7 @@ def estimate(sales, land, value, roll_year, building=Building(), reduced=False):
             or far_under(last, value, roll_year, reduced)
             or unpriced_transfer(last, value, roll_year, building)):
         return Estimate(None, "reset")
-    return Estimate(boe.base_year_of(last.on), "sale")
+    return Estimate(sale_year(last), "sale")
 
 
 def floor_revalued(est, level, building, roll_year):

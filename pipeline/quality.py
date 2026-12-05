@@ -1,11 +1,13 @@
 """Houses whose estimate the roll can't support: they get no new buyer's tax, gap or share, and props["nq"]
-says why ("assessed": the roll lists a placeholder value; "comps": fewer than config.COMPS_MIN recent
-sales within config.COMPS_REACH_KM, none included; "size": the size on record; "built": assessed
-below market when built).
+says why ("pending": a change of ownership the roll's value doesn't reflect yet, so the gap would
+be the seller's; "assessed": the roll lists a placeholder value; "comps": fewer than
+config.COMPS_MIN recent sales within config.COMPS_REACH_KM, none included; "size": the size on
+record; "built": assessed below market when built).
 
 The size and built rules compare a house's estimate with its own assessment. Its excess is
 (mkt / assessed) divided by the median of that ratio over every house with an estimate and the
-same base year, so a long-held house isn't flagged for the gap Prop 13 itself makes. A recent sale at
+same held year (parcels.held_year, the base year of the value as a whole: a rebuild on an old lot is
+not measured against that year's sales), so a long-held house isn't flagged for the gap Prop 13 itself makes. A recent sale at
 market is its own estimate (ratio about 1), so a 2024+ house is measured against market level.
 """
 import statistics
@@ -14,7 +16,7 @@ from collections import Counter, defaultdict
 import config
 from parcels import ESTIMATE_KEYS
 
-REASONS = ("assessed", "comps", "size", "built")  # every value nq takes
+REASONS = ("pending", "assessed", "comps", "size", "built")  # every value nq takes
 
 # "assessed": land plus improvements under ASSESSED_FLOOR is a placeholder on the roll, not an
 # assessment (the county's lowest are $10 to $23, then $911; real values start near $3,000).
@@ -49,11 +51,11 @@ def _ratio(p):
 
 
 def year_ratios(parcels):
-    """{base year: median mkt / assessed} over houses with an estimate and a real assessment."""
+    """{held year: median mkt / assessed} over houses with an estimate and a real assessment."""
     ratios = defaultdict(list)
     for p in parcels:
-        if "mkt" in p.props and p.assessed >= ASSESSED_FLOOR:
-            ratios[p.props["by"]].append(_ratio(p))
+        if "mkt" in p.props and p.assessed >= ASSESSED_FLOOR and p.held_year is not None:
+            ratios[p.held_year].append(_ratio(p))
     return {year: statistics.median(values) for year, values in ratios.items()}
 
 
@@ -63,10 +65,12 @@ def size_bias(p):
 
 
 def reason(p, ratios, year_floor):
-    """"assessed", "comps", "size", "built" or None. Only houses estimated from comps, or with no
-    sale in reach to estimate from (comp_count 0), can be flagged: a recent sale at market is its
-    own estimate."""
+    """"pending", "assessed", "comps", "size", "built" or None. A pending change of ownership is
+    always flagged; otherwise only houses estimated from comps, or with no sale in reach to
+    estimate from (comp_count 0), can be: a recent sale at market is its own estimate."""
     props = p.props
+    if p.pending and props["kind"] == "h":
+        return "pending"
     if p.comp_count == 0:
         return "comps"
     if p.comp_sqft is None or "mkt" not in props:
@@ -77,7 +81,7 @@ def reason(p, ratios, year_floor):
         return "comps"
     if props["sqft"] < SMALL_TIMES * p.comp_sqft and props["mkt"] < SMALL_VALUE * p.assessed:
         return "size"
-    by = props.get("by")
+    by = p.held_year
     if by is None or not ratios.get(by):
         return None
     excess = _ratio(p) / ratios[by]

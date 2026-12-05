@@ -28,17 +28,19 @@ def bill_by_bucket(houses, buckets):
 
 
 def by_kind(parcels, cfg):
-    """Per property kind, over Parcels that are not or may not be exempt: parcel count, share
-    locked in before cfg.pre_year, and total tax."""
+    """Per property kind, over Parcels that are not or may not be exempt: parcel count and total
+    tax over all of them (the same houses gap_totals draws from), and the share locked in before
+    cfg.pre_year over those with a held year."""
     out = {}
     for kind, label in KINDS.items():
-        group = [p for p in parcels
-                 if p.props["kind"] == kind and p.held_year is not None and not p.props.get("ex")]
+        group = [p for p in parcels if p.props["kind"] == kind and not p.props.get("ex")]
         if not group:
             continue
-        old = sum(1 for p in group if p.held_year < cfg.pre_year)
-        out[kind] = {"label": label, "count": len(group), "prePct": round(100 * old / len(group)),
-                     "tax": sum(p.props["tax"] for p in group)}
+        dated = [p.held_year for p in group if p.held_year is not None]
+        old = sum(1 for y in dated if y < cfg.pre_year)
+        out[kind] = {"label": label, "count": len(group),
+                     "prePct": round(100 * old / len(dated)) if dated else None,
+                     "tax": sum(p.props["tax"] or 0 for p in group)}
     return out
 
 

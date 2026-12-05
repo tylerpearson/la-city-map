@@ -76,8 +76,9 @@ class TractIndex:
 
 
 def quintiles(rows, key):
-    """Split tracts into GROUPS by `key`; per group, the value range and median break."""
-    rows = sorted(rows, key=lambda r: r[key])
+    """Split tracts into GROUPS by `key`; per group, the value range and median break. Tracts tied
+    on `key` are split by geoid, so the groups don't depend on the tracts' order."""
+    rows = sorted(rows, key=lambda r: (r[key], r.get("geoid") or ""))
     if len(rows) < GROUPS:
         return []
     out = []

@@ -114,17 +114,17 @@ def by_path(results):
     return out
 
 
-def held_out(houses, levels, curve, rng):
+def held_out(houses, levels, curve, value_curve, rng):
     """(masked, bounded, by era) agreement for the deed-dated houses (module docstring), each
     deed's year read as the roll's base year, as the site shows it."""
     dated = []
     for r in houses:
-        est = adapter.estimate_of(r, levels, curve)
+        est = adapter.estimate_of(r, levels, curve, value_curve)
         if est.src == "doc" and est.by <= base_year.LAST:
             dated.append((r, est.by, adapter.shown_year(r, est)))
 
     def undocumented(r, latest, truth):
-        est = base_year.undocumented(levels[r["apn"]], curve, adapter.assessed(r), latest)
+        est = base_year.undocumented(levels[r["apn"]], curve, adapter.assessed(r), latest, value_curve)
         return est.src, base_year.shown_year(est, None, adapter.assessed(r)), truth
 
     masked = [undocumented(r, base_year.LAST, truth) for r, _, truth in dated]
@@ -218,7 +218,7 @@ def deed_fit(houses, levels, curve):
             if lv is None or y not in curve:
                 continue
             n += 1
-            fit += base_year.estimate(y, "1", lv, curve, adapter.assessed(r)).src == "doc"
+            fit += base_year.estimate(y, "1", lv, curve, adapter.assessed(r), {}).src == "doc"
         if n:
             out[code or "(blank)"] = {"dated": n, "fitsPct": pct(fit, n)}
     return out
@@ -357,11 +357,11 @@ def main(argv=None):
     house_rows = [r for r in rows if r["apn"] in house_ids]
     condo_rows = [r for r in rows if adapter.peer_group(r) == "condo"]
 
-    masked, bounded, by_era = held_out(house_rows, levels, curve, rng)
+    masked, bounded, by_era = held_out(house_rows, levels, curve, inputs.value_curve, rng)
     priced = priced_bands(house_rows, levels, curve, est)
     condo_priced = priced_bands(condo_rows, levels, curve, est)
     factors = implied_factors(house_rows)
-    condo_masked, condo_bounded, _ = held_out(condo_rows, levels, curve, rng)
+    condo_masked, condo_bounded, _ = held_out(condo_rows, levels, curve, inputs.value_curve, rng)
     src = Counter(est[r.pid].src for r in houses)
     dated = src["doc"] + src["priced"] + src["old"]
     trail = trail_check(house_rows, levels, curve)
@@ -401,6 +401,7 @@ def main(argv=None):
         "unrated": inputs.unrated,
         "baseYear": {
             "curve": {str(y): round(2.718281828 ** v, 3) for y, v in curve.items()},
+            "valueCurve": {str(y): round(2.718281828 ** v, 3) for y, v in inputs.value_curve.items()},
             "houseSources": dict(src.most_common()),
             # Dated by a document, or by a price trail (whose false share is "trail" falsePct).
             "datedPct": pct(dated + src["trail"], len(houses)),

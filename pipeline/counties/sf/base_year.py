@@ -12,7 +12,8 @@ July to December counts toward the next year. A jump first on roll y with no sal
 year y less its price's age; y itself when the price isn't round.
 
 A sale before the last lien date that no roll has reassessed yet is pending (Estimate.pending):
-the FY2026-27 roll lists many 2024-25 sales at their old values.
+the FY2026-27 roll lists many 2024-25 sales at their old values. The parcel keeps its value's year
+and is marked pending (counties.base.RollRecord.pending).
 
 Measured on the FY2026-27 roll against the base year of each parcel's latest recorded sale dated
 2007-2024, pending ones left out (n = 84,981): 95.0% exact, 95.2% within one year (houses 95.5%).
@@ -70,11 +71,6 @@ class _State(NamedTuple):
     low: bool        # under that ceiling (a Prop 8 value)
 
 
-class _YearMonth(NamedTuple):
-    year: int
-    month: int
-
-
 def sale_year(d):
     """The calendar year of a yyyymmdd sale date."""
     return d // 10000
@@ -82,7 +78,7 @@ def sale_year(d):
 
 def roll_year_of(d):
     """The base year a sale dated yyyymmdd sets (boe.base_year_of): July to December is the next year."""
-    return boe.base_year_of(_YearMonth(d // 10000, d // 100 % 100))
+    return boe.base_year_of(d // 10000, d // 100 % 100)
 
 
 def price_age(h, y):
@@ -260,12 +256,10 @@ def _pending(h, at, used):
     return d if at is None or at <= sale_year(d) else 0
 
 
-def base_year(est, owner_changed=False):
+def base_year(est):
     """The year the site shows: FLOOR for "2007 or earlier" (no event, or one at or before FLOOR).
-    A pending sale that `owner_changed` confirms (the homeowner's exemption came on or off since the
-    last roll) shows the year it sets."""
-    by = roll_year_of(est.pending) if est.pending and owner_changed else est.by
-    return FLOOR if by is None else max(by, FLOOR)
+    A parcel with a pending sale shows its value's year, the year its tax was set (RollRecord.pending)."""
+    return FLOOR if est.by is None else max(est.by, FLOOR)
 
 
 def event_kind(src):

@@ -59,8 +59,8 @@ class History(unittest.TestCase):
         self.assertEqual(h.judge(APN, 2023, 300_000, 2026), (2023, None))          # reassessed: a sale
         self.assertEqual(h.judge(APN, 2018, CARRIED, 2026), (2018, None))  # on the prior layer's roll already
 
-    def test_last_year_unsettled(self):
-        self.assertEqual(self.history({APN: (1999, PRIOR)}).judge(APN, 2025, CARRIED, 2026), (2025, "unsettled"))
+    def test_last_year_unsettled_shows_the_prior_year(self):
+        self.assertEqual(self.history({APN: (1999, PRIOR)}).judge(APN, 2025, CARRIED, 2026), (1999, "unsettled"))
 
     def test_prior_year_not_earlier(self):
         h = self.history({APN: (2023, PRIOR)})
@@ -70,7 +70,9 @@ class History(unittest.TestCase):
 
     def test_pending_sale(self):
         h = self.history({APN: (1999, PRIOR)}, {APN: (2025, 3 * CARRIED)})
-        self.assertEqual(h.judge(APN, 2025, CARRIED, 2026), (2025, "pending"))
+        self.assertEqual(h.judge(APN, 2025, CARRIED, 2026), (1999, "pending"))   # the seller's value's year
+        unknown = self.history({}, {APN: (2025, 3 * CARRIED)})
+        self.assertEqual(unknown.judge(APN, 2025, CARRIED, 2026), (None, "pending"))  # the seller's, year unknown
         self.assertEqual(h.judge(APN, 2024, CARRIED, 2026), (1999, "excluded"))  # a later year live: no
         same = self.history({}, {APN: (2025, CARRIED)})
         self.assertEqual(same.judge(APN, 2025, CARRIED, 2026), (2025, None))
@@ -107,7 +109,7 @@ class BaseYear(unittest.TestCase):
         self.assertEqual((y.market, y.how, y.dated), (False, "excluded", 2023))
         self.assertIn(y.year, (1999, 2000))
         pending = base_year.History({}, {APN: (2025, 1_000_000)})
-        self.assertEqual(base_year.base_year(2025, 487_500, 2026, pending, APN), (2025, False, "pending", 2025))
+        self.assertEqual(base_year.base_year(2025, 487_500, 2026, pending, APN), (None, False, "pending", 2025))
 
 
 if __name__ == "__main__":

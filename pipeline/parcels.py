@@ -32,11 +32,13 @@ EXEMPT, MAY_BE_EXEMPT = True, "may"
 # ---------- record helpers ----------
 
 def exempt_state(rec):
-    """EXEMPT when nothing on the parcel is taxable: the roll says so, or its exemptions take all of
-    its value. MAY_BE_EXEMPT when the roll taxes it but its tax is unknown: the roll marks an
-    exemption with no amount (rec.exempt_unknown), or its rate area levies nothing. None for a
-    taxed parcel, partly exempt or not: it pays tax on its net taxable value."""
-    if not rec.taxable or (rec.net_taxable <= 0 and rec.land + rec.imp > 0):
+    """EXEMPT when nothing on the parcel is taxable: the roll says so, or exemptions other than the
+    homeowner's take all of its value. A value the homeowner's $7,000 alone takes is a placeholder
+    (LA's $5 and $5), not an exemption: the house stays taxed, and quality.flag marks it.
+    MAY_BE_EXEMPT when the roll taxes it but its tax is unknown: the roll marks an exemption with
+    no amount (rec.exempt_unknown), or its rate area levies nothing. None for a taxed parcel,
+    partly exempt or not: it pays tax on its net taxable value."""
+    if not rec.taxable or (rec.net_taxable <= 0 and rec.land + rec.imp > 0 and (rec.re_exempt or not rec.hox)):
         return EXEMPT
     if rec.exempt_unknown or rec.rate <= 0:
         return MAY_BE_EXEMPT
@@ -50,23 +52,48 @@ def is_comparable_house(rec, burned=False):
             and (rec.units or 1) <= 1 and not burned)
 
 
-def shown_year(rec):
-    """The year a parcel shows as "Tax set in": its land's base year, or its improvements' when
-    they are later and carry at least half the assessed value (a rebuild, a major addition)."""
+# A later improvement base year is a rebuild when the building's year built or effective year is
+# within this many years of it; otherwise it is an addition, and the land's year shows.
+REBUILD_YEARS = 2
+
+
+def _later_imp_year(rec):
+    """The improvements' base year when it is later than the land's; else None."""
     land_year, imp_year = rec.base_year, rec.imp_base_year
     if land_year is None or imp_year is None or imp_year <= land_year:
-        return land_year
-    return imp_year if rec.imp >= rec.land else land_year
+        return None
+    return imp_year
+
+
+def shown_year(rec):
+    """The year a parcel shows as "Tax set in": its land's base year, or its improvements' when
+    they are later, carry at least half the assessed value, and the building dates from then (its
+    year built or effective year within REBUILD_YEARS): a rebuild, not an addition to an old house."""
+    imp_year = _later_imp_year(rec)
+    if imp_year is None or rec.imp < rec.land:
+        return rec.base_year
+    rebuilt = any(y and abs(y - imp_year) <= REBUILD_YEARS for y in (rec.yb, rec.eff_yb))
+    return imp_year if rebuilt else rec.base_year
 
 
 def held_year(rec):
-    """The base year of the assessed value as a whole: the land's and improvements' base years
-    weighted by their values, rounded. The long-held and year-bucket tests use it, so a 1975 lot
-    under a 2019 house is not long-held, and a small 2019 addition doesn't make a 1975 house new."""
-    land_year, imp_year = rec.base_year, rec.imp_base_year
-    if land_year is None or imp_year is None or rec.land + rec.imp <= 0:
-        return land_year
-    return round((rec.land * land_year + rec.imp * imp_year) / (rec.land + rec.imp))
+    """The base year of the assessed value as a whole: with a later improvement base year, the
+    land's and improvements' base years weighted by their values, rounded; else the land's. The
+    long-held and year-bucket tests use it, so a 1975 lot under a 2019 house is not long-held, and a
+    small 2019 addition doesn't make a 1975 house new. None for a pending change of ownership
+    (rec.pending): the next roll replaces the value."""
+    if rec.pending:
+        return None
+    imp_year = _later_imp_year(rec)
+    if imp_year is None or rec.land + rec.imp <= 0:
+        return rec.base_year
+    return round((rec.land * rec.base_year + rec.imp * imp_year) / (rec.land + rec.imp))
+
+
+def capped(year, roll_year):
+    """A year no later than the roll's: a sale after the lien date that the county's data already
+    values (San Diego, Contra Costa) reads the roll year, as the roll it is shown on."""
+    return None if year is None else min(year, roll_year)
 
 
 def remodeled(rec):
@@ -125,6 +152,7 @@ class Parcel:
     comp_sqft: float | None = None     # median sq ft of the sales that priced it
     comp_count: int | None = None      # how many sales priced it; 0 when none is within reach
     held_year: int | None = None       # held_year(rec): what long-held and year buckets test
+    pending: bool = False              # rec.pending: no new buyer's tax (quality.flag), no year group
     area: str | None = None            # the county's area name at the center; never in props or tiles
     street: str = ""                   # street_name(rec); never in props or tiles
 
@@ -143,7 +171,8 @@ def from_record(rec, cfg, perimeters=None, center=None):
     unknown = exempt == MAY_BE_EXEMPT
     tax = None if unknown else round(rec.net_taxable * rec.rate)
     # `tv` is the taxable value the rate is applied to, so tv × rate is tax. Not a tile prop.
-    props = {"kind": kind_of(rec, burn), "addr": address(rec), "by": shown_year(rec), "tax": tax,
+    props = {"kind": kind_of(rec, burn), "addr": address(rec), "by": capped(shown_year(rec), cfg.roll_year),
+             "tax": tax,
              "tv": None if unknown else rec.net_taxable, "sqft": sqft,
              "yb": None if burn else rec.yb,
              "bd": None if burn else rec.beds, "ba": None if burn else rec.baths}
@@ -166,15 +195,16 @@ def from_record(rec, cfg, perimeters=None, center=None):
     if props["kind"] == "h":
         props["remod"] = remodeled(rec)
         # A change of ownership sets the land's base year; a rebuild's later improvement year is
-        # no sale.
-        if rec.base_year and rec.base_year >= cfg.recent_sale_from and rec.market_reset:
+        # no sale. Comps are sales from recent_sale_from to the roll's lien date in every region.
+        if (rec.market_reset and not rec.pending and rec.base_year
+                and cfg.recent_sale_from <= rec.base_year <= cfg.roll_year):
             sale_ppsf = assessed / sqft
     return Parcel(
         pid=rec.pid, props=props, rate=rec.rate,
         sort_key=(rec.street, rec.house_no or 0, rec.pid),
         house_no=rec.house_no, city=rec.city,
         center=center, sale_ppsf=sale_ppsf, assessed=assessed, street=street_name(rec),
-        held_year=held_year(rec),
+        held_year=capped(held_year(rec), cfg.roll_year), pending=rec.pending,
     )
 
 

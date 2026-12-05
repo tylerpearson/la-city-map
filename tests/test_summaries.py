@@ -52,7 +52,13 @@ class Summaries(unittest.TestCase):
         parcels = [parcel(LA.pre_year - 1, 1), parcel(LA.pre_year, 2), parcel(1975, 3), parcel(2020, 4),
                    parcel(1970, 5, ex=True), parcel(1970, None, ex="may"), parcel(None, 6, kind="a")]
         self.assertEqual(summaries.by_kind(parcels, LA),
-                         {"h": {"label": "Houses", "count": 4, "prePct": 50, "tax": 10}})
+                         {"h": {"label": "Houses", "count": 4, "prePct": 50, "tax": 10},
+                          "a": {"label": "Apartments", "count": 1, "prePct": None, "tax": 6}})
+
+    def test_by_kind_counts_houses_with_no_year(self):
+        # The same houses gap_totals draws from; the long-held share is over those with a year.
+        parcels = [parcel(1975, 1), parcel(None, 2), parcel(2020, 3)]
+        self.assertEqual(summaries.by_kind(parcels, LA)["h"], {"label": "Houses", "count": 3, "prePct": 50, "tax": 6})
 
     def test_buckets_and_pre_year_use_the_held_year(self):
         # Shown 2019 (the house), held since 2016 (land and house weighted by value).

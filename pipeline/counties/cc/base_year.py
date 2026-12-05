@@ -26,7 +26,8 @@ Then, in order:
   built    the same deed failing FIT: the year built
   prior    a deed on or after the lien date (1 January of the roll year) whose value doesn't show
            its price: the roll still holds the previous owner's value, which the next roll is
-           likely to replace. No base year: the house is neither long-held nor recently bought
+           likely to replace. No base year, and pending (counties.base.RollRecord.pending): no new
+           buyer's tax, and neither long-held nor recently bought
   decline  a deed passing FIT on a parcel whose value is itself a round figure at least a roll after
            it (deeds.Deed.decline): likely a Prop 8 value, which says nothing of the base year;
            the deed year is shown
@@ -238,6 +239,11 @@ def base_year(est):
 
 def imp_base_year(est):
     return est.imp_by
+
+
+def pending(est):
+    """A deed after the lien date that the value doesn't reflect yet (prior)."""
+    return est.src == "prior"
 
 
 def market_reset(est):

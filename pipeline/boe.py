@@ -27,12 +27,12 @@ PROP13_BASE = 1975      # every base value starts no earlier: the 1975-76 roll
 FIRST, LAST = min(FACTORS), max(FACTORS)
 
 
-def base_year_of(date):
-    """The base year a change of ownership on `date` (anything with .year and .month) gets, as
-    county rolls record it: the year in which its fiscal year (July to June) ends. A sale from July
-    to December counts toward the next year: August 2025 is 2026, March 2025 is 2025. Every
-    region's published year follows it, so one sale reads one year everywhere."""
-    return date.year + (date.month >= 7)
+def base_year_of(year, month):
+    """The base year a change of ownership in `month` (1-12) of `year` gets, as county rolls record
+    it: the year in which its fiscal year (July to June) ends. A sale from July to December counts
+    toward the next year: August 2025 is 2026, March 2025 is 2025. Every region's published year
+    follows it, so one sale reads one year everywhere."""
+    return year + (month >= 7)
 
 
 def growth(first, last):

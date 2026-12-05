@@ -223,10 +223,9 @@ def recent_levels(inputs, houses):
 def gap_range(records, estimates, cfg):
     """The house totals (summaries.gap_totals) with the published comps, and with every 2024+ deed
     passing FIT at MARKET or more taken as a sale, priced or not (the rule before the price test,
-    which lets in transfers: a lower bound on the gap), and with the houses deeded after the lien
-    date left out. Recomputed here the way stage.py does it, so the first matches region.json's
-    totals."""
-    def totals(reset, keep=lambda p: True):
+    which lets in transfers: a lower bound on the gap). Houses deeded after the lien date that the
+    value doesn't reflect yet are pending and left out, as stage.py leaves them out (quality.flag)."""
+    def totals(reset, keep=lambda p: not p.pending):
         houses = [parcel_records.from_record(dataclasses.replace(r, market_reset=reset(r)), cfg)
                   for r in records if parcel_records.is_comparable_house(r)]
         market = parcel_records.MarketEstimator(houses, cfg)
@@ -239,10 +238,7 @@ def gap_range(records, estimates, cfg):
     def unpriced_too(r):
         e = estimates[r.pid]
         return base_year.market_reset(e) or (e.src == "deed" and e.level >= base_year.MARKET)
-    return {"published": totals(lambda r: r.market_reset), "unpricedDeedsToo": totals(unpriced_too),
-            # houses deeded after the lien date whose value is still the previous owner's left out:
-            # a lower bound, since some of those deeds are transfers whose gap is real
-            "withoutAfterLien": totals(lambda r: r.market_reset, lambda p: estimates[p.pid].src != "prior")}
+    return {"published": totals(lambda r: r.market_reset), "unpricedDeedsToo": totals(unpriced_too)}
 
 
 def price_drift(houses, rows):
@@ -536,12 +532,10 @@ def main(argv=None):
         "gapRange": gap_range(records, est, CFG),
         "idsAsApns": ids_as_apns(with_shape, set(inputs.rows)),
     }
-    gaps = report["gapRange"]
     # houses deeded after the lien date whose value is still the previous owner's (src "prior"):
-    # shown with no base year, their gap counted (some of the deeds are transfers)
+    # pending, shown with no base year and no new buyer's tax, so out of the gap
     report["afterLienHouses"] = {"houses": house_src["prior"],
-                                 "gap": gaps["published"]["gap"] - gaps["withoutAfterLien"]["gap"],
-                                 "gapPct": round(100 * (1 - gaps["withoutAfterLien"]["gap"] / gaps["published"]["gap"]), 1)}
+                                 "pendingInRegion": region["quality"].get("pending")}
     report["pidScan"] = pid_scan(OUT, ROOT, inputs.rows.keys(), args.seed, spellings, SCAN_SHAPE)
 
     checks = {

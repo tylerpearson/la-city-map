@@ -25,6 +25,10 @@ class Quintiles(unittest.TestCase):
         self.assertEqual([(g["from"], g["to"]) for g in out], [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10)])
         self.assertEqual(out[0], {"from": 1, "to": 2, "tracts": 2, "houses": 4, "breakMed": 16})
 
+    def test_ties_split_by_geoid_whatever_the_order(self):
+        rows = [{"inc": 5, "geoid": f"{i:02d}", "breaks": [i]} for i in range(10)]
+        self.assertEqual(fairness.quintiles(rows, "inc"), fairness.quintiles(rows[::-1], "inc"))
+
 
 if __name__ == "__main__":
     unittest.main()

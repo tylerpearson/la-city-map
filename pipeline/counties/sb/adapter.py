@@ -96,6 +96,7 @@ def record(pid, row, *, building, site, rate, year):
         baths=b.baths,
         base_year=year.year,
         market_reset=year.market,
+        pending=year.how == "pending",
         house_no=site.house_no if site else None,
         fraction="",
         direction=site.direction if site else "",

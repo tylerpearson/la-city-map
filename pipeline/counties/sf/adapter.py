@@ -47,11 +47,12 @@ def history_of(hist, row):
 
 def owner_changed(row, hox_before):
     """Whether the homeowner's exemption came on or went off since the last legacy roll (hox_before:
-    that roll's; None when the parcel wasn't on it): the mark of a new owner."""
+    that roll's; None when the parcel wasn't on it): the mark of a new owner (validate.py reports
+    how many pending sales it confirms)."""
     return hox_before is not None and hox_before != (row["EXEMPTYPE"].strip() == config.HOX)
 
 
-def record(pid, row, *, est, legacy_class, legacy_area, center, zip5, hox_before=None):
+def record(pid, row, *, est, legacy_class, legacy_area, center, zip5):
     """One FY2026-27 roll row (sources.CURRENT_FIELDS) as a RollRecord."""
     n = sources.number
     land, imp = n(row["RP1LNDVAL"]), n(row["RP1IMPVAL"])
@@ -77,8 +78,9 @@ def record(pid, row, *, est, legacy_class, legacy_area, center, zip5, hox_before
         eff_yb=None,
         beds=n(row["BEDS"]) or None,  # 0 or blank: unknown, not "no bedrooms"
         baths=n(row["BATHS"]) or None,
-        base_year=base_year.base_year(est, owner_changed(row, hox_before)),
+        base_year=base_year.base_year(est),
         market_reset=base_year.market_reset(est, ownership(row["OWNRPRCNT"])),
+        pending=bool(est.pending),
         house_no=where.house_no,
         fraction="",
         direction="",
@@ -131,8 +133,7 @@ class Inputs:
             self.estimates[pid] = est
             self._records.append(record(
                 pid, row, est=est, legacy_class=legacy.klass.get(pid, ""), legacy_area=legacy.area.get(pid, 0),
-                center=legacy.center.get(pid) or centroids.get(pid), zip5=zips.get(pid),
-                hox_before=legacy.hox.get(pid)))
+                center=legacy.center.get(pid) or centroids.get(pid), zip5=zips.get(pid)))
         self.current = current
         self.legacy = legacy
         log(start, f"records: {len(self._records):,}")

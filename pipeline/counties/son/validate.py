@@ -39,7 +39,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "pipeline"))
-import boe  # noqa: E402
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
 from validation import deciles, non_market_ratios, pct, pid_scan, read_ndjson  # noqa: E402
@@ -91,7 +90,7 @@ def priced_sales(a):
 
 
 def era(sale):
-    return "to 2012" if boe.base_year_of(sale.on) <= DOWNTURN_END else "since 2013"
+    return "to 2012" if base_year.sale_year(sale) <= DOWNTURN_END else "since 2013"
 
 
 def value_of(a):
@@ -304,7 +303,7 @@ def recent_sales(houses, inputs, region):
         if r.base_year is None or r.base_year < CFG.recent_sale_from or not r.market_reset:
             continue
         candidates += 1
-        sale = next(s for s in priced_sales(inputs.rows[r.pid]) if boe.base_year_of(s.on) == r.base_year)
+        sale = next(s for s in priced_sales(inputs.rows[r.pid]) if base_year.sale_year(s) == r.base_year)
         recorded[f"{sale.on.year}-{'H2' if sale.on.month >= 7 else 'H1'}"] += 1
     return {"candidates": candidates, "comps": region["comps"], "nonMarket": region["quality"]["nonMarket"],
             "recorded": dict(sorted(recorded.items())),
@@ -373,7 +372,7 @@ def main(argv=None):
     fit = sum(est[r.pid].src in ("fit", "fit-prior") for r in sold)
     fit_by_year = {}
     for r in sold:
-        y = boe.base_year_of(priced_sales(rows[r.pid])[0].on)
+        y = base_year.sale_year(priced_sales(rows[r.pid])[0])
         c = fit_by_year.setdefault(y, Counter())
         c["n"] += 1
         c["fit"] += est[r.pid].src in ("fit", "fit-prior")

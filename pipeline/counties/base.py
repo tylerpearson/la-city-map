@@ -90,6 +90,11 @@ class RollRecord:
     # The improvements' own base year when the roll gives one apart from the land's (LA
     # Roll_ImpBaseYear): a rebuild or major addition. None when the roll has none.
     imp_base_year: int | None = None
+    # A change of ownership the roll's value doesn't reflect yet: a sale the next roll (or a
+    # supplemental bill) will reassess. base_year stays the value's year (None when unknown), so the
+    # year and the tax agree; the shared code gives the house no new buyer's tax and leaves it out
+    # of the year buckets and the long-held and newcomer groups (parcels.py).
+    pending: bool = False
 
 
 class AreaIndex(Protocol):

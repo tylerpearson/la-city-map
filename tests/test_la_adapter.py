@@ -46,7 +46,7 @@ class BaseYears(unittest.TestCase):
 
     def test_rebuild_shows_the_improvement_year_and_is_not_long_held(self):
         p = parcel(Roll_LandBaseYear="1975", Roll_LandValue=94000, Roll_ImpBaseYear="2019",
-                   Roll_ImpValue=2_340_000, netTaxableValue=2_427_000)
+                   Roll_ImpValue=2_340_000, netTaxableValue=2_427_000, YearBuilt="2019")
         self.assertEqual(p.props["by"], 2019)
         self.assertGreaterEqual(p.held_year, LA.pre_year)
         self.assertIsNone(p.sale_ppsf)  # a rebuild is no sale

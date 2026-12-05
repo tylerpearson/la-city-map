@@ -226,11 +226,42 @@ class RecordRules(unittest.TestCase):
 
     def test_rebuild_shows_its_improvement_year(self):
         # Land from 1975, a house built in 2019 that carries most of the value.
-        r = dataclasses.replace(rec(house(Roll_LandBaseYear="1975", Roll_LandValue=94000, Roll_ImpValue=2_340_000)),
-                                imp_base_year=2019)
+        r = dataclasses.replace(rec(house(Roll_LandBaseYear="1975", Roll_LandValue=94000, Roll_ImpValue=2_340_000,
+                                          YearBuilt="2019")), imp_base_year=2019)
         p = parcels.from_record(r, LA)
         self.assertEqual(p.props["by"], 2019)
         self.assertEqual(p.held_year, round((94000 * 1975 + 2_340_000 * 2019) / 2_434_000))
+
+    def test_addition_to_an_old_house_keeps_the_land_year(self):
+        # Improvements over half the value, but the 1950 house was not rebuilt in 2019.
+        r = dataclasses.replace(rec(house(Roll_LandBaseYear="1975", Roll_LandValue=100000, Roll_ImpValue=150000,
+                                          YearBuilt="1950", EffectiveYearBuilt="1960")), imp_base_year=2019)
+        self.assertEqual(parcels.from_record(r, LA).props["by"], 1975)
+        # Its effective year moved with the work: a rebuild.
+        r = dataclasses.replace(r, eff_yb=2018)
+        self.assertEqual(parcels.from_record(r, LA).props["by"], 2019)
+
+    def test_an_earlier_improvement_year_is_ignored(self):
+        r = dataclasses.replace(rec(house(Roll_LandBaseYear="2010", Roll_LandValue=500000, Roll_ImpValue=500000)),
+                                imp_base_year=1990)
+        p = parcels.from_record(r, LA)
+        self.assertEqual((p.props["by"], p.held_year), (2010, 2010))
+
+    def test_pending_sale_has_no_held_year_and_is_no_comp(self):
+        r = dataclasses.replace(rec(house(Roll_LandBaseYear="2025")), pending=True)
+        p = parcels.from_record(r, LA)
+        self.assertEqual((p.props["by"], p.held_year, p.pending, p.sale_ppsf), (2025, None, True, None))
+
+    def test_years_after_the_roll_read_the_roll_year_and_are_no_comps(self):
+        r = rec(house(Roll_LandBaseYear=str(LA.roll_year + 1)))
+        p = parcels.from_record(r, LA)
+        self.assertEqual((p.props["by"], p.held_year, p.sale_ppsf), (LA.roll_year, LA.roll_year, None))
+
+    def test_placeholder_value_the_homeowners_exemption_takes_is_not_exempt(self):
+        r = dataclasses.replace(rec(house()), land=5, imp=5, net_taxable=0, hox=True, re_exempt=False)
+        self.assertIsNone(parcels.exempt_state(r))
+        self.assertIs(parcels.exempt_state(dataclasses.replace(r, re_exempt=True)), parcels.EXEMPT)
+        self.assertIs(parcels.exempt_state(dataclasses.replace(r, hox=False)), parcels.EXEMPT)
 
     def test_small_addition_keeps_the_land_year(self):
         r = dataclasses.replace(rec(house(Roll_LandBaseYear="1975", Roll_LandValue=500000, Roll_ImpValue=400000)),
@@ -247,7 +278,8 @@ class RecordRules(unittest.TestCase):
 
     def test_rebuild_is_no_sale(self):
         # A recent improvement year on old land is a rebuild, not a sale at market: no comp.
-        r = dataclasses.replace(rec(house(Roll_LandBaseYear="1980", Roll_LandValue=100000, Roll_ImpValue=900000)),
+        r = dataclasses.replace(rec(house(Roll_LandBaseYear="1980", Roll_LandValue=100000, Roll_ImpValue=900000,
+                                          YearBuilt=str(LA.recent_sale_from + 1))),
                                 imp_base_year=LA.recent_sale_from + 1)
         p = parcels.from_record(r, LA)
         self.assertEqual(p.props["by"], LA.recent_sale_from + 1)

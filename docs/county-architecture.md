@@ -58,8 +58,8 @@ facts reach the shared code in two ways: per record (`RollRecord`) and per regio
 | `latitude` (comps x-scale) | 34.1 | 32.9 | 34.1 | 37.76 | 37.92 | 38.45 | 37.95 |
 | `id_base` (`counties.ID_BASE`) | 0 | 300M | 400M | 100M | 800M | 600M | 700M |
 | `buckets` (`billByYear`, contiguous 0–9999) | ≤1975 … 2020s | ≤2000 … 2022+ | ≤1975 … 2020s | ≤2007 … 2023+ | ≤1975 … 2020s | ≤1988 … 2020s | ≤2008 … 2024+ |
-| `non_market_share` | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 |
-| `non_market_hox_share` (default 0: off) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `non_market_share` | 0.4 | 0.4 | 0.15 | 0.25 | 0.25 | 0.4 | 0.4 |
+| `non_market_hox_share` (default 0: off) | 0.6 | 0.6 | 0 | 0 | 0 | 0.6 | 0 |
 | `census` (06 / county) | 037 | 073 | 071 | 075 | 013 | 097 | 077 |
 | `min_parcels` (a full stage with fewer drawn parcels stops) | 2,000,000 | 700,000 | 780,000 | 140,000 | 350,000 | 170,000 | 230,000 |
 | `pid_shape` (the deploy gate's parcel number) | 1234-567-890 | 123-456-78-90 | 0123-456-78(-0-000) | block-lot | 123-456-789 | 123-456-789 | 123-456-78 |
@@ -70,17 +70,26 @@ convention (`boe.base_year_of`: July to December counts toward the next year) an
 unknown, never 0. The shared rules (`parcels.py`) read only these fields:
 
 - exemption state (`ex`, `parcels.exempt_state`): `true` (exempt) when `not taxable`, or
-  `net_taxable <= 0` with `land + imp > 0`; else `"may"` (may be exempt) when `exempt_unknown` or
+  `net_taxable <= 0` with `land + imp > 0` and either `re_exempt` or no `hox` (a value the
+  homeowner's exemption alone takes is a placeholder, not an exemption); else `"may"` (may be exempt) when `exempt_unknown` or
   `rate <= 0`; else none. `re_exempt` is a fact only and decides nothing;
 - comparable house: `house_use and sqft > 400 and imp > 0`, no exemption state,
   `(units or 1) <= 1`, and not burned;
 - kind: comparable house `h`, else `res_income` → `a`, `ci` → `c`, else `o`;
 - tax: `round(net_taxable × rate)`; null, with `tv`, when may be exempt;
-- shown year (`by`, `parcels.shown_year`): `imp_base_year` when later than `base_year` and
-  `imp >= land`, else `base_year`; held year (`Parcel.held_year`, `parcels.held_year`): the two
-  weighted by `land` and `imp`, rounded, for every year bucket and long-held test;
-- recent sale at market (a comp): kind `h`, `base_year >= recent_sale_from` (the land's, never
-  the improvements') and `market_reset`;
+- shown year (`by`, `parcels.shown_year`): `imp_base_year` when later than `base_year`,
+  `imp >= land` and `yb` or `eff_yb` within `REBUILD_YEARS` (2) of it (a rebuild), else
+  `base_year`; held year (`Parcel.held_year`, `parcels.held_year`): with a later `imp_base_year`
+  the two weighted by `land` and `imp`, rounded, else `base_year`; None when `pending`. It is
+  every year bucket's, the long-held tests' and quality's year. Both are capped at `roll_year`;
+- pending (`pending`): a change of ownership the roll's value doesn't reflect yet (SF sales no
+  roll has reassessed, SB sales the live layer enrolled after the roll, CC deeds after the lien
+  date). `base_year` stays the value's year (None when unknown), the house gets `nq: "pending"`
+  (no new buyer's tax or gap) and no held year, so it is in no year bucket, long-held share or
+  newcomer premium;
+- recent sale at market (a comp): kind `h`, `recent_sale_from <= base_year <= roll_year` (the
+  land's, never the improvements'; the same window, to the lien date, in every region),
+  `market_reset` and not `pending`;
 - remodeled: `eff_yb > yb + 10`;
 - had a building (fire): `use_group` sfr, condo or res_income, or ci with `sqft > 0`;
 - public id order: `(street, house_no or 0, pid)`, on the situs strings as the roll has them.
@@ -691,8 +700,10 @@ is kept: too few to judge it by. `MarketEstimator.non_market` counts the rejecte
 
 **Houses with no estimate** (`pipeline/quality.py`, run after the estimate and before blocks,
 cells, search and meta). For a house estimated from comps, its excess is (`mkt` ÷ land +
-improvements) ÷ the median of that ratio over every house with an estimate and the same base year
+improvements) ÷ the median of that ratio over every house with an estimate and the same held year
 (recent sales at market included, so a 2024+ house is measured against market level, about 1).
+- `nq: "pending"`: a pending change of ownership (`RollRecord.pending`): the gap would be the
+  seller's. It has no `mkt`, `mktTax` or `gap`; it keeps `tpsf`.
 - `nq: "assessed"`: land + improvements under $1,000, a placeholder on the roll. It has no
   `mkt`, `mktTax` or `gap`; it keeps `tpsf`.
 - `nq: "comps"` (round 8): fewer than `config.COMPS_MIN` (5) recent sales within reach priced it.
@@ -710,7 +721,7 @@ improvements) ÷ the median of that ratio over every house with an estimate and 
 **Parcel tile props and block house records:**
 - `hox: 1` replaces `oo`: the roll's homeowner's exemption is > 0. Left out when false. The site
   says "Homeowner's exemption", never that the owner lives there.
-- `nq`: `"assessed"`, `"comps"`, `"size"` or `"built"`, above. Left out otherwise.
+- `nq`: `"pending"`, `"assessed"`, `"comps"`, `"size"` or `"built"`, above. Left out otherwise.
 - Search entries carry `nq` as a tenth field, so a house with no block face says why it has no
   new buyer's tax.
 

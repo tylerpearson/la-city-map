@@ -19,7 +19,8 @@ def house(*, sqft=1500, comp_sqft=1500.0, comp_count=15, excess=1.0, by=1975, yb
     props = {"kind": "h", "by": by, "yb": yb, "sqft": sqft, "bd": bd, "ba": ba, "tax": 1000,
              "tpsf": round(1000 / sqft, 2), "mkt": mkt, "mktTax": mkt // 100, "gap": mkt // 100 - 1000,
              "share": round(100 * 1000 / max(1, mkt // 100))}
-    return SimpleNamespace(props=props, comp_sqft=comp_sqft, comp_count=comp_count, assessed=assessed)
+    return SimpleNamespace(props=props, comp_sqft=comp_sqft, comp_count=comp_count, assessed=assessed,
+                           held_year=by, pending=False)
 
 
 def cohort(by):
@@ -192,7 +193,7 @@ class NeverFlagged(unittest.TestCase):
 
     def test_unknown_base_year(self):
         p = house(sqft=78_280, excess=40.0)
-        p.props["by"] = None
+        p.props["by"] = p.held_year = None
         self.assertIsNone(quality.reason(p, RATIOS, LA.year_floor))
         self.assertEqual(quality.flag([p], LA), {})
 
@@ -202,6 +203,24 @@ class NeverFlagged(unittest.TestCase):
         self.assertNotIn("nq", p.props)
         for key in ("mkt", "mktTax", "gap", "share"):
             self.assertIn(key, p.props)
+
+
+class Pending(unittest.TestCase):
+    def test_pending_sale_loses_its_estimate(self):
+        p = house()
+        p.pending = True
+        self.assertEqual(quality.flag([p], LA), {"pending": 1})
+        self.assertEqual(p.props["nq"], "pending")
+        self.assertNotIn("gap", p.props)
+
+
+class HeldYear(unittest.TestCase):
+    def test_rebuild_on_an_old_lot_is_measured_by_its_held_year(self):
+        # Shown 2019 (the house), held 2007: measured against 2007's ratio, not 2019's sales.
+        p = house(by=2019, yb=2019, excess=3.5)
+        p.held_year = 2007
+        ratios = {**RATIOS, 2019: 0.5}
+        self.assertIsNone(quality.reason(p, ratios, LA.year_floor))
 
 
 if __name__ == "__main__":
