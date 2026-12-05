@@ -85,3 +85,12 @@ test("estimated worth is rounded to two figures and marked, or says why there is
   assert.equal(worth({ burned: "Eaton" }), "Burned");
   assert.equal(worth({}), "—");
 });
+
+import { levySource } from "../../site/js/rail.js";
+
+test("levySource names the fiscal year only when the source gives one", () => {
+  const source = { name: "LA County Auditor-Controller, 1% Property Tax Revenue Allocation Summary" };
+  assert.equal(levySource({ source, fiscalYear: "2025-26" }), "Levy split: LA County Auditor-Controller, 2025-26");
+  assert.equal(levySource({ source }), "Levy split: LA County Auditor-Controller");
+  assert.equal(levySource({ source, fiscalYear: null }), "Levy split: LA County Auditor-Controller");
+});

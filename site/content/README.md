@@ -18,8 +18,13 @@ live here (tracked) instead of in generated `site/data/`.
 - `states.json`: average effective property tax rates, with the sources below.
 - `<id>/revenue.json`, one per region that publishes a split (San Joaquin doesn't): the region-wide split of the 1% levy. LA's is from the LA
   County Auditor-Controller's Revenue Allocation Summary (FY 2025-26), county-wide only; each tax
-  rate area splits differently. San Diego's and San Francisco's sources are in their `note` and
-  `source`.
+  rate area splits differently. The others' sources are in their `note` and `source`. Fields:
+  - `shares` (required): `[{ key, label, pct }]`, the rail's bars; `pct` is a percent of the levy.
+  - `source` (optional): `{ name, url }`; the rail links its first comma-separated part.
+  - `fiscalYear` (optional): the year the source states, as "2025-26"; left out when it states
+    none (Contra Costa's), and the rail's source line then has no year.
+  - `title`, `note` and `levy` (optional, not shown): a heading, how the split was read from the
+    source, and the levy in dollars where the source gives it (San Bernardino's doesn't).
 - `<id>/tour.json`, one per region: the "Places to start" stops, `{ stops: [{ block, line }] }`.
   `block` is the exact block key (with its direction letter), `line` one sentence of 12 to 20 words
   with no figures (`tests/js/tour.test.mjs`). `tools/check_build.py` refuses to publish data that

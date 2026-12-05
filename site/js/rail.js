@@ -71,8 +71,12 @@ function moneySplit(total, revenue) {
   return h("div", {},
     meterList(revenue.shares.map((s) => ({
       name: s.label, value: `~${compactMoney(total * s.pct / 100)}`, fill: (s.pct / top) * 100 }))),
-    revenue.source ? h("a", { class: "rail-source", href: revenue.source.url },
-      `Levy split: ${revenue.source.name.split(",")[0]}, ${revenue.fiscalYear}`) : null);
+    revenue.source ? h("a", { class: "rail-source", href: revenue.source.url }, levySource(revenue)) : null);
+}
+
+// The split's source line: its publisher, then its fiscal year when the source names one.
+export function levySource({ source, fiscalYear }) {
+  return [`Levy split: ${source.name.split(",")[0]}`, fiscalYear].filter(Boolean).join(", ");
 }
 
 // Median break per house across neighborhood quintiles (data/fairness.json), by median

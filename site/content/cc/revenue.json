@@ -1,6 +1,5 @@
 {
   "title": "Who gets Contra Costa's 1% property tax",
-  "fiscalYear": "undated",
   "levy": 3008000000,
   "shares": [
     { "key": "schools", "label": "Schools and colleges", "pct": 48 },
