@@ -1,0 +1,14 @@
+{
+  "stops": [
+    { "block": "e-seventh-st-1600-odd-95206",
+      "line": "Three houses here have the same floor area, and the one whose tax was set latest pays many times more." },
+    { "block": "coral-ct-1000-odd-95336",
+      "line": "The largest house on this block pays far less tax than a recently reassessed house about half its size." },
+    { "block": "e-eleventh-st-2100-even-95206",
+      "line": "The three most recently reassessed houses on this block pay more tax than all their neighbors combined." },
+    { "block": "sonora-av-400-even-95240",
+      "line": "No house on this block shows a recent reassessment, and the block pays a fraction of new-buyer tax." },
+    { "block": "workman-av-3200-even-95330",
+      "line": "Every house here is newly built and newly assessed, so the block pays about what new buyers would." }
+  ]
+}
