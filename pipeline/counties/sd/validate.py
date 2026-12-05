@@ -30,7 +30,6 @@ import argparse
 import json
 import random
 import re
-import statistics
 import sys
 from collections import Counter
 from pathlib import Path
@@ -38,9 +37,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import boe  # noqa: E402
-import config as shared  # noqa: E402
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
+from validation import deciles, non_market_ratios, pct, read_ndjson  # noqa: E402
 from counties.sd import adapter, base_year, config  # noqa: E402
 
 CFG = config.COUNTY
@@ -68,17 +67,6 @@ TARGETS = {"hoxPct": 1.0, "landImprPct": 3.0, "zipPct": 98.0, "docSoldPct": 90.0
 FACTOR_TOLERANCE = 2e-5
 # Under this share of houses dated by a document, the year view would mislead (baseYear "display").
 DISPLAY_DATED_PCT = 50.0
-
-
-def pct(a, b):
-    return round(100 * a / b, 1) if b else None
-
-
-def deciles(values):
-    values = sorted(v for v in values if v is not None)
-    if len(values) < 10:
-        return None
-    return [round(v, 2) if isinstance(v, float) else v for v in statistics.quantiles(values, n=10)]
 
 
 def agreement(pairs):
@@ -236,30 +224,6 @@ def implied_factors(rows):
             mult[y] = chain * (1 + peak / 1e6)
     return {lien: round(mult[lien - 1] / mult[lien], 5) for lien in range(base_year.FLOOR + 2, base_year.ROLL_LIEN + 1)
             if lien - 1 in mult and lien in mult}
-
-
-def non_market_ratios(records, cfg):
-    """Each recent sale's $/sq ft over the median of its COMPS_K nearest other recent sales: the
-    histogram behind cfg.non_market_share (MarketEstimator's test, before it drops any)."""
-    houses = [parcel_records.from_record(r, cfg) for r in records if parcel_records.is_comparable_house(r)]
-    candidates = [p for p in houses if p.sale_ppsf is not None and p.center]
-    est = parcel_records.MarketEstimator([], cfg)
-    grid = est._grid(candidates)
-    ratios = []
-    for p in candidates:
-        near = est._nearest(grid, p.center, skip=p)
-        if len(near) >= shared.COMPS_K:
-            ratios.append(p.sale_ppsf / statistics.median(q.sale_ppsf for q in near))
-    hist = Counter(min(int(r / 0.05), 30) for r in ratios)
-    return {"candidates": len(candidates), "judged": len(ratios),
-            "below": sum(r < cfg.non_market_share for r in ratios), "share": cfg.non_market_share,
-            "histogram": [{"from": round(i * 0.05, 2), "n": hist.get(i, 0)} for i in range(31)]}
-
-
-def read_ndjson(path):
-    with path.open() as f:
-        for line in f:
-            yield json.loads(line)
 
 
 def pid_scan(pids, seed):

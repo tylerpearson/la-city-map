@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import boe  # noqa: E402
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
-from counties.sf.validate import deciles, non_market_ratios, pct  # noqa: E402  (generic helpers)
+from validation import deciles, non_market_ratios, pct, read_ndjson  # noqa: E402
 from counties.sj import adapter, base_year, config, sources  # noqa: E402
 
 CFG = config.COUNTY
@@ -165,12 +165,6 @@ def pid_scan(pids, seed):
         if found:
             hits.append({"file": str(path.relative_to(ROOT)), "count": found})
     return {"sampled": len(sample), "files": files, "hits": hits, "numericCoincidences": numeric}
-
-
-def read_ndjson(path):
-    with path.open() as f:
-        for line in f:
-            yield json.loads(line)
 
 
 def main(argv=None):

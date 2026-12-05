@@ -34,9 +34,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "pipeline"))
-import config as shared  # noqa: E402
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
+from validation import deciles, non_market_ratios, pct, read_ndjson  # noqa: E402
 from counties.son import adapter, base_year, config, rates  # noqa: E402
 
 CFG = config.COUNTY
@@ -61,26 +61,9 @@ TARGETS = {
 PROP8 = frozenset({"800", "801", "812", "820", "850", "870", "871", "880", "881"})  # TaxabilityFull
 
 
-def pct(a, b):
-    return round(100 * a / b, 1) if b else None
-
-
-def deciles(values):
-    values = sorted(v for v in values if v is not None)
-    if len(values) < 10:
-        return None
-    return [round(v, 2) if isinstance(v, float) else v for v in statistics.quantiles(values, n=10)]
-
-
 def shown(by):
     """The year as the site words it: the floor and anything before it read the same."""
     return None if by is None else max(by, base_year.FLOOR)
-
-
-def read_ndjson(path):
-    with path.open() as f:
-        for line in f:
-            yield json.loads(line)
 
 
 def lien_sales(a):
@@ -204,27 +187,6 @@ def assessed_level(records, inputs):
     return out
 
 
-def non_market_ratios(records):
-    """Each recent sale's $/sq ft over the median of its COMPS_K nearest other recent sales: the
-    histogram behind CFG.non_market_share (as counties/sf/validate.py)."""
-    houses = [parcel_records.from_record(r, CFG) for r in records if parcel_records.is_comparable_house(r)]
-    candidates = [p for p in houses if p.sale_ppsf is not None and p.center]
-    est = parcel_records.MarketEstimator([], CFG)
-    grid = est._grid(candidates)
-    ratios = []
-    for p in candidates:
-        near = est._nearest(grid, p.center, skip=p)
-        if len(near) >= shared.COMPS_K:
-            ratios.append(p.sale_ppsf / statistics.median(q.sale_ppsf for q in near))
-    hist = Counter(min(int(r / 0.05), 30) for r in ratios)
-    bins = [{"from": round(i * 0.05, 2), "n": hist.get(i, 0)} for i in range(31)]
-    low = [b for b in bins if 0.1 <= b["from"] <= 0.5]
-    trough = min(low, key=lambda b: (b["n"], -b["from"]))
-    return {"candidates": len(candidates), "judged": len(ratios),
-            "below": sum(r < CFG.non_market_share for r in ratios), "share": CFG.non_market_share,
-            "histogram": bins, "trough": trough["from"]}
-
-
 def pid_scan(rows, seed):
     """Search every file under data/build/son/ for 1,000 random APNs in each spelling the layer has
     ("001-011-004", "001011004", the assessment "001011004000") as whole tokens. A hit that is a bare
@@ -343,7 +305,7 @@ def main(argv=None):
         "recentSales": {"candidates": sum(r.base_year is not None and r.base_year >= CFG.recent_sale_from
                                           and r.market_reset for r in houses),
                         "comps": region["comps"], "nonMarket": region["quality"]["nonMarket"]},
-        "nonMarket": non_market_ratios(records),
+        "nonMarket": non_market_ratios(records, CFG),
         "zip": {"housesPct": pct(sum(r.zip5 is not None for r in houses), len(houses)),
                 "allPct": pct(sum(r.zip5 is not None for r in records), len(records))},
         "rates": {"areas": len(table), "fiscalYear": config.RATES_FISCAL_YEAR,
