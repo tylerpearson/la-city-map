@@ -8,6 +8,7 @@ empty); the county's GIS terms page (sjmap.org/files/SjcGisAgreementP2.pdf) cove
 sells, as-is with an indemnity, and isn't clearly the terms for this free layer. The layer has no
 sale, deed or base-year date: base_year.py estimates the year from the value alone.
 """
+from counties import ID_BASE
 from counties.base import CensusSource, CountyConfig
 
 RAW = "data/raw/sj"
@@ -123,9 +124,7 @@ COUNTY = CountyConfig(
     year_floor=2008,
     base_year_estimated=True,
     latitude=37.95,
-    # LA 0, SF 100M; on other branches San Diego 300M, San Bernardino 400M, Contra Costa 500M and
-    # Sonoma 600M. The merge refuses overlapping ranges.
-    id_base=700_000_000,
+    id_base=ID_BASE["sj"],
     buckets=BUCKETS,
     # LA's and SF's value: a 2024+ base year under a quarter of its comps' median $/sq ft wasn't set
     # by a sale at market. validate.py writes San Joaquin's histogram of that ratio ("nonMarket").
@@ -133,4 +132,5 @@ COUNTY = CountyConfig(
     census=CensusSource(state="06", county="077",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),
+    min_parcels=230_000,  # the 2026 build draws 252,579
 )

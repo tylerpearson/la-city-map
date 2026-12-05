@@ -20,6 +20,7 @@ from pathlib import Path
 
 import blocks as block_files
 import config
+import counties
 import grid
 import parcels as parcel_records
 import quality
@@ -30,7 +31,6 @@ import summaries
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / config.BUILD_DIR  # stages write BUILD/<id>/
 COMPACT = {"separators": (",", ":")}
-MAX_PARCELS = 100_000_000  # each region's ids are id_base + 1 .. id_base + count
 
 
 def log(start, msg):
@@ -190,7 +190,7 @@ def run_stage(county, bbox=None, store=None):
                       lambda rec, center: parcel_records.from_record(rec, cfg, inputs.perimeters, center))
     del unplaced
     by_pid = {pid: p for pid, p in by_pid.items() if pid in keys}  # only parcels with a shape
-    if len(by_pid) >= MAX_PARCELS:
+    if len(by_pid) >= counties.ID_SPAN:
         raise SystemExit(f"{cfg.id}: {len(by_pid):,} parcels overflow the region's id range")
     if bbox is None and len(by_pid) < cfg.min_parcels:
         raise SystemExit(f"{cfg.id}: {len(by_pid):,} parcels have a shape, fewer than min_parcels "

@@ -5,6 +5,7 @@ no-warranty, no-liability disclaimer and no license terms; the Assessor withhold
 addresses from its own files (Gov Code 7928.205). Credit: "San Bernardino County Assessor-Recorder-
 County Clerk; San Bernardino County GIS; Auditor-Controller/Treasurer/Tax Collector".
 """
+from counties import ID_BASE
 from counties.base import CensusSource, CountyConfig
 
 ROLL_YEAR = 2026
@@ -134,11 +135,12 @@ COUNTY = CountyConfig(
     year_floor=1975,
     base_year_estimated=False,
     latitude=34.1,
-    id_base=400_000_000,  # SD has 300M
+    id_base=ID_BASE["sb"],
     buckets=BUCKETS,
     # The county's own trough has not been measured; LA's 0.25 until it is.
     non_market_share=0.25,
     census=CensusSource(state="06", county="071",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),
+    min_parcels=780_000,  # the 2026 build draws 837,988
 )

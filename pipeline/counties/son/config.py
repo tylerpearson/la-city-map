@@ -7,6 +7,7 @@ archive's metadata.xml): credit "County of Sonoma" with a license notice, a disc
 link and a note of changes, and Share Alike, so data derived from it (the Sonoma tiles, block
 files and search) are published under the same license.
 """
+from counties import ID_BASE
 from counties.base import CensusSource, CountyConfig
 
 ROLL_YEAR = 2026
@@ -120,7 +121,7 @@ COUNTY = CountyConfig(
     year_floor=1988,
     base_year_estimated=True,
     latitude=38.45,
-    id_base=600_000_000,  # San Diego 300M, Contra Costa and San Bernardino 400M on their branches
+    id_base=ID_BASE["son"],
     buckets=BUCKETS,
     # A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales wasn't
     # set by a sale at market. See validation.json "nonMarket" for Sonoma's histogram of that ratio.
@@ -128,4 +129,5 @@ COUNTY = CountyConfig(
     census=CensusSource(state="06", county="097",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),
+    min_parcels=170_000,  # the 2026 build draws 187,057
 )

@@ -28,7 +28,7 @@ class CountyConfig:
     year_floor: int            # 1975 | 2007     (by == year_floor means "or earlier")
     base_year_estimated: bool  # False | True
     latitude: float            # 34.1 | 37.76    (comps x-scale cos(lat))
-    id_base: int               # 0 | 100_000_000 (stage asserts parcel count < 100M)
+    id_base: int               # counties.ID_BASE[id] (stage asserts parcel count < counties.ID_SPAN)
     buckets: tuple             # ((label, lo, hi), ...), contiguous from 0 to 9999 (stage asserts)
     non_market_share: float    # 0.25 | 0.25 until S2's evidence says otherwise (comment with the trough)
     census: CensusSource

@@ -4,6 +4,7 @@ Parcels, values, document dates, use codes and rate areas are SanGIS data (the S
 User Use Agreement and Disclaimer for Data Released to the Public, 2015: free, as is, attribution
 "derived from SanGIS data"; the outputs are derived figures, never presented as a SanGIS product).
 Tax rates are the County Auditor and Controller's tax rate book."""
+from counties import ID_BASE
 from counties.base import CensusSource, CountyConfig
 
 RAW = "data/raw/sd"
@@ -99,7 +100,7 @@ COUNTY = CountyConfig(
     year_floor=2000,
     base_year_estimated=True,
     latitude=32.9,
-    id_base=300_000_000,  # San Bernardino is being added beside it; the merge refuses overlapping ranges
+    id_base=ID_BASE["sd"],
     buckets=BUCKETS,
     # A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales wasn't
     # set by a sale at market. validation.json "nonMarket" has SD's histogram of that ratio.
@@ -107,4 +108,5 @@ COUNTY = CountyConfig(
     census=CensusSource(state="06", county="073",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),
+    min_parcels=700_000,  # the 2026 build draws 748,136
 )

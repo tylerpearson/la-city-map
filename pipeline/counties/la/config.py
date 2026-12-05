@@ -1,4 +1,5 @@
 """LA County: roll year, sources and the county's settings (counties.base.CountyConfig)."""
+from counties import ID_BASE
 from counties.base import CensusSource, CountyConfig
 
 ROLL_YEAR = 2026
@@ -67,7 +68,7 @@ COUNTY = CountyConfig(
     year_floor=1975,
     base_year_estimated=False,
     latitude=34.1,
-    id_base=0,
+    id_base=ID_BASE["la"],
     buckets=BUCKETS,
     # A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales wasn't
     # set by a sale at market (a base-value transfer, a family transfer). 0.25 is the top of the

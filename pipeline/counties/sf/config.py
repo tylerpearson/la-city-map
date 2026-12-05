@@ -1,5 +1,6 @@
 """San Francisco (City and County): roll year, sources and the region's settings
 (counties.base.CountyConfig). Every source is DataSF or sf.gov open data under the PDDL."""
+from counties import ID_BASE
 from counties.base import CensusSource, CountyConfig
 
 ROLL_YEAR = 2026
@@ -137,7 +138,7 @@ COUNTY = CountyConfig(
     year_floor=2007,
     base_year_estimated=True,
     latitude=37.76,
-    id_base=100_000_000,
+    id_base=ID_BASE["sf"],
     buckets=BUCKETS,
     # A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales wasn't
     # set by a sale at market. See validation.json "nonMarket" for SF's histogram of that ratio.

@@ -4,6 +4,7 @@ Values, use codes, exemptions, living areas, tax rate areas and latest deed date
 public layer on the county's ArcGIS server, which snapshot.py keeps whole. The county's terms are an
 as-is disclaimer (gis.cccounty.us/Downloads/Assessor/Data Disclaimer.pdf); no open license is stated.
 """
+from counties import ID_BASE
 from counties.base import CensusSource, CountyConfig
 
 RAW = "data/raw/cc"
@@ -96,10 +97,9 @@ COUNTY = CountyConfig(
     year_floor=1975,
     base_year_estimated=True,
     latitude=37.92,
-    # LA 0, SF 100M; on other branches San Diego 300M, San Bernardino 400M, Sonoma 600M, San Joaquin
-    # 700M. Contra Costa's 9-digit parcel numbers start with every digit but 6 and 8, so 800M keeps
-    # its public ids (800,000,001 on) from reading as a real parcel number (validate.py "idsAsApns").
-    id_base=800_000_000,
+    # 800M (counties.ID_BASE): Contra Costa's 9-digit parcel numbers start with every digit but 6 and
+    # 8, so its public ids (800,000,001 on) can't read as a real parcel number (validate.py "idsAsApns").
+    id_base=ID_BASE["cc"],
     buckets=BUCKETS,
     # LA's and SF's value: a 2024+ base year under a quarter of its comps' median $/sq ft wasn't set
     # by a sale at market. CC's recent base years are screened before this: only a deed whose value
@@ -109,4 +109,5 @@ COUNTY = CountyConfig(
     census=CensusSource(state="06", county="013",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),
+    min_parcels=350_000,  # the 2026 build draws 378,278
 )

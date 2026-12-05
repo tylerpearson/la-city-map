@@ -89,6 +89,38 @@ def square(x, y, d=0.0002):
                       separators=(",", ":"))
 
 
+# Parcels each county's 2026 stage draws (region.json "parcels"), for the id range check.
+PARCELS_2026 = {"la": 2_095_431, "sf": 154_174, "sd": 748_136, "sb": 837_988, "son": 187_057,
+                "sj": 252_579, "cc": 378_278}
+
+
+class IdRanges(unittest.TestCase):
+    def test_every_county_reads_its_base_from_the_table(self):
+        for cid in counties.REGISTRY:
+            with self.subTest(cid):
+                self.assertEqual(counties.get(cid).config.id_base, counties.ID_BASE[cid])
+
+    def test_every_county_has_a_count(self):
+        self.assertEqual(set(PARCELS_2026), set(counties.REGISTRY))
+
+    def test_ranges_do_not_overlap(self):
+        spans = sorted((counties.ID_BASE[c] + 1, counties.ID_BASE[c] + n, c) for c, n in PARCELS_2026.items())
+        for (_, hi, a), (lo, _, b) in zip(spans, spans[1:]):
+            self.assertLess(hi, lo, (a, b))
+
+    def test_each_county_fits_its_span(self):
+        bases = sorted(counties.ID_BASE.values())
+        for a, b in zip(bases, bases[1:]):
+            self.assertGreaterEqual(b - a, counties.ID_SPAN)
+        for cid, n in PARCELS_2026.items():
+            with self.subTest(cid):
+                self.assertLess(n, counties.ID_SPAN)
+                self.assertLessEqual(counties.get(cid).config.min_parcels, n)  # today's roll passes its floor
+
+    def test_ids_fit_a_signed_32_bit_integer(self):
+        self.assertLess(max(counties.ID_BASE.values()) + counties.ID_SPAN, 2 ** 31)
+
+
 def make_config(cid, id_base):
     return dataclasses.replace(LA, id=cid, name=cid.upper(), id_base=id_base, latitude=0.0, min_parcels=0)
 
