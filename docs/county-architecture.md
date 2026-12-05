@@ -451,7 +451,8 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
   `public, max-age=3600` and never edge-cached, until pruned.
 - `site/data/` is git-ignored. `tools/deploy.sh` runs `tools/test.sh`, checks the build, uploads
   the build's archives under its prefix (`tools/upload_tiles.sh`, MD5 record in
-  `data/build/r2-uploaded.txt`), then runs `wrangler deploy` at the version in
+  `data/build/r2-uploaded.txt`, a line written as each put succeeds; failed puts are retried for
+  three rounds and the upload fails only if some remain), then runs `wrangler deploy` at the version in
   `tools/wrangler.sh`. The upload is harmless to the live site, which never reads a prefix it does
   not know; the deploy then switches code, `meta.json`, `index.json`, blocks and search together.
   Open tabs keep reading their own build's prefix, and `wrangler rollback` returns to code that

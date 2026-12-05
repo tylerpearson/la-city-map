@@ -25,9 +25,17 @@ class TilesR2(unittest.TestCase):
         self.calls = base / "calls.txt"
         bindir = base / "bin"
         bindir.mkdir()
-        self.write(bindir / "npx", '#!/bin/sh\necho "npx $*" >> "$CALLS"\n', exe=True)
+        # The fake wrangler fails a put whose arguments hold $FAIL_KEY, its first $FAIL_TIMES tries
+        # (every try when unset).
+        self.write(bindir / "npx", '#!/bin/sh\n'
+                   'echo "npx $*" >> "$CALLS"\n'
+                   'if [ -n "$FAIL_KEY" ]; then case "$*" in *"$FAIL_KEY"*)\n'
+                   '  n=$(cat "$FAILS" 2>/dev/null || echo 0); echo $((n + 1)) > "$FAILS"\n'
+                   '  [ "$n" -ge "${FAIL_TIMES:-99}" ] || exit 1 ;;\n'
+                   'esac; fi\n', exe=True)
         self.env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
-                    "CALLS": str(self.calls), "PATH": f"{bindir}:{os.environ['PATH']}"}
+                    "CALLS": str(self.calls), "FAILS": str(base / "fails.txt"), "UPLOAD_RETRY_DELAY": "0",
+                    "PATH": f"{bindir}:{os.environ['PATH']}"}
         subprocess.run(["git", "init", "-q", str(self.repo)], env=self.env, check=True, capture_output=True)
         for name in ("upload_tiles.sh", "prune_tiles.sh", "wrangler.sh"):
             self.write(self.repo / "tools" / name, (ROOT / "tools" / name).read_text(), exe=True)
@@ -42,8 +50,8 @@ class TilesR2(unittest.TestCase):
         if exe:
             path.chmod(0o755)
 
-    def run_tool(self, name, *args):
-        return subprocess.run(["bash", f"tools/{name}", *args], cwd=self.repo, env=self.env,
+    def run_tool(self, name, *args, **env):
+        return subprocess.run(["bash", f"tools/{name}", *args], cwd=self.repo, env={**self.env, **env},
                               capture_output=True, text=True)
 
     def recorded(self):
@@ -78,6 +86,41 @@ class TilesR2(unittest.TestCase):
         r = self.run_tool("upload_tiles.sh")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.recorded(), [])
+
+    def test_a_failed_put_keeps_the_others_recorded(self):
+        self.archives({"build": {"id": BUILD}})
+        r = self.run_tool("upload_tiles.sh", FAIL_KEY="cells.pmtiles")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("uploaded 1 of 2", r.stderr)
+        self.assertEqual(len([c for c in self.calls_for("put") if "cells.pmtiles" in c]), 3)  # three rounds
+        self.assertEqual([line.split()[0] for line in self.record()], [f"v/{BUILD}/parcels/1-2.pmtiles"])
+        # The next run sends only what is still missing.
+        self.calls.unlink()
+        r = self.run_tool("upload_tiles.sh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        puts = self.calls_for("put")
+        self.assertEqual(len(puts), 1)
+        self.assertIn(f"{BUCKET}/v/{BUILD}/cells.pmtiles ", puts[0])
+        self.assertEqual([line.split()[0] for line in self.record()],
+                         [f"v/{BUILD}/cells.pmtiles", f"v/{BUILD}/parcels/1-2.pmtiles"])
+
+    def test_a_put_that_fails_once_is_retried(self):
+        self.archives({"build": {"id": BUILD}})
+        r = self.run_tool("upload_tiles.sh", FAIL_KEY="cells.pmtiles", FAIL_TIMES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("uploaded 2 of 2", r.stderr)
+        self.assertEqual(len([c for c in self.calls_for("put") if "cells.pmtiles" in c]), 2)
+        self.assertEqual(len(self.record()), 2)
+
+    def test_a_changed_archive_replaces_its_line(self):
+        self.archives({"build": {"id": BUILD}})
+        self.assertEqual(self.run_tool("upload_tiles.sh").returncode, 0)
+        self.write(self.repo / "site/data/cells.pmtiles", "cells, rebuilt")
+        self.calls.unlink()
+        self.assertEqual(self.run_tool("upload_tiles.sh").returncode, 0)
+        self.assertEqual(len(self.calls_for("put")), 1)
+        self.assertEqual(sorted(line.split()[0] for line in self.record()),
+                         [f"v/{BUILD}/cells.pmtiles", f"v/{BUILD}/parcels/1-2.pmtiles"])
 
     def test_upload_refuses_without_build_id(self):
         self.archives({"dataVersion": 7})
