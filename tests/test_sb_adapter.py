@@ -13,7 +13,7 @@ from unittest.mock import patch
 from tests import _path  # noqa: F401
 import parcels
 import stage
-from counties.sb import adapter, areas, config, fetch, sources
+from counties.sb import adapter, areas, base_year, config, fetch, sources
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "sb"
 PID = "9999011010000"
@@ -33,10 +33,13 @@ BUILDING = sources.Building(1500, 1956, 1970, 3, 2.5, 1, 2015)
 SITE = sources.Site(1234, "N", "EXAMPLE AVE", "RANCHO CUCAMONGA", "91701", (-117.6, 34.12))
 
 
-def rec(r=None, building=BUILDING, site=SITE, rate=0.012401):
+NO_HISTORY = base_year.History({}, {})
+
+
+def rec(r=None, building=BUILDING, site=SITE, rate=0.012401, history=NO_HISTORY):
     r = r or row()
-    by, _ = adapter.base_year(r, building, 2026)
-    return adapter.record(sources.pid_of(r), r, building=building, site=site, rate=rate, by=by)
+    year, _ = adapter.base_year(r, building, 2026, history)
+    return adapter.record(sources.pid_of(r), r, building=building, site=site, rate=rate, year=year)
 
 
 class Config(unittest.TestCase):
@@ -48,7 +51,8 @@ class Config(unittest.TestCase):
         stage.check_config(c)  # buckets tile 0..9999
 
     def test_targets(self):
-        self.assertEqual(adapter.COUNTY.fetch_targets, ("roll", "characteristics", "parcels", "rates", "areas"))
+        self.assertEqual(adapter.COUNTY.fetch_targets,
+                         ("roll", "characteristics", "parcels", "rates", "areas", "values"))
         with self.assertRaises(SystemExit):
             adapter.COUNTY.open("some.sqlite")
 
@@ -61,7 +65,8 @@ class Mapping(unittest.TestCase):
                          (2026, "sfr", True, 1500, 86937, 202857, 282794))
         self.assertEqual((r.taxable, r.re_exempt, r.hox, r.units, r.yb, r.eff_yb, r.beds, r.baths),
                          (True, False, True, 1, 1956, 1970, 3, 2.5))
-        self.assertEqual((r.base_year, r.market_reset), (2015, True))
+        # 289,794 is $289,500 bought from July to December 2015, enrolled on the 2016 roll unfactored
+        self.assertEqual((r.base_year, r.market_reset, r.imp_base_year), (2016, True, None))
         self.assertEqual((r.house_no, r.direction, r.street, r.unit, r.city, r.zip5, r.center),
                          (1234, "N", "EXAMPLE AVE", "", "Rancho Cucamonga", "91701", (-117.6, 34.12)))
         self.assertTrue(parcels.is_comparable_house(r))
@@ -90,28 +95,60 @@ class Mapping(unittest.TestCase):
 
 
 class BaseYear(unittest.TestCase):
+    """adapter.base_year picks the value's calendar year; base_year.py (tests/test_sb_base_year.py)
+    reads it in the roll-year convention."""
+
+    def year(self, building=BUILDING, **over):
+        y, source = adapter.base_year(row(**over), building, 2026, NO_HISTORY)
+        return y.year, source
+
     def test_roll_field_first(self):
-        self.assertEqual(adapter.base_year(row(), BUILDING, 2026), (2015, "roll"))
+        self.assertEqual(self.year(**{"LAND VALUE": "100000", "IMPR VALUE": "212345"}), (2015, "roll"))
 
     def test_roll_field_is_the_next_roll(self):
         """VAL BASE YR is the first roll carrying the value: the year it was set is one earlier, and
-        the Prop 13 base roll (1976 on the roll) is the 1975 floor."""
-        by = lambda v: adapter.base_year(row(**{"VAL BASE YR": v}), BUILDING, 2026)[0]
+        the Prop 13 base roll (1976 on the roll) is the 1975 floor. A value that is no round price
+        keeps that year."""
+        by = lambda v: self.year(**{"VAL BASE YR": v, "LAND VALUE": "100000", "IMPR VALUE": "212345"})[0]
         self.assertEqual([by(v) for v in ("1975", "1976", "1977", "2026")], [1975, 1975, 1976, 2025])
+
+    def test_second_half_reads_the_next_year(self):
+        # $487,500 enrolled on the 2026 roll as set: bought July to December 2025
+        self.assertEqual(self.year(**{"VAL BASE YR": "2026", "LAND VALUE": "150000", "IMPR VALUE": "337500"}),
+                         (2026, "roll"))
+        # the same price bought January to June 2025, factored once
+        self.assertEqual(self.year(**{"VAL BASE YR": "2026", "LAND VALUE": "150000", "IMPR VALUE": "347250"}),
+                         (2025, "roll"))
 
     def test_characteristics_when_zero_or_blank(self):
         for blank in ("0", "", "0000"):
-            self.assertEqual(adapter.base_year(row(**{"VAL BASE YR": blank}), BUILDING, 2026),
-                             (2015, "characteristics"))
+            self.assertEqual(self.year(**{"VAL BASE YR": blank, "IMPR VALUE": "212345"}), (2015, "characteristics"))
 
     def test_characteristics_year_as_is(self):
         old = BUILDING._replace(value_year=1975)
-        self.assertEqual(adapter.base_year(row(**{"VAL BASE YR": ""}), old, 2026), (1975, "characteristics"))
+        self.assertEqual(self.year(old, **{"VAL BASE YR": ""}), (1975, "characteristics"))
 
     def test_none(self):
         late = BUILDING._replace(value_year=2027)  # after the roll's lien date: not this roll's value
-        self.assertEqual(adapter.base_year(row(**{"VAL BASE YR": "0"}), late, 2026), (None, "none"))
-        self.assertEqual(adapter.base_year(row(**{"VAL BASE YR": "0"}), None, 2026), (None, "none"))
+        self.assertEqual(self.year(late, **{"VAL BASE YR": "0"}), (None, "none"))
+        self.assertEqual(self.year(None, **{"VAL BASE YR": "0"}), (None, "none"))
+        self.assertFalse(rec(row(**{"VAL BASE YR": "0"}), building=None).market_reset)
+
+    def test_history_reaches_the_record(self):
+        apn = PID[:9]
+        moved = row(**{"VAL BASE YR": "2023", "LAND VALUE": "30000", "IMPR VALUE": "83783"})  # 100,000 x 1.13783
+        r = rec(moved, history=base_year.History({apn: (1999, 100000)}, {}))
+        self.assertEqual((r.base_year, r.market_reset), (1999, False))
+
+    def test_owner_built_house(self):
+        """A house built after its lot's base year has its own base year: the year built."""
+        built = BUILDING._replace(yb=2022)
+        r = rec(row(**{"VAL BASE YR": "2019", "LAND VALUE": "44385", "IMPR VALUE": "403609"}), building=built)
+        self.assertEqual((r.base_year, r.imp_base_year, parcels.shown_year(r)), (2018, 2022, 2022))
+        self.assertIsNone(adapter.imp_base_year(2022, built, 2026))      # bought with the house
+        self.assertIsNone(adapter.imp_base_year(2018, BUILDING._replace(yb=2027), 2026))
+        self.assertIsNone(adapter.imp_base_year(None, built, 2026))
+        self.assertIsNone(adapter.imp_base_year(2018, None, 2026))
 
 
 class Rates(unittest.TestCase):
@@ -134,13 +171,20 @@ class Rates(unittest.TestCase):
                 sources.Rates.load(p)
 
     def test_stand_ins(self):
-        pairs = [("9999011010000", "0004091"), ("9999011020000", "0004091"), ("9999011030000", "0009001"),
-                 ("9999011040000", "0004093"),   # new area: its page's most common known one
-                 ("8888022010000", "0009001"), ("8888033010000", "0007254")]  # new, alone on its page: the book's
-        self.assertEqual(self.rates.stand_ins(pairs), {"0004093": "0004091", "0007254": "0009001"})
+        pairs = [("9999011010000", "0004091"), ("9999011020000", "0004091"), ("9999012030000", "0009001"),
+                 ("9999012040000", "0009001"), ("9999012050000", "0009001"),
+                 ("9999013010000", "0004093"),   # new area: its book's most common known one of its city (004)
+                 ("8888022010000", "0009001"),
+                 ("8888033010000", "0007254"),   # no 007 on its book: the book's most common
+                 ("7777011010000", "0004095")]   # nothing known on its book: the county's most common 004
+        self.assertEqual(self.rates.stand_ins(pairs), {"0004093": "0004091", "0007254": "0009001",
+                                                       "0004095": "0004091"})
 
     def test_roll_tra(self):
         self.assertEqual(fetch.roll_tra("009-001"), "0009001")
+
+    def test_layer_amounts(self):
+        self.assertEqual([fetch.amount(v) for v in ("86,937", 86937.0, "", None)], [86937, 86937, 0, 0])
 
 
 class Readers(unittest.TestCase):

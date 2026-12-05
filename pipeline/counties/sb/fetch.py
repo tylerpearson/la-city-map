@@ -7,6 +7,8 @@ Targets (python3 -I pipeline/fetch.py --county sb [--only TARGET]):
   parcels          parcel polygons with situs addresses, one line per 9-digit APN (resumable)
   rates            total tax rate and land-only rate by tax rate area, FY2025-26
   areas            cities and unincorporated communities
+  values           base year and land and improvement values by APN: the July 2020 parcel layer
+                   and the live one (config.VALUE_FIELDS)
 """
 import csv
 import gzip
@@ -28,8 +30,9 @@ import net
 from . import config
 
 ROOT = Path(__file__).resolve().parents[3]
-TARGETS = ("roll", "characteristics", "parcels", "rates", "areas")
+TARGETS = ("roll", "characteristics", "parcels", "rates", "areas", "values")
 PAGE = 1000           # the layers' maxRecordCount
+VALUE_PAGE = 2000     # the parcel layers' maxRecordCount without geometry
 PARCEL_STRIPES = 3    # parallel OBJECTID stripes for the parcel layer: polite, and about 15 minutes
 MIN_FREE_BYTES = 4e9
 
@@ -219,6 +222,68 @@ def fetch_parcels():
     log(f"parcels: {n:,} features, {len(pieces):,} APNs")
 
 
+# ---------- values ----------
+
+def value_rows(url, lo, hi, oid):
+    """config.VALUE_FIELDS of every feature with lo < `oid` <= hi, paged by `oid`."""
+    out, last = [], lo
+    while True:
+        feats = get_json(f"{url}/query", {
+            "where": f"{oid} > {last} AND {oid} <= {hi}", "outFields": ",".join((oid,) + config.VALUE_FIELDS),
+            "orderByFields": oid, "resultRecordCount": VALUE_PAGE, "returnGeometry": "false"}, timeout=120)["features"]
+        out += [f["attributes"] for f in feats]
+        if not feats:
+            return out
+        last = max(f["attributes"][oid] for f in feats)
+
+
+def amount(v):
+    """A layer's value (a number, or text with thousands commas in the live layer: "86,937") as
+    int dollars; 0 when blank."""
+    try:
+        return int(float(str(v).replace(",", "")))
+    except (TypeError, ValueError):
+        return 0
+
+
+def fetch_values_of(url, relative):
+    """{apn: [base year, land, improvements]} of one parcel layer, with its last edit and the fetch
+    date, gzipped. An APN drawn in several pieces has one entry (the pieces repeat its values)."""
+    final = path(relative)
+    if final.exists():
+        log(f"values: {final.relative_to(ROOT)} present")
+        return
+    layer = get_json(url, {})
+    oid = layer["objectIdField"]
+    expected = get_json(f"{url}/query", {"where": "1=1", "returnCountOnly": "true"})["count"]
+    stats = json.dumps([{"statisticType": t, "onStatisticField": oid, "outStatisticFieldName": n}
+                        for t, n in (("min", "lo"), ("max", "hi"))])
+    a = get_json(f"{url}/query", {"where": "1=1", "outStatistics": stats})["features"][0]["attributes"]
+    step = (a["hi"] - a["lo"] + PARCEL_STRIPES) // PARCEL_STRIPES
+    bounds = [(a["lo"] - 1 + step * i, min(a["hi"], a["lo"] - 1 + step * (i + 1))) for i in range(PARCEL_STRIPES)]
+    with ThreadPoolExecutor(PARCEL_STRIPES) as pool:
+        rows = [r for part in pool.map(lambda b: value_rows(url, *b, oid), bounds) for r in part]
+    if len(rows) != expected:
+        raise SystemExit(f"values: {len(rows):,} features from {url}, the layer counts {expected:,}")
+    values = {}
+    for r in rows:
+        apn = (r["APN"] or "").strip()
+        if apn:
+            values.setdefault(apn, [r["BASE_YEAR"] or 0, amount(r["LAND_VALUE"]), amount(r["IMPR_VALUE"])])
+    part = final.with_name(final.name + ".part")
+    with gzip.open(part, "wt") as out:
+        json.dump({"source": url, "lastEdit": (layer.get("editingInfo") or {}).get("dataLastEditDate"),
+                   "fetched": time.strftime("%Y-%m-%d"), "features": len(rows), "values": values},
+                  out, separators=(",", ":"))
+    commit(part, final)
+    log(f"values: {len(rows):,} features, {len(values):,} APNs")
+
+
+def fetch_values():
+    fetch_values_of(config.PRIOR_URL, config.PRIOR_FILE)
+    fetch_values_of(config.PARCELS_URL, config.LIVE_FILE)
+
+
 # ---------- rates ----------
 
 def all_rows(url, where, fields):
@@ -288,7 +353,7 @@ def fetch_areas():
 
 def main(only=None, workers=None):
     steps = {"roll": fetch_roll, "characteristics": fetch_characteristics, "parcels": fetch_parcels,
-             "rates": fetch_rates, "areas": fetch_areas}
+             "rates": fetch_rates, "areas": fetch_areas, "values": fetch_values}
     for target in [only] if only else TARGETS:
         log(f"== {target}")
         steps[target]()

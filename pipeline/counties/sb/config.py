@@ -69,6 +69,23 @@ RATES_AGENCY_TABLE = 1
 LAND_ONLY = "(Land Only)"
 RATES_FILE = f"{RAW}/rates-2025.json"
 
+# values: the value base year and assessed land and improvements of every APN, from two layers of the
+# county's parcel GIS. base_year.py reads them to tell a base year set by a sale at market from one
+# the Assessor moved without reassessing (an excluded transfer: the value kept its old trend) and
+# from a 2025 sale whose new value was enrolled after the roll was cut. Each layer's BASE_YEAR is
+# the roll's VAL BASE YR - 1 (ROLL_BASE_YEAR_LAG).
+#   prior: "SBC Historic Parcels 07/06/2020" (ArcGIS item 0e5f0cb3966b413d9a18623d92c63973), the
+#          county's parcel layer as of July 2020. Its values are PRIOR_ROLL's: the ratio of 2026 roll
+#          value to the layer's for houses whose base year did not change peaks at 1.1378 (1.01036 x
+#          1.02^6), the factors of rolls 2020 through 2026, within $6 for 252k of 316k houses.
+#   live:  the parcels layer above (PARCELS_URL), edited daily; the fetch records its last edit.
+VALUE_FIELDS = ("APN", "BASE_YEAR", "LAND_VALUE", "IMPR_VALUE")
+PRIOR_URL = ("https://services.arcgis.com/aA3snZwJfFkVyDuP/arcgis/rest/services/"
+             "SBC_Parcels_07_06_2020/FeatureServer/0")
+PRIOR_FILE = f"{RAW}/values-2020-07-06.json.gz"
+PRIOR_ROLL = 2019  # the roll the prior layer's values are on
+LIVE_FILE = f"{RAW}/values-live.json.gz"
+
 # areas: the county's "Cities and Communities" layer (ArcGIS item 5ab6375cea9a4f799d53699b73bc6358,
 # current as of July 2026): 24 incorporated cities and towns, 108 unincorporated communities.
 AREAS_URL = ("https://services.arcgis.com/aA3snZwJfFkVyDuP/arcgis/rest/services/"
@@ -137,8 +154,13 @@ COUNTY = CountyConfig(
     latitude=34.1,
     id_base=ID_BASE["sb"],
     buckets=BUCKETS,
-    # The county's own trough has not been measured; LA's 0.25 until it is.
-    non_market_share=0.25,
+    # Measured on the 2026 roll (validate.py "nonMarket"), among the recent base years that are a round
+    # price (base_year.py): 33,038 sales judged against their neighbors fall off smoothly below 0.5,
+    # with no second hump; the emptiest 0.05 bin from 0.1 to 0.5 is 0.15 (7 sales). Holders of the
+    # homeowner's exemption are no likelier to sit low (0.5% under 0.5, against 1.1% of the rest), so
+    # the second test stays off.
+    non_market_share=0.15,
+    non_market_hox_share=0.0,
     census=CensusSource(state="06", county="071",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),

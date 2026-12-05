@@ -204,25 +204,28 @@ class Rates:
 
     def stand_ins(self, roll_rows):
         """{tra: known tra} for every area on the roll that has no rate (new since the rates' year):
-        the known area most common on its assessor map page (book and page), else its book, else the
-        county's. (pid, tra) pairs in."""
-        page, book, county, unknown = defaultdict(Counter), defaultdict(Counter), Counter(), defaultdict(Counter)
+        the known area most common on the assessor's books (map books) its parcels lie in, weighted
+        by how many of its parcels each book holds, among the known areas that share its first three
+        digits (its city or district) when any does, else among all; with none on its books, the
+        county's most common area of its three digits, else the county's. A new area fills whole map
+        pages of a new tract, so its book, not its page, shows the areas around it. (pid, tra) pairs in."""
+        book, county, unknown = defaultdict(Counter), Counter(), defaultdict(Counter)
         for pid, tra in roll_rows:
             if tra in self.total:
-                page[pid[:7]][tra] += 1
                 book[pid[:4]][tra] += 1
                 county[tra] += 1
             else:
-                unknown[tra][pid[:7]] += 1
+                unknown[tra][pid[:4]] += 1
         out = {}
-        for tra, pages in unknown.items():
+        for tra, books in unknown.items():
             near = Counter()
-            for p, n in pages.items():
-                for known, m in page[p].items():
+            for b, n in books.items():
+                for known, m in book[b].items():
                     near[known] += n * m
-            if not near:
-                for p in pages:
-                    near.update(book[p[:4]])
-            pick = near or county
-            out[tra] = min(pick, key=lambda t: (-pick[t], t))
+            for pool in (near, county):
+                same = Counter({k: v for k, v in pool.items() if k[:4] == tra[:4]})
+                pick = same or pool
+                if pick:
+                    out[tra] = min(pick, key=lambda t: (-pick[t], t))
+                    break
         return out
