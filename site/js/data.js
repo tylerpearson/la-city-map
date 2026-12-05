@@ -77,10 +77,13 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
     optional(`${contentDir}/regions.json`),
     optional(`${dataDir}/fairness.json`),
   ]);
+  // A region whose regions.json entry says it has no levy split (levySplit: false) has no
+  // revenue.json, so none is asked for.
+  const noSplit = new Set((regionsJson?.regions ?? []).filter((r) => r.levySplit === false).map((r) => r.id));
   const perRegion = Object.fromEntries(await Promise.all((meta.regions ?? []).map(async ({ id }) => {
     const [tour, revenue] = await Promise.all([
       optional(`${contentDir}/${id}/tour.json`),
-      optional(`${contentDir}/${id}/revenue.json`),
+      noSplit.has(id) ? null : optional(`${contentDir}/${id}/revenue.json`),
     ]);
     return [id, { tour, revenue, fairness: fairness?.regions?.[id] ?? null }];
   })));

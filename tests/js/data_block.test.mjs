@@ -11,6 +11,8 @@ const FILES = {
   "data/blocks/la/91709.json": { [KEY]: { street: "Elm St", houses: [], rg: "la" } },
   "data/blocks/sb/91709.json": { [KEY]: { street: "Elm St", houses: [], rg: "sb" } },
   "data/blocks/sb/92397.json": { "oak-st-100-odd-92397": { street: "Oak St", houses: [], rg: "sb" } },
+  "content/regions.json": { regions: [{ id: "la" }, { id: "sb", levySplit: false }] },
+  "content/la/revenue.json": { shares: [{ key: "schools", label: "Schools", pct: 100 }] },
 };
 const asked = [];
 globalThis.fetch = async (url) => {
@@ -49,4 +51,11 @@ test("a key whose last part isn't a ZIP fetches nothing", async () => {
 test("a block's houses are the entries of its own region", async () => {
   assert.deepEqual(await data.blockPoints(`sb/${KEY}`), [[-117.7, 34.0]]);
   assert.deepEqual(await data.blockPoints(`la/${KEY}`), [[-117.75, 34.05]]);
+});
+
+test("a region with no levy split asks for no revenue.json", () => {
+  assert.ok(asked.includes("content/la/revenue.json"));
+  assert.ok(!asked.includes("content/sb/revenue.json"));
+  assert.equal(data.regions.byId("sb").revenue, null);
+  assert.equal(data.regions.byId("la").revenue.shares.length, 1);
 });
