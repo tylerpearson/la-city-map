@@ -97,12 +97,12 @@ function capExpression(list) {
 }
 
 // `regions` is regions.js's createRegions result.
-export function addLayers(map, { parcelsDir, cellsUrl, tractsUrl, regions }) {
+export function addLayers(map, { parcelsIndex, parcelsDir, cellsUrl, tractsUrl, regions }) {
   regionList = regions.list;
   cliffCap = capExpression(regionList);
   const before = firstSymbolLayer(map);
   map.addSource(PARCELS, {
-    type: "vector", url: regionalSource(PARCELS, parcelsDir),
+    type: "vector", url: regionalSource(PARCELS, parcelsIndex, parcelsDir),
     attribution: regionList.map((r) => r.attribution).filter(Boolean).join(" · "),
   });
   map.addSource(CELLS, { type: "vector", url: pmtilesSource(cellsUrl) });

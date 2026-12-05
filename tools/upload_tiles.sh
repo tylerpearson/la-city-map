@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Upload the PMTiles archives in site/data/ to the R2 bucket the Worker serves them from
-# (wrangler.jsonc: prop13-map-data). Only archives whose MD5 changed since the last
-# successful upload are sent; the record is data/build/r2-uploaded.txt ("key md5" lines).
+# (wrangler.jsonc: prop13-map-data). Each build's archives go to v/<build id>/<path under
+# site/data> (the id is site/data/meta.json's build.id), so an upload never overwrites a key the
+# live site reads; tools/prune_tiles.sh removes older builds. Only archives whose MD5 changed since
+# the last successful upload are sent; the record is data/build/r2-uploaded.txt ("key md5" lines).
 #
 # Usage: tools/upload_tiles.sh [--all]
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$ROOT"
+build=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["build"]["id"])' site/data/meta.json 2>/dev/null) || build=
+[[ $build =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || { echo "upload_tiles: site/data/meta.json has no build id" >&2; exit 1; }
+prefix="v/$build/"
+. tools/wrangler.sh
 BUCKET=prop13-map-data
 RECORD=data/build/r2-uploaded.txt
 JOBS=8
@@ -17,23 +23,23 @@ touch "$RECORD"
 
 todo=$(mktemp)
 trap 'rm -f "$todo"' EXIT
-(cd site/data && find . -name '*.pmtiles' | sed 's|^\./||' | sort) | while read -r key; do
-  sum=$(md5 -q "site/data/$key" 2>/dev/null || md5sum "site/data/$key" | cut -d' ' -f1)
-  grep -qxF "$key $sum" "$RECORD" || echo "$key $sum" >> "$todo"
+(cd site/data && find . -name '*.pmtiles' | sed 's|^\./||' | sort) | while read -r rel; do
+  sum=$(md5 -q "site/data/$rel" 2>/dev/null || md5sum "site/data/$rel" | cut -d' ' -f1)
+  grep -qxF "$prefix$rel $sum" "$RECORD" || echo "$prefix$rel $sum" >> "$todo"
 done
 
 count=$(wc -l < "$todo" | tr -d ' ')
-echo "upload_tiles: $count archive(s) to upload" >&2
+echo "upload_tiles: $count archive(s) to upload under $prefix" >&2
 [ "$count" -eq 0 ] && exit 0
 
 put() {
   local key=$1 sum=$2
-  npx -y wrangler@4 r2 object put "$BUCKET/$key" --file "site/data/$key" \
+  wrangler r2 object put "$BUCKET/$key" --file "site/data/${key#"$prefix"}" \
     --content-type application/octet-stream --remote >/dev/null 2>&1 \
     && echo "$key $sum"
 }
-export -f put
-export BUCKET
+export -f put wrangler
+export BUCKET WRANGLER_VERSION prefix
 uploaded=$(xargs -P "$JOBS" -L 1 bash -c 'put "$0" "$1"' < "$todo")
 
 # Keep one line per key: drop the old sums of what was just uploaded, then add the new ones.

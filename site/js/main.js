@@ -13,7 +13,8 @@ import { create3dToggle } from "./toggle3d.js";
 import { createSearch } from "./search.js";
 import { createTour } from "./tour.js";
 import { createRegionSwitch } from "./regionswitch.js";
-import { followRegion, parseHash } from "./regions.js";
+import { followRegion } from "./regions.js";
+import { parseHash, hashFor, urlStep } from "./hash.js";
 import { tipContent } from "./maptip.js";
 import { tipCorner } from "./place.js";
 
@@ -32,7 +33,7 @@ const data = await loadData();
 const { regions } = data;
 
 // The page opens on the default region; a shared link opens on its block or region instead.
-const opened = parseHash(currentHash(), regions.ids);
+const opened = parseHash(location.hash, regions.ids);
 const sharedBlock = await data.block(opened.block);
 const sharedCenter = sharedBlock && await blockCenter(sharedBlock.key);
 const startRegion = sharedBlock ? regions.get(sharedBlock.rg).id : opened.region ?? regions.default;
@@ -90,18 +91,15 @@ store.subscribe((state, prev) => {
   syncUrl(state, prev);
 });
 
-// The URL names the open block, or else a region other than the default.
-const hashFor = ({ block, region }) => (block ? `#${block}` : region !== regions.default ? `#${region}` : "");
+// An empty hash drops the "#" from the URL.
 const urlFor = (hash) => hash || location.pathname + location.search;
 
 // Closing a block is a step of its own, so Back reopens the block instead of landing on an entry
 // that looks the same as the one before it. A region the camera follows replaces the entry; the
 // switch pushes its own (goToRegion).
 function syncUrl(state, prev) {
-  const hash = hashFor(state);
-  if (location.hash === hash) return;
-  if (!state.block && prev.block) history.pushState(null, "", urlFor(hash));
-  else history.replaceState(null, "", urlFor(hash));
+  const step = urlStep(state, prev, location.hash, regions.default);
+  if (step) history[step.push ? "pushState" : "replaceState"](null, "", urlFor(step.hash));
 }
 
 // The panel shows the open block, or the searched parcel on no block, or nothing. Each is worded
@@ -162,8 +160,7 @@ async function blockCenter(key) {
 // ---------- map events ----------
 
 map?.on("load", () => {
-  addLayers(map, { parcelsDir: "data/parcels", cellsUrl: "data/cells.pmtiles", tractsUrl: "data/tracts.geojson",
-    regions });
+  addLayers(map, { ...data.tiles, tractsUrl: "data/tracts.geojson", regions });
   render(map, store.get());
   syncLevel(map, store);
   onFeatureHover(map, showMapTip);
@@ -197,7 +194,7 @@ createTour(tour, { stopsFor: (id) => regions.get(id).tour?.stops ?? [], store, o
 
 // The hash names a block, a region, or (empty) the default region.
 window.addEventListener("hashchange", () => {
-  const { block, region = regions.default } = parseHash(currentHash(), regions.ids);
+  const { block, region = regions.default } = parseHash(location.hash, regions.ids);
   if (block) {
     if (block !== store.get().block) openBlock(block);
   } else if (region !== store.get().region) goToRegion(region);
@@ -209,15 +206,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !panel.hidden && !e.target.closest?.(".search")) dismissPanel();
 });
 
-// Share links are #<block-key> or #<region>; older links used #b=<block-key>.
-function currentHash() {
-  return decodeURIComponent(location.hash.slice(1));
-}
-
 // The region switch (and a region hash): close the panel, follow the region, fly to its home. A
 // switch press is a step Back undoes (`push`); a hash change is already in the history.
 function goToRegion(region, { push = false } = {}) {
-  const hash = hashFor({ region });
+  const hash = hashFor({ region }, regions.default);
   if (push && location.hash !== hash) history.pushState(null, "", urlFor(hash));
   closePanel({ region });
   map?.fitBounds(regions.get(region).home, { padding: countyPadding(map),

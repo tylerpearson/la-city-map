@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRegions, followRegion, parseHash, yearLabels } from "../../site/js/regions.js";
+import { createRegions, followRegion, yearLabels } from "../../site/js/regions.js";
 import { META, LA_ONLY, REGIONS_JSON, regions, la, sf } from "./region_fixture.mjs";
 
 test("regions come in meta's order, the first being the default", () => {
@@ -82,22 +82,6 @@ test("followRegion, between regions, takes the only region left in view", () => 
   assert.equal(followRegion("la", [-120, 36], regions, [-123, 33.8, -117, 38]), "la");
   // nothing in view: held
   assert.equal(followRegion("la", [-125, 30], regions, [-126, 29, -124, 31]), "la");
-});
-
-test("parseHash: empty, a region, a block, an old b= link", () => {
-  const ids = ["la", "sf"];
-  assert.deepEqual(parseHash("", ids), {});
-  assert.deepEqual(parseHash("#", ids), {});
-  assert.deepEqual(parseHash("sf", ids), { region: "sf" });
-  assert.deepEqual(parseHash("#la", ids), { region: "la" });
-  assert.deepEqual(parseHash("broadway-100-even-90012", ids), { block: "broadway-100-even-90012" });
-  assert.deepEqual(parseHash("n-dianthus-st-1200-odd-90266", ids), { block: "n-dianthus-st-1200-odd-90266" });
-  assert.deepEqual(parseHash("b=broadway-100-even-90012", ids), { block: "broadway-100-even-90012" });
-});
-
-test("parseHash: a word that is no region is read as a block (and finds none)", () => {
-  assert.deepEqual(parseHash("sf", ["la"]), { block: "sf" });
-  assert.deepEqual(parseHash("nyc", ["la", "sf"]), { block: "nyc" });
 });
 
 test("yearLabels: LA says before 1990, SF's cutoff is its floor", () => {

@@ -54,16 +54,6 @@ export function followRegion(currentId, center, regions, view = null) {
   return inView.length === 1 ? inView[0].id : currentId;
 }
 
-// A URL hash (with or without its "#"): "" opens the default view, a region id that region, and
-// anything else a block key ("b=<key>" from older links). Block keys always hold a "-".
-export function parseHash(hash, ids) {
-  const text = hash.replace(/^#/, "");
-  if (!text) return {};
-  if (text.startsWith("b=")) return { block: text.slice(2) };
-  if (!text.includes("-") && ids.includes(text)) return { region: text };
-  return { block: text };
-}
-
 // A region's year words, from its numbers: `floor` for a base year at the floor, `pre` for the
 // long-held cutoff ("before 1990"; where the cutoff sits right above the floor it is the floor).
 export function yearLabels({ yearFloor, preYear }) {

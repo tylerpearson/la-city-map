@@ -64,9 +64,10 @@ fetch refuses a store from another year and every stage refuses rows from anothe
 ## Test
 
 ```bash
-python3 -m unittest discover -s tests
-node --test "tests/js/*.test.mjs"
+tools/test.sh
 ```
+
+It runs `python3 -m unittest discover -s tests` and `node --test "tests/js/*.test.mjs"`.
 
 ## Run the site
 
@@ -84,14 +85,18 @@ so `tools/upload_tiles.sh` puts the archives in the R2 bucket `prop13-map-data` 
 `worker/index.js` serves them from there:
 
 ```bash
-tools/deploy.sh                   # checks the build and Cloudflare's limits, then wrangler deploy
+tools/deploy.sh                   # tests, the build and Cloudflare's limits, then wrangler deploy
+tools/prune_tiles.sh --delete     # after a deploy: drop all but the two newest builds' archives
 ```
 
-It needs `npx wrangler login` once. `site/data/` is generated and not tracked; the deploy sends
+Each build's archives go to R2 under `v/<build id>/`, so a deploy switches code, JSON and tiles together.
+
+It needs `wrangler login` once; the wrangler version is pinned in `tools/wrangler.sh`. `site/data/` is generated and not tracked; the deploy sends
 the local build with the committed code. It refuses when `site/data/` is incomplete or is not
 one full build stamped with the `DATA_VERSION` at `HEAD` (`tools/check_build.py`, "Build
-manifest" in docs/county-architecture.md), when the site code has uncommitted changes, or when a
-static file is over Cloudflare's 25 MiB limit.
+manifest" in docs/county-architecture.md), when a test fails, when the site code has uncommitted changes, when (except `--dry-run`) `HEAD`
+is not on `origin/main` (`--allow-unpushed` overrides), or when a static file is over Cloudflare's
+25 MiB limit.
 
 ## Sources
 
