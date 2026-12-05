@@ -38,7 +38,7 @@ OUT = stage.stage_dir(CFG.id)
 CERTIFIED = {"parcels": 250_518, "localNet": 123_089_829_365, "hox": 595_144_097}
 
 TARGETS = {
-    "houses": (176_339, 0.01),   # comparable houses, +-1% (the stage on 2026-12-04)
+    "houses": (175_947, 0.01),   # comparable houses, +-1% (the stage on 2026-12-04)
     "trendRulePct": 99.0,        # unchanged 2021 values that floor-trend exactly to 2026, minimum
     "recentPrecisionPct": 95.0,  # base years >= the copy's year that are right, minimum
     "recentRecallPct": 75.0,     # parcels revalued since the copy (not now under Prop 8) dated >= its
@@ -52,6 +52,9 @@ TARGETS = {
                                  # the null's
 }
 NULL_OFFSET = 37  # index_null's target: $37 past a multiple of $100
+# A clear upward reset (history_check): a land value more than 5% above its trend and a total at
+# least 1.1 times its trended total. Lot splits, line adjustments and corrections fall short of it.
+RESET_LAND, RESET_TOTAL = 1.05, 1.1
 
 
 def chain(value, year):
@@ -64,7 +67,7 @@ def chain(value, year):
 def history_check(year, folder, rows, estimates, house_pids):
     """The trend rule and the base-year estimate against one older copy (module docstring)."""
     old = sources.load_history(ROOT / folder, year)
-    rule, truth = Counter(), Counter()
+    rule, truth, reset = Counter(), Counter(), Counter()
     for apn, (land, imp, tax, use) in old.items():
         row = rows.get(apn)
         if not row or not land or not imp or tax != "000":
@@ -84,6 +87,10 @@ def history_check(year, folder, rows, estimates, house_pids):
         else:
             outcome = est.src + (">" if est.by > year else "=" if est.by == year else "<")
         truth[(state, outcome)] += 1
+        trend_land, trend_imp = chain(land, year), chain(imp, year)
+        if (state == "revalued" and outcome != "prop8" and land2 > RESET_LAND * trend_land
+                and land2 + imp2 >= RESET_TOTAL * (trend_land + trend_imp)):
+            reset[outcome] += 1
     t = {f"{s}|{o}": n for (s, o), n in sorted(truth.items())}
 
     def count(state=None, outcomes=()):
@@ -91,7 +98,9 @@ def history_check(year, folder, rows, estimates, house_pids):
     later = ("exact>", "index>")          # dated after the copy: a claim that it was revalued since
     since = later + ("exact=", "index=")  # the copy's own year holds values posted by its date too
     outcomes = {o for _, o in truth}
+    earlier = {o for o in outcomes if o == "floor" or o.endswith("<")}  # a year before the copy's
     revalued, same = count("revalued", outcomes - {"prop8"}), count("same", outcomes)
+    resets = sum(reset.values())
     return {
         "rows": len(old),
         "trendRule": {**rule, "exactPct": pct(rule["exact"], rule["n"])},
@@ -100,6 +109,15 @@ def history_check(year, folder, rows, estimates, house_pids):
         "recentPrecisionPct": pct(count("revalued", later), count(None, later)),
         "recentRecallPct": pct(count("revalued", since), revalued),
         "revaluedReadsFloorPct": pct(count("revalued", ("floor",)), revalued),
+        "revaluedReadsEarlierPct": pct(count("revalued", earlier), revalued),
+        # The same among clear upward resets (RESET_LAND, RESET_TOTAL): misses, not lot splits.
+        "clearReset": {"houses": resets, "readsFloorPct": pct(reset["floor"], resets),
+                       "readsEarlierPct": pct(sum(reset[o] for o in earlier), resets)},
+        # Houses dated to the copy's own year that already had that value on the copy's roll (lien
+        # date 1 January): a sale from July to December of the year before, which the base-year
+        # convention (boe.base_year_of) counts toward the copy's year. A reported figure, no target.
+        "copyYearOnRollPct": pct(count("same", ("exact=",)) + count("improved", ("exact=",)),
+                                 count(None, ("exact=",))),
         "revaluedNowProp8": count("revalued", ("prop8",)),  # no year by design: left out above
         "sameDatedLaterPct": pct(count("same", later + ("built>",)), same),
     }
@@ -137,6 +155,77 @@ def index_null(houses):
         real[base_year.match_year(r.land, r.imp, first=base_year.FIRST)] += 1
         null[base_year.match_year(r.land, r.imp, offset=NULL_OFFSET, first=base_year.FIRST)] += 1
     return {str(y): {"n": real[y], "null": null[y]} for y in range(base_year.FIRST, base_year.LAST + 1)}
+
+
+def estimate_check(records, estimates):
+    """The market estimate against the two prices the roll gives. Comps: each recent sale priced
+    from its other neighbours (leave one out). Prop 8 houses: the Assessor holds them at market
+    value, so their assessed value is a price the estimate never sees. Both: the percent within 20%,
+    the median and the total (sum of estimates over sum of assessed values); Prop 8 also by size
+    against the comps' median size, and its gap as a percent of its tax."""
+    houses = [parcel_records.from_record(r, CFG) for r in records if parcel_records.is_comparable_house(r)]
+    market = parcel_records.MarketEstimator(houses, CFG)
+
+    def summary(pairs):  # (estimate, assessed)
+        ratios = [e / a for e, a in pairs]
+        return {"n": len(pairs), "within20Pct": pct(sum(abs(x - 1) <= 0.2 for x in ratios), len(ratios)),
+                "median": round(statistics.median(ratios), 3) if ratios else None,
+                "total": round(sum(e for e, _ in pairs) / sum(a for _, a in pairs), 4) if pairs else None}
+
+    loo = []
+    for p in houses:
+        if p.sale_ppsf is None or not p.center:
+            continue
+        r = market.ratio(market.grid, p)
+        if r:
+            loo.append((p.assessed / r, p.assessed))
+    prop8, by_size, tax, gap = [], {}, 0, 0
+    sizes = ((0, 0.75, "<0.75"), (0.75, 1.33, "0.75-1.33"), (1.33, 2, "1.33-2"), (2, math.inf, ">=2"))
+    for p in houses:
+        if estimates[p.pid].src != "prop8" or p.sale_ppsf is not None:
+            continue
+        market.apply(p)
+        if "mkt" not in p.props or p.comp_sqft is None or p.assessed <= 0:
+            continue
+        pair = (p.props["mkt"], p.assessed)
+        prop8.append(pair)
+        times = p.props["sqft"] / p.comp_sqft
+        by_size.setdefault(next(label for lo, hi, label in sizes if lo <= times < hi), []).append(pair)
+        tax += p.props["tax"]
+        gap += p.props["gap"]
+    return {"comps": summary(loo), "prop8": summary(prop8),
+            "prop8BySize": {label: summary(by_size.get(label, [])) for *_, label in sizes},
+            "prop8GapPctOfTax": pct(gap, tax)}
+
+
+def copy_facts(inputs, records, houses, house_props):
+    """Figures the method page's San Joaquin text cites."""
+    rows, est = inputs.rows, inputs.estimates
+    exempt_codes = Counter((rows[r.pid]["EXEMPCODE"] or "").strip() for r in records
+                           if (rows[r.pid]["USECODE"] or "").strip() in config.HOUSE_CODES and r.exempt_unknown)
+    hox_by_year = {}
+    for p in house_props:
+        if p.get("by") is not None:
+            hox_by_year.setdefault(p["by"], []).append(bool(p.get("hox")))
+    prop8_built = Counter(r.yb for r in houses if est[r.pid].src == "prop8" and r.yb and r.yb > base_year.FLOOR)
+    rates = [r.rate for r in records if r.rate > 0]
+    shares = [p["share"] for p in house_props if p.get("share") is not None]
+    return {
+        "houseCodes": sorted(config.HOUSE_CODES),
+        "landFreeHouseRows": sum((rows[r.pid]["USECODE"] or "").strip() in config.HOUSE_CODES
+                                 and r.land == 0 and r.imp > 0 for r in records),
+        "houseCodeExemptUnknownByCode": dict(exempt_codes.most_common()),
+        "hoxAmount": config.HOX_AMOUNT,
+        "rates": {"areasInBook": len(inputs.rates), "minPct": round(100 * min(rates), 4),
+                  "maxPct": round(100 * max(rates), 4), "fiscalYear": config.RATES_FISCAL_YEAR},
+        "houseShareMedian": statistics.median(shares) if shares else None,
+        "hoxPctByShownYear": {str(y): {"n": len(v), "hoxPct": pct(sum(v), len(v))}
+                              for y, v in sorted(hox_by_year.items())},
+        "prop8Houses": sum(est[r.pid].src == "prop8" for r in houses),
+        "prop8HousesBuiltAfterFloor": {str(y): prop8_built[y] for y in sorted(prop8_built)},
+        "recentSaleFrom": CFG.recent_sale_from,
+        "nonMarketShare": CFG.non_market_share,
+    }
 
 
 SCAN_SHAPE = r"[0-9]{3}-?[0-9]{3}-?[0-9]{2,3}"
@@ -246,6 +335,8 @@ def main(argv=None):
         "cells": {str(z): c for z, c in sorted(cells.items())},
         "blocks": {"faces": len(blocks), "withPremium": sum("premium" in b for b in blocks.values())},
         "premium": region["premium"],
+        "estimate": estimate_check(records, est),
+        "copy": copy_facts(inputs, records, houses, house_props),
     }
     report["pidScan"] = pid_scan(OUT, ROOT, rows.keys(), args.seed, spellings, SCAN_SHAPE)
 

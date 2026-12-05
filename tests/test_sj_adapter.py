@@ -92,6 +92,22 @@ class Mapping(unittest.TestCase):
         self.assertEqual(adapter.city_zip(row(FULL_ADDRESS="")), ("", None))
         self.assertIsNone(adapter.year_built("0"))
         self.assertIsNone(rec(row(BATHROOM_WHOLE=None, BATHROOM_HALF=0)).baths)
+        self.assertEqual(adapter.situs_number("123 1/2"), (123, "1/2", ""))
+        self.assertEqual(adapter.situs_number("1509A"), (1509, "A", ""))
+        self.assertEqual(adapter.situs_number("0"), (None, "", ""))
+        r = rec(row(SITUSNUMBER="123 1/2", FULL_ADDRESS="123 1/2 W EXAMPLE LN STOCKTON CA 95206"))
+        self.assertEqual((r.house_no, r.fraction, r.city), (123, "1/2", "Stockton"))
+        self.assertEqual(parcels.address(r), "123 1/2 W Example Ln")
+
+    def test_park_space_on_leased_land(self):
+        for name in ("SARATOGA RD (RIVER CLUB)", "SARATOGA RD (RIVER CLU"):
+            r = rec(row(SITUSNUMBER="2Q5", SITUSDIRECTION="S", SITUSTREET=name, SITUSTYPE="", LAND_VALUE=0,
+                        STRUCTURE_VALUE=56_000, FULL_ADDRESS=f"2Q5 S {name} TRACY CA 95304"))
+            self.assertEqual((r.house_no, r.street, r.unit, r.city, r.zip5), (None, "SARATOGA RD", "2Q5", "Tracy", "95304"))
+            self.assertEqual(parcels.address(r), "S Saratoga Rd #2Q5")
+            self.assertFalse(r.house_use)  # no land of its own: not compared with houses on their lots
+            self.assertEqual(parcels.kind_of(r), "o")
+        self.assertTrue(rec(row(LAND_VALUE=1)).house_use)
 
 
 def feature(apn, ring, **props):

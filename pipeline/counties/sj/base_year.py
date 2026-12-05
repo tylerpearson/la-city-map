@@ -43,10 +43,13 @@ walk makes aiming $37 off the round hundreds, year by year: the coincidences.
 
 A match earlier than a year before the year built is a coincidence and is dropped.
 
-The year found is the roll on which the price stands unfactored, which is not always the sale year.
-In sale records checked against the layer (MLS and brokers' listings, 2026-12) it is usually the sale
-year for a sale from January to June and the year after for one from July to December, but not
-always (a December 2020 sale reads 2020): either way within a year, so years read "about". The layer
+The year found is the roll on which the price stands unfactored. In sale records checked against the
+layer (MLS and brokers' listings, 2026-12) it is usually the sale year for a sale from January to June
+and the year after for one from July to December: the base year as county rolls record it
+(boe.base_year_of), the convention every region's year follows, so no year is shifted. It is not
+always so (a December 2020 sale reads 2020): either way within a year, so years read "about".
+validate.py reports how many houses dated to an older copy's year already had that value on that
+copy's roll (sold July to December of the year before). The layer
 is the 2026 roll (lien date 1 January 2026): sales during 2026 are not on it, and neither, on some
 parcels, is a later sale the Assessor hasn't enrolled yet. A base value carried over from another
 home (Prop 19, earlier Props 60 and 90) is not round: such a sale reads as the old year, the year

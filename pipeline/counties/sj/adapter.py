@@ -15,6 +15,12 @@ from . import areas, base_year, config, fetch as sj_fetch, sources, tra
 
 ROOT = Path(__file__).resolve().parents[3]
 ADDRESS_TAIL = re.compile(r"\s*(.*?)\s+CA\s+(\d{5})(?:-\d{4})?\s*$")
+# SITUSNUMBER: a house number, one with a fraction or letter ("123 1/2", "222 A", "1509A"), or a
+# space in a park on leased land ("2Q5" in River Club, Tracy).
+HOUSE_NUMBER = re.compile(r"(\d+)(?:\s+(\S+)|([A-Z]))?")
+# A community the layer appends to the street, cut off at the field's width on some rows:
+# "SARATOGA RD (RIVER CLUB)", "(RIVER CLUB", "(RIVER CLU".
+STREET_SUFFIX = re.compile(r"\s*\([^)]*\)?\s*$")
 
 
 def number(value):
@@ -31,8 +37,19 @@ def year_built(text):
     return y if 1800 < y <= config.ROLL_YEAR + 1 else None
 
 
+def situs_number(text):
+    """(house number, what follows it, space) from SITUSNUMBER: (123, "", ""), (123, "1/2", ""),
+    (1509, "A", ""), or (None, "", "2Q5") for a space; (None, "", "") when blank."""
+    text = " ".join((text or "").split())
+    m = HOUSE_NUMBER.fullmatch(text)
+    if m:
+        return int(m.group(1)) or None, m.group(2) or m.group(3) or "", ""
+    return None, "", text
+
+
 def street(row):
-    return " ".join(p for p in ((row["SITUSTREET"] or "").strip(), (row["SITUSTYPE"] or "").strip()) if p)
+    name = STREET_SUFFIX.sub("", (row["SITUSTREET"] or "").strip())
+    return " ".join(p for p in (name, (row["SITUSTYPE"] or "").strip()) if p)
 
 
 def city_zip(row):
@@ -40,7 +57,7 @@ def city_zip(row):
     city after the situs, title case. ("", None) when the address doesn't end in "CA" and a ZIP."""
     full = " ".join((row["FULL_ADDRESS"] or "").split())
     situs = " ".join(p for p in ((row["SITUSNUMBER"] or "").strip(), (row["SITUSDIRECTION"] or "").strip(),
-                                 street(row)) if p)
+                                 (row["SITUSTREET"] or "").strip(), (row["SITUSTYPE"] or "").strip()) if p)
     rest = full[len(situs):] if situs and full.startswith(situs) else full
     m = ADDRESS_TAIL.fullmatch(rest)
     if not m:
@@ -62,13 +79,16 @@ def record(apn, row, *, est, rate, center):
     hox = exemption == config.HOX
     code = (row["USECODE"] or "").strip()
     city, zip5 = city_zip(row)
-    house_no = n(row["SITUSNUMBER"])
+    house_no, fraction, space = situs_number(row["SITUSNUMBER"])
+    name = street(row)
     built = year_built(row["YEAR_BUILT"])
     return RollRecord(
         pid=apn,
         roll_year=n(row["VALUE_ROLL_YEAR"]) or None,
         use_group=config.USE_GROUPS.get(code, "other"),
-        house_use=code in config.HOUSE_CODES,
+        # A house on leased land (River Club, Tracy: no land value) is priced without its lot, so it
+        # isn't compared with houses on their own lots.
+        house_use=code in config.HOUSE_CODES and land > 0,
         sqft=n(row["TOTALLIV_AREA"]),
         land=land,
         imp=imp,
@@ -86,11 +106,12 @@ def record(apn, row, *, est, rate, center):
         baths=baths(row),
         base_year=base_year.base_year(est),
         market_reset=base_year.market_reset(est, built),
-        house_no=house_no or None,
-        fraction="",
+        house_no=house_no,
+        fraction=fraction,
         direction=(row["SITUSDIRECTION"] or "").strip(),
-        street=street(row),
-        unit=(row["SITUSUNIT"] or "").strip(),
+        street=name,
+        # A park space reads as a unit of its street: "S Saratoga Rd #2Q5".
+        unit=(row["SITUSUNIT"] or "").strip() or (space if name else ""),
         city=city,
         zip5=zip5,
         center=center,
@@ -127,6 +148,7 @@ class Inputs:
         self.order = sorted(roll.rows)
         self._geoms = roll.geoms
         self.rows = roll.rows
+        self.rates = rates  # TRA -> rate, for validate.py
         self.estimates = {}  # APN -> base_year.Estimate, for validate.py
         self._records = []
         missing_rate = 0

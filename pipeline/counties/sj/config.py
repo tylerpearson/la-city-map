@@ -126,9 +126,12 @@ COUNTY = CountyConfig(
     latitude=37.95,
     id_base=ID_BASE["sj"],
     buckets=BUCKETS,
-    # LA's and SF's value: a 2024+ base year under a quarter of its comps' median $/sq ft wasn't set
-    # by a sale at market. validate.py writes San Joaquin's histogram of that ratio ("nonMarket").
-    non_market_share=0.25,
+    # A 2024+ base year under 40% of its neighbours' median $/sq ft wasn't set by a sale at market.
+    # San Joaquin's histogram of that ratio (validate.py, "nonMarket") falls smoothly to 0.4 and is
+    # a flat tail of 1 to 6 sales per 0.05 below it (long-held houses whose small values walk back
+    # round by chance, and transfers below market). Sales with the homeowner's exemption have the
+    # same tail as those without (0.9% and 1.1% under 0.6), so there is no separate test for them.
+    non_market_share=0.4,
     census=CensusSource(state="06", county="077",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),
