@@ -130,8 +130,8 @@ class KindOf(unittest.TestCase):
         self.assertEqual(kind_of(row(UseCode="8800", UseType="MISC")), "o")
 
     def test_house_disqualifiers(self):
-        for over in ({"SQFTmain": 400}, {"Roll_ImpValue": 0}, {"Roll_RealEstateExemp": 7000},
-                     {"Units": 2}, {"UseCode": "010C"}):
+        for over in ({"SQFTmain": 400}, {"Roll_ImpValue": 0}, {"isTaxableParcel": "N"},
+                     {"Roll_RealEstateExemp": 300000, "netTaxableValue": 0}, {"Units": 2}, {"UseCode": "010C"}):
             with self.subTest(**over):
                 self.assertNotEqual(kind_of(house(**over)), "h")
 
@@ -152,6 +152,38 @@ class FromRow(unittest.TestCase):
         p = from_row(house(isTaxableParcel="N"), RATES)
         self.assertTrue(p.props["ex"])
         self.assertNotIn("tpsf", p.props)
+
+    def test_partly_exempt_house_is_a_taxed_house(self):
+        # A disabled veteran's exemption that leaves value to tax: a house with its real tax.
+        p = from_row(house(Roll_LandValue=400000, Roll_RealEstateExemp=180671, netTaxableValue=219329))
+        self.assertEqual(p.props["kind"], "h")
+        self.assertNotIn("ex", p.props)
+        self.assertEqual((p.props["tax"], p.props["tv"]), (2193, 219329))
+        self.assertIn("tpsf", p.props)
+
+    def test_exempt_when_exemptions_take_all_the_value(self):
+        p = from_row(house(Roll_LandValue=400000, Roll_RealEstateExemp=500000, netTaxableValue=0))
+        self.assertIs(p.props["ex"], parcels.EXEMPT)
+        self.assertNotEqual(p.props["kind"], "h")
+
+    def test_no_value_is_not_exempt(self):
+        r = rec(row(AIN="5", UseType="MISC", isTaxableParcel="Y", TaxRateArea="00123", netTaxableValue=0))
+        self.assertIsNone(parcels.exempt_state(r))
+
+    def test_may_be_exempt_shows_no_tax(self):
+        r = dataclasses.replace(rec(house()), exempt_unknown=True)
+        p = parcels.from_record(r, LA)
+        self.assertEqual(p.props["ex"], parcels.MAY_BE_EXEMPT)
+        self.assertNotEqual(p.props["kind"], "h")
+        self.assertIsNone(p.props["tax"])
+        self.assertIsNone(p.props["tv"])
+        self.assertNotIn("tpsf", p.props)
+        self.assertNotIn("tax", parcels.tile_props(p.props, "la"))
+
+    def test_rate_area_with_no_rate_may_be_exempt(self):
+        p = from_row(house(TaxRateArea="09938"), {**RATES, "09938": 0.0})
+        self.assertEqual(p.props["ex"], parcels.MAY_BE_EXEMPT)
+        self.assertNotEqual(p.props["kind"], "h")
 
     def test_unknown_tra_uses_default(self):
         p = from_row(house(TaxRateArea="99999"), RATES)
@@ -333,14 +365,12 @@ class Market(unittest.TestCase):
         self.assertEqual(p.props["mktTax"], 3000)
         self.assertEqual(p.props["share"], 100)
 
-    def test_no_rate_or_center_no_share(self):
-        no_rate, no_center = subject(1980), subject(1980)
-        no_rate.rate = 0
+    def test_no_center_no_share(self):
+        no_center = subject(1980)
         no_center.center = None
-        for p in (no_rate, no_center):
-            self.est.apply(p)
-            for key in parcels.ESTIMATE_KEYS:
-                self.assertNotIn(key, p.props)
+        self.est.apply(no_center)
+        for key in parcels.ESTIMATE_KEYS:
+            self.assertNotIn(key, no_center.props)
 
     def test_comp_sqft_recorded(self):
         p = subject(1980)

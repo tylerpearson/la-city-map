@@ -210,6 +210,9 @@ def run_stage(county, bbox=None, store=None):
     # Before anything reads the estimates: condos, blocks, cells, search and meta.
     flags = quality.flag(by_pid.values(), cfg)
     log(start, "quality: no estimate for " + ", ".join(f"{flags[k]:,} ({k})" for k in quality.REASONS))
+    exempt = Counter(p.props["ex"] for p in by_pid.values() if "ex" in p.props)
+    log(start, f"exempt: {exempt[parcel_records.EXEMPT]:,} exempt, "
+               f"{exempt[parcel_records.MAY_BE_EXEMPT]:,} may be exempt")
 
     # Public ids are opaque sequence numbers, never the roll's parcel id.
     ordered = sorted(by_pid.values(), key=lambda p: p.sort_key)

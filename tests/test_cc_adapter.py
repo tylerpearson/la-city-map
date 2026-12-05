@@ -66,10 +66,11 @@ class Mapping(unittest.TestCase):
         r = rec(row(XMP_CODE1=None, XMP_AMT1=0))
         self.assertEqual((r.net_taxable, r.hox, r.re_exempt), (500000, False, False))
 
-    def test_other_exemption_is_not_a_comparable_house(self):
+    def test_partly_exempt_house_is_a_comparable_house(self):
+        # A disabled veteran's exemption leaves value to tax: the house is taxed on it.
         r = rec(row(XMP_CODE1="DV", XMP_AMT1=180000))
         self.assertEqual((r.net_taxable, r.hox, r.re_exempt), (320000, False, True))
-        self.assertFalse(parcels.is_comparable_house(r))
+        self.assertTrue(parcels.is_comparable_house(r))
 
     def test_second_exemption_and_personal_property(self):
         r = rec(row(PER_PRPTY=1000, XMP_CODE2="WE", XMP_AMT2=600000))

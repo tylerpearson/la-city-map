@@ -39,7 +39,13 @@ class Entry(unittest.TestCase):
 
     def test_exempt_nulls_tax_taxable_value_and_base_year(self):
         e = entry(parcel("12 Elm St", ex=True, units=4, kind="a", area="Altadena"))
-        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, "la", "Altadena", None, "a", None, None, None, None, 4])
+        self.assertEqual(e, ["12 Elm St, Pasadena", -118.25, 34.05, "la", "Altadena", None, "a", None, None, None, None, 4,
+                             None, None, True])
+
+    def test_may_be_exempt_is_the_last_field(self):
+        e = entry(parcel("1 College Ave", ex="may", kind="o"))
+        self.assertEqual(e[7:10], [None, None, None])
+        self.assertEqual((len(e), e[-1]), (len(search_index.ENTRY_FIELDS), "may"))
 
     def test_taxable_value_follows_tax(self):
         self.assertEqual(entry(parcel("12 Elm St"))[7:10], [5000, 420000, 1990])
@@ -56,17 +62,18 @@ class Entry(unittest.TestCase):
         self.assertEqual(e[-1], "built")
         self.assertIsNone(e[10])
 
-    def test_burned_is_the_last_field(self):
+    def test_burned_follows_nq(self):
         e = entry(parcel("12 Elm St", kind="o", burned="Eaton"))
         self.assertEqual(len(e), 14)
         self.assertEqual(e[-1], "Eaton")
         self.assertEqual(e[10:13], [None, None, None])
 
     def test_full_entry_follows_entry_fields(self):
-        e = entry(parcel("12 Elm St", blk="elm-st-0-even-91101", mktTax=9000, units=2, nq="built", burned="Eaton"))
+        e = entry(parcel("12 Elm St", blk="elm-st-0-even-91101", mktTax=9000, units=2, nq="built", burned="Eaton",
+                         ex=True))
         self.assertEqual(len(e), len(search_index.ENTRY_FIELDS))
-        self.assertEqual(e[search_index.ENTRY_FIELDS.index("tv")], 420000)
-        self.assertEqual(e[-1], "Eaton")
+        self.assertEqual(e[search_index.ENTRY_FIELDS.index("burned")], "Eaton")
+        self.assertIs(e[-1], True)
 
     def test_label_without_city(self):
         self.assertEqual(entry(parcel("12 Elm St", city=""))[0], "12 Elm St")

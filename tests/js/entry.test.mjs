@@ -37,3 +37,10 @@ test("parseEntry reads the taxable value after the tax", () => {
   const e = parseEntry(["1 Elm St, Avalon", 0, 0, 0, null, null, "a", 9035, 765000, 2021, null, 12], names);
   assert.deepEqual([e.tax, e.tv, e.by, e.units], [9035, 765000, 2021, 12]);
 });
+
+test("parseEntry reads the exemption state last", () => {
+  const e = parseEntry(["1 College Ave, Avalon", 0, 0, 0, null, null, "o", null, null, null, null, null, null, null, "may"],
+    names);
+  assert.equal(e.ex, "may");
+  assert.equal(parseEntry(["1 Elm St, Avalon", 0, 0], names).ex, undefined);
+});

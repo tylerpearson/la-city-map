@@ -46,21 +46,21 @@ def label(parcel):
 
 # An entry's fields, in order (entry()); trailing nulls are dropped, so an entry may be shorter.
 ENTRY_FIELDS = ("label", "lon", "lat", "rg", "area", "blk", "kind", "tax", "tv", "by", "mktTax",
-                "units", "nq", "burned")
+                "units", "nq", "burned", "ex")
 
 
 def entry(p, region_id, area_name):
     """The parcel's search entry: ENTRY_FIELDS, trailing nulls dropped. `rg` and `area` are
     `region_id` and `area_name` as given: a county stage writes the names, and the merge replaces
     each with its index in index.json's "regions" and "areas" (to_ids). The region is what a pick
-    opens in: county boxes overlap, so the site never places an address by its point. An exempt
-    parcel keeps its kind with tax, tv and by null."""
+    opens in: county boxes overlap, so the site never places an address by its point. A parcel that
+    is or may be exempt keeps its kind with tax, tv and by null, and carries its `ex`."""
     props = p.props
     exempt = props.get("ex")
     lon, lat = p.center
     row = [label(p), round(lon, 6), round(lat, 6), region_id, area_name, props.get("blk"), props["kind"],
            *((None, None, None) if exempt else (props["tax"], props["tv"], props["by"])),
-           props.get("mktTax"), props.get("units"), props.get("nq"), props.get("burned")]
+           props.get("mktTax"), props.get("units"), props.get("nq"), props.get("burned"), exempt]
     return _trim(row)
 
 

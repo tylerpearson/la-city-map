@@ -25,12 +25,28 @@ DOLLAR_PROPS = ("tax", "tv", "mkt", "mktTax", "gap")
 
 KINDS_BY_GROUP = {"res_income": "a", "ci": "c"}
 
+# props["ex"], the parcel's exemption state (exempt_state); a taxed parcel has no `ex`.
+EXEMPT, MAY_BE_EXEMPT = True, "may"
+
 
 # ---------- record helpers ----------
 
+def exempt_state(rec):
+    """EXEMPT when nothing on the parcel is taxable: the roll says so, or its exemptions take all of
+    its value. MAY_BE_EXEMPT when the roll taxes it but its tax is unknown: the roll marks an
+    exemption with no amount (rec.exempt_unknown), or its rate area levies nothing. None for a
+    taxed parcel, partly exempt or not: it pays tax on its net taxable value."""
+    if not rec.taxable or (rec.net_taxable <= 0 and rec.land + rec.imp > 0):
+        return EXEMPT
+    if rec.exempt_unknown or rec.rate <= 0:
+        return MAY_BE_EXEMPT
+    return None
+
+
 def is_comparable_house(rec, burned=False):
-    """A standing single-family house with a size and value on record: a burned lot is not one."""
-    return (rec.house_use and rec.sqft > 400 and rec.imp > 0 and not rec.re_exempt
+    """A standing, taxed single-family house with a size and value on record: a burned lot is not
+    one, nor is a parcel that is or may be exempt."""
+    return (rec.house_use and rec.sqft > 400 and rec.imp > 0 and exempt_state(rec) is None
             and (rec.units or 1) <= 1 and not burned)
 
 
@@ -98,22 +114,25 @@ def from_record(rec, cfg, perimeters=None, center=None):
     (lon, lat) defaults to the record's. With fire `perimeters` (fire.Perimeters), a burned lot
     carries its fire's name as `burned` and keeps no building facts: no size (so no tax per sq ft),
     year built, bedrooms or bathrooms. A burned house lot keeps its block key and homeowner's
-    exemption, so it shows on its block."""
+    exemption, so it shows on its block. A parcel that may be exempt shows no tax or taxable value:
+    neither is known."""
     center = center or rec.center
     burn = fire.burned(rec, center, perimeters) if perimeters and center else None
     sqft = 0 if burn else rec.sqft
-    tax = round(rec.net_taxable * rec.rate)
+    exempt = exempt_state(rec)
+    unknown = exempt == MAY_BE_EXEMPT
+    tax = None if unknown else round(rec.net_taxable * rec.rate)
     # `tv` is the taxable value the rate is applied to, so tv × rate is tax. Not a tile prop.
     props = {"kind": kind_of(rec, burn), "addr": address(rec), "by": rec.base_year, "tax": tax,
-             "tv": rec.net_taxable, "sqft": sqft,
+             "tv": None if unknown else rec.net_taxable, "sqft": sqft,
              "yb": None if burn else rec.yb,
              "bd": None if burn else rec.beds, "ba": None if burn else rec.baths}
     if burn:
         props["burned"] = burn
     if props["kind"] == "a" and (rec.units or 0) > 1:
         props["units"] = rec.units
-    if not rec.taxable or rec.re_exempt:
-        props["ex"] = True
+    if exempt is not None:
+        props["ex"] = exempt
     elif sqft > 400:
         props["tpsf"] = round(tax / sqft, 2)  # any building, not just comparable houses
     sale_ppsf = None
@@ -200,7 +219,7 @@ class MarketEstimator:
         and its share 100. Every new buyer's tax is the market value less the house's own exemptions
         (assessed - tv), times its rate."""
         props = parcel.props
-        if props["kind"] != "h" or not parcel.center or parcel.rate <= 0:  # a few rate areas list no rate
+        if props["kind"] != "h" or not parcel.center:
             return
         if parcel.sale_ppsf is not None:
             props["mkt"] = int(round(parcel.assessed, -3))

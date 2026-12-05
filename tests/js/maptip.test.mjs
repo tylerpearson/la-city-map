@@ -32,3 +32,8 @@ test("a cell's long-held line follows its region", () => {
   assert.equal(lines(cell({ rg: "la" }), "year")[0], "30% tax set before 1990");
   assert.equal(lines(cell({ rg: "sf" }), "year")[0], "30% tax set 2007 or earlier");
 });
+
+test("an exempt parcel says whether it is or may be exempt", () => {
+  assert.deepEqual(lines(parcel({ rg: "la", kind: "o", ex: true }), "gap"), ["1 Elm St", "Exempt"]);
+  assert.deepEqual(lines(parcel({ rg: "sd", kind: "o", ex: "may" }), "gap"), ["1 Elm St", "May be exempt"]);
+});

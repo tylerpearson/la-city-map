@@ -73,10 +73,11 @@ def record(apn, row, *, est, rate, center):
         land=land,
         imp=imp,
         # The homeowner's exemption is $7,000 (less on a value under it). Other exemptions' amounts
-        # aren't in the layer: those parcels are re_exempt, shown as exempt, and keep their gross.
+        # aren't in the layer: those parcels keep their gross and may be exempt (exempt_unknown).
         net_taxable=max(0, gross - (min(config.HOX_AMOUNT, gross) if hox else 0)),
         taxable=(row["MPTS_TAXABILITY_CODE"] or "").strip() not in config.NOT_TAXABLE,
         re_exempt=exemption not in ("", config.HOX),
+        exempt_unknown=exemption not in ("", config.HOX),
         hox=hox,
         units=config.UNITS.get(code),
         yb=built,

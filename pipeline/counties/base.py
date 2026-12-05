@@ -47,9 +47,12 @@ class RollRecord:
     sqft: int                  # 0 when unknown
     land: int
     imp: int                   # assessed, before exemptions
+    # The value the rate applies to: the assessed value (with fixtures and personal property where
+    # the roll taxes them) less every exemption on record, homeowner's included. A parcel is exempt
+    # when nothing is left to tax (parcels.exempt_state): a partly exempt parcel is taxed on this.
     net_taxable: int
-    taxable: bool
-    re_exempt: bool            # a non-homeowner exemption (welfare, church, etc.)
+    taxable: bool              # the roll's own taxability flag
+    re_exempt: bool            # a non-homeowner exemption is on record (welfare, veteran's, church): a fact only
     hox: bool                  # homeowner's exemption > 0
     units: int | None
     yb: int | None             # int() of a digit string ("0000" -> 0); None otherwise
@@ -67,6 +70,10 @@ class RollRecord:
     zip5: str | None           # 5 digits or None
     center: tuple | None       # (lon, lat), or None -> placed at shape centroid
     rate: float                # ad valorem rate as a fraction
+    # The roll taxes the parcel but marks something that often exempts all or part of it, and
+    # gives no amount: an institutional use (SD 7xx), an exemption code with no value. Its tax is
+    # unknown: it shows "may be exempt" with no tax (parcels.exempt_state).
+    exempt_unknown: bool = False
 
 
 class AreaIndex(Protocol):

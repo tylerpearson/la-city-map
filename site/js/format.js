@@ -40,6 +40,10 @@ export function ratePct(tax, tv) {
   return `${shown}%`;
 }
 
+// A parcel's `ex` in words: "Exempt", or "May be exempt" where the roll marks an exemption it gives
+// no amount for.
+export const exemptLabel = (ex) => (ex === "may" ? "May be exempt" : "Exempt");
+
 // The line a burned lot leads with: "Burned in the Eaton fire".
 export const burnedIn = (fire) => `Burned in the ${fire} fire`;
 

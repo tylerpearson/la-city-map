@@ -231,8 +231,8 @@ class Gate(unittest.TestCase):
         self.assertRefused(f"blocks/la/90001.json: {STOP} has key 'debug', not in blocks.FACE_KEYS")
 
     def test_long_search_entry(self):
-        self.write("search/elm.json", [["1 Elm St", 0, 0, 0, 1, None, "h", 1, 2, 3, 4, 5, 6, 7, 8]])
-        self.assertRefused("search/elm.json: an entry has 15 fields; search_index.ENTRY_FIELDS has 14")
+        self.write("search/elm.json", [["1 Elm St", 0, 0, 0, 1, None, "h", 1, 2, 3, 4, 5, 6, 7, 8, 9]])
+        self.assertRefused("search/elm.json: an entry has 16 fields; search_index.ENTRY_FIELDS has 15")
 
     def test_parcel_number_in_a_string_is_refused_unprinted(self):
         self.write("blocks/la/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1234-567-890 Elm St"}]}})

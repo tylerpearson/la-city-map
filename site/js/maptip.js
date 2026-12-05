@@ -2,7 +2,7 @@
 // leads; the rest follow as quieter lines, one per mode group (the break in dollars or as a share).
 // Years are worded in the feature's own region (its `rg`), whatever region the legend shows.
 import { MODES, BURNED_CELL, scaleFor, hiddenProps } from "./scales.js";
-import { money, gapWords, kindLabel, estimate, count, burnedIn, taxYear } from "./format.js";
+import { money, gapWords, kindLabel, estimate, count, burnedIn, taxYear, exemptLabel } from "./format.js";
 import { yearLabels } from "./regions.js";
 import { h } from "./dom.js";
 
@@ -34,14 +34,14 @@ export function tipContent(f, mode, regions) {
     return factsTip(CELL_FACTS, f, region, mode, lead, `${count(f.n)} parcels`);
   }
   if (f.burned) return burnedTip(f, region);
-  if (f.ex) return [h("strong", {}, f.addr || "—"), h("span", {}, "Exempt")];
+  if (f.ex) return [h("strong", {}, f.addr || "—"), h("span", {}, exemptLabel(f.ex))];
   return factsTip(PARCEL_FACTS, f, region, mode, MODES[mode].prop, `${f.addr || "—"} · ${kindLabel(f.kind, f.units)}`,
     f.hox ? "Homeowner's exemption" : null);
 }
 
 // A burned lot, in every mode: the fire, the address, and the tax its land still carries.
 function burnedTip(f, region) {
-  const lines = f.ex ? ["Exempt"] : [`${money(f.tax)} tax on value`, `Tax set in ${taxYear(f.by, { region })}`];
+  const lines = f.ex ? [exemptLabel(f.ex)] : [`${money(f.tax)} tax on value`, `Tax set in ${taxYear(f.by, { region })}`];
   return [h("strong", {}, burnedIn(f.burned)), h("span", {}, f.addr || "—"), ...lines.map((line) => h("span", {}, line))];
 }
 

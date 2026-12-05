@@ -29,5 +29,14 @@ test("the card shows a parcel's taxable value before its tax", () => {
 });
 
 test("an exempt parcel shows no taxable value", () => {
-  assert.ok(!card({ addr: "1 Church St", kind: "o" }).includes("Taxable value"));
+  const text = card({ addr: "1 Church St", kind: "o", ex: true });
+  assert.ok(!text.includes("Taxable value"));
+  assert.ok(text.includes("Tax on valueExempt"));
+  assert.ok(!text.includes("Tax set in"));
+});
+
+test("a parcel that may be exempt says so and shows no tax", () => {
+  const text = card({ addr: "1 College Ave", kind: "o", ex: "may" });
+  assert.ok(text.includes("Tax on valueMay be exempt"));
+  assert.ok(!text.includes("Taxable value"));
 });
