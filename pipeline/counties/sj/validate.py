@@ -14,8 +14,6 @@ tuned around.
 import argparse
 import json
 import math
-import random
-import re
 import statistics
 import sys
 from collections import Counter
@@ -26,7 +24,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import boe  # noqa: E402
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
-from validation import deciles, non_market_ratios, pct, read_ndjson  # noqa: E402
+from validation import deciles, non_market_ratios, pct, pid_scan, read_ndjson  # noqa: E402
 from counties.sj import adapter, base_year, config, sources  # noqa: E402
 
 CFG = config.COUNTY
@@ -141,30 +139,12 @@ def index_null(houses):
     return {str(y): {"n": real[y], "null": null[y]} for y in range(base_year.FIRST, base_year.LAST + 1)}
 
 
-def pid_scan(pids, seed):
-    """Search every file under data/build/sj/ for 1,000 random APNs (8 digits, also as 3-3-2 with
-    dashes) as whole tokens. A bare JSON number that matches (a value of $25,335,014) is counted apart."""
-    sample = random.Random(seed).sample(sorted(pids), 1000)
-    forms = {f for apn in sample for f in (apn, f"{apn[:3]}-{apn[3:6]}-{apn[6:]}")}
-    token = re.compile(r"(?<![0-9A-Za-z.])[0-9]{3}-?[0-9]{3}-?[0-9]{2,3}(?![0-9A-Za-z])")
-    hits, numeric, files = [], 0, 0
-    for path in sorted(OUT.rglob("*")):
-        if not path.is_file() or path.name == "validation.json":
-            continue
-        files += 1
-        text = path.read_text(errors="replace")
-        found = 0
-        for m in token.finditer(text):
-            if m.group() not in forms:
-                continue
-            before, after = text[m.start() - 1: m.start()], text[m.end(): m.end() + 1]
-            if before in ":,[" and after in ",]}" and "-" not in m.group():
-                numeric += 1
-            else:
-                found += 1
-        if found:
-            hits.append({"file": str(path.relative_to(ROOT)), "count": found})
-    return {"sampled": len(sample), "files": files, "hits": hits, "numericCoincidences": numeric}
+SCAN_SHAPE = r"[0-9]{3}-?[0-9]{3}-?[0-9]{2,3}"
+
+
+def spellings(apn):
+    """An APN as 8 digits and as 3-3-2 with dashes."""
+    return apn, f"{apn[:3]}-{apn[3:6]}-{apn[6:]}"
 
 
 def main(argv=None):
@@ -267,7 +247,7 @@ def main(argv=None):
         "blocks": {"faces": len(blocks), "withPremium": sum("premium" in b for b in blocks.values())},
         "premium": region["premium"],
     }
-    report["pidScan"] = pid_scan(rows.keys(), args.seed)
+    report["pidScan"] = pid_scan(OUT, ROOT, rows.keys(), args.seed, spellings, SCAN_SHAPE)
 
     target, tol = TARGETS["houses"]
     h21 = report["baseYear"]["history"]["2021"]

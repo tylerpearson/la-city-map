@@ -29,7 +29,6 @@ The base year has no published truth to test against. What can be measured:
 import argparse
 import json
 import random
-import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -39,7 +38,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import boe  # noqa: E402
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
-from validation import deciles, non_market_ratios, pct, read_ndjson  # noqa: E402
+from validation import deciles, non_market_ratios, pct, pid_scan, read_ndjson  # noqa: E402
 from counties.sd import adapter, base_year, config  # noqa: E402
 
 CFG = config.COUNTY
@@ -226,33 +225,13 @@ def implied_factors(rows):
             if lien - 1 in mult and lien in mult}
 
 
-def pid_scan(pids, seed):
-    """Search every file under data/build/sd/ for 1,000 random APNs, as 10 digits, as the 8-digit
-    APN_8 and hyphenated (BBB-PPP-PP-PP), as whole tokens. A bare JSON number match is counted
-    apart as a coincidence; a leaked APN would be text."""
-    sample = random.Random(seed).sample(sorted(pids), 1000)
-    forms = set()
-    for p in sample:
-        forms |= {p, p[:8], f"{p[:3]}-{p[3:6]}-{p[6:8]}-{p[8:]}", f"{p[:3]}-{p[3:6]}-{p[6:8]}"}
-    token = re.compile(r"(?<![0-9A-Za-z.-])[0-9]{3}-?[0-9]{3}-?[0-9]{2}(?:-?[0-9]{2})?(?![0-9A-Za-z])")
-    hits, numeric, files = [], 0, 0
-    for path in sorted(OUT.rglob("*")):
-        if not path.is_file() or path.name == "validation.json":
-            continue
-        files += 1
-        text = path.read_text(errors="replace")
-        found = 0
-        for m in token.finditer(text):
-            if m.group() not in forms:
-                continue
-            before, after = text[m.start() - 1: m.start()], text[m.end(): m.end() + 1]
-            if before in ":,[" and after in ",]}" and "-" not in m.group():
-                numeric += 1
-            else:
-                found += 1
-        if found:
-            hits.append({"file": str(path.relative_to(ROOT)), "count": found})
-    return {"sampled": len(sample), "files": files, "hits": hits, "numericCoincidences": numeric}
+# APN_8 ("12345678") and its dashed form are the 10-digit APN less its last two.
+SCAN_SHAPE = r"[0-9]{3}-?[0-9]{3}-?[0-9]{2}(?:-?[0-9]{2})?"
+
+
+def spellings(apn):
+    """An APN as 10 digits, as the 8-digit APN_8 and hyphenated (BBB-PPP-PP-PP, BBB-PPP-PP)."""
+    return apn, apn[:8], f"{apn[:3]}-{apn[3:6]}-{apn[6:8]}-{apn[8:]}", f"{apn[:3]}-{apn[3:6]}-{apn[6:8]}"
 
 
 def bucket(year):
@@ -367,7 +346,7 @@ def main(argv=None):
         "premium": region["premium"],
     }
     report["baseYear"]["display"] = report["baseYear"]["datedPct"] >= DISPLAY_DATED_PCT
-    report["pidScan"] = pid_scan(inputs.pids, args.seed)
+    report["pidScan"] = pid_scan(OUT, ROOT, inputs.pids, args.seed, spellings, SCAN_SHAPE)
     checks = {
         "hoxPct": abs(report["hox"]["diffPct"]) <= TARGETS["hoxPct"],
         "landImprPct": abs(report["levy"]["diffPct"]) <= TARGETS["landImprPct"],

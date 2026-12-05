@@ -10,7 +10,6 @@ its numbers rather than tuned around.
 import argparse
 import json
 import random
-import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -19,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
-from validation import deciles, non_market_ratios, pct, read_ndjson  # noqa: E402
+from validation import deciles, non_market_ratios, pct, pid_scan, read_ndjson  # noqa: E402
 from counties.sf import adapter, base_year, config, sources  # noqa: E402
 
 CFG = config.COUNTY
@@ -76,32 +75,13 @@ def masked(h):
     return {y: (land, imp, 0) for y, (land, imp, _) in h.items()}
 
 
-def pid_scan(pids, seed):
-    """Search every file under data/build/sf/ for 1,000 random roll parcel numbers (both the
-    "0001001" and the roll's "0001 001" spelling) as whole tokens. A match that is a bare JSON number
-    (a tax of $1,621,021 against parcel 1621021) is a coincidence, counted apart; a parcel number
-    leaked into an output would be text."""
-    sample = random.Random(seed).sample(sorted(pids), 1000)
-    forms = {p for pid in sample for p in (pid, f"{pid[:4]} {pid[4:]}")}
-    token = re.compile(r"(?<![0-9A-Za-z.])[0-9]{4} ?[0-9]{3}[A-Z]?(?![0-9A-Za-z])")
-    hits, numeric, files = [], 0, 0
-    for path in sorted(OUT.rglob("*")):
-        if not path.is_file() or path.name == "validation.json":
-            continue
-        files += 1
-        text = path.read_text(errors="replace")
-        found = 0
-        for m in token.finditer(text):
-            if m.group() not in forms:
-                continue
-            before, after = text[m.start() - 1: m.start()], text[m.end(): m.end() + 1]
-            if before in ":,[" and after in ",]}" and " " not in m.group():
-                numeric += 1
-            else:
-                found += 1
-        if found:
-            hits.append({"file": str(path.relative_to(ROOT)), "count": found})
-    return {"sampled": len(sample), "files": files, "hits": hits, "numericCoincidences": numeric}
+# The roll writes block and lot with a space ("0001 001").
+SCAN_SHAPE = r"[0-9]{4} ?[0-9]{3}[A-Z]?"
+
+
+def spellings(pid):
+    """A roll parcel number as "0001001" and as the roll's "0001 001"."""
+    return pid, f"{pid[:4]} {pid[4:]}"
 
 
 def situs_agreement(current, seed):
@@ -247,7 +227,7 @@ def main(argv=None):
         "blocks": {"faces": len(blocks), "withPremium": sum("premium" in b for b in blocks.values())},
         "premium": region["premium"],
     }
-    report["pidScan"] = pid_scan(current.keys(), args.seed)
+    report["pidScan"] = pid_scan(OUT, ROOT, current.keys(), args.seed, spellings, SCAN_SHAPE)
 
     lo, tol = TARGETS["houses"]
     floor_target, floor_tol = TARGETS["floorPct"]

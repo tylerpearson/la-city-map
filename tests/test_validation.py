@@ -1,5 +1,8 @@
 """The helpers every county's validate.py shares (pipeline/validation.py)."""
+import importlib
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests import _path  # noqa: F401
 import validation
@@ -21,6 +24,58 @@ class Helpers(unittest.TestCase):
         self.assertEqual((got["candidates"], got["judged"], got["below"]), (0, 0, 0))
         self.assertEqual(len(got["histogram"]), 31)
         self.assertEqual(got["trough"], 0.5)
+
+
+class PidScan(unittest.TestCase):
+    SHAPE = r"[0-9]{3}-?[0-9]{3}-?[0-9]{3}"
+
+    def scan(self, files, pids=("123456789",)):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "build" / "xx"
+            out.mkdir(parents=True)
+            for name, text in files.items():
+                (out / name).write_text(text)
+            dashed = lambda p: (p, f"{p[:3]}-{p[3:6]}-{p[6:]}")
+            return validation.pid_scan(out, root, pids, 1, dashed, self.SHAPE, n=len(pids))
+
+    def test_finds_a_parcel_number_after_a_hyphen_or_space(self):
+        got = self.scan({"a.json": '{"slug": "apn-123-456-789"}', "b.txt": "parcel 123456789\n"})
+        self.assertEqual(got["hits"], [{"file": "build/xx/a.json", "count": 1},
+                                       {"file": "build/xx/b.txt", "count": 1}])
+
+    def test_a_bare_json_number_is_a_coincidence(self):
+        got = self.scan({"a.json": '{"tax": 123456789, "v": [123456789]}'})
+        self.assertEqual((got["hits"], got["numericCoincidences"]), ([], 2))
+
+    def test_a_dashed_spelling_as_text_is_a_hit(self):
+        got = self.scan({"a.json": '["123-456-789"]'})
+        self.assertEqual(got["hits"], [{"file": "build/xx/a.json", "count": 1}])
+
+    def test_a_longer_number_or_decimal_or_other_parcel_is_not_a_hit(self):
+        got = self.scan({"a.json": '{"x": 1234567890, "y": 0.123456789, "z": "h123456789", "w": "987654321"}'})
+        self.assertEqual((got["hits"], got["numericCoincidences"]), ([], 0))
+
+    def test_skips_validation_json(self):
+        got = self.scan({"validation.json": "123-456-789", "a.json": "{}"})
+        self.assertEqual((got["files"], got["hits"]), (1, []))
+
+
+class CountySpellings(unittest.TestCase):
+    """Each county's scan shape matches every spelling it searches for; one it could not match
+    would never be found."""
+    PIDS = {"cc": "257322013", "sd": "1234567890", "sf": "0001001", "sj": "12345678", "son": "001-011-004"}
+
+    def test_each_spelling_fits_the_scan_shape(self):
+        for county, pid in self.PIDS.items():
+            mod = importlib.import_module(f"counties.{county}.validate")
+            if county == "son":
+                spellings = mod.spellings_of({pid: {"Asmt": "001011004000"}})
+            else:
+                spellings = mod.spellings
+            for form in spellings(pid):
+                with self.subTest(county=county, form=form):
+                    self.assertRegex(form, rf"^(?:{mod.SCAN_SHAPE})$")
 
 
 if __name__ == "__main__":

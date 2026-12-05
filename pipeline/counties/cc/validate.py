@@ -27,8 +27,6 @@ import argparse
 import dataclasses
 import json
 import math
-import random
-import re
 import statistics
 import sys
 import zlib
@@ -40,7 +38,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import parcels as parcel_records  # noqa: E402
 import shapes  # noqa: E402
 import stage  # noqa: E402
-from validation import deciles, non_market_ratios, pct, read_ndjson  # noqa: E402
+from validation import deciles, non_market_ratios, pct, pid_scan, read_ndjson  # noqa: E402
 import summaries  # noqa: E402
 from counties.cc import adapter, base_year, config, deeds, sources, tra  # noqa: E402
 
@@ -302,31 +300,12 @@ def acs_check(records, rows):
             "tractMeanDiff": round(statistics.fmean(a - b for a, b in pairs), 1) if pairs else None}
 
 
-def pid_scan(pids, seed):
-    """Search every file under data/build/cc/ for 1,000 random parcel numbers ("257322013") and
-    their dashed form ("257-322-013") as whole tokens. A match that is a bare JSON number (a value
-    that happens to equal a parcel number) is a coincidence, counted apart."""
-    sample = random.Random(seed).sample(sorted(pids), 1000)
-    forms = {p for pid in sample for p in (pid, f"{pid[:3]}-{pid[3:6]}-{pid[6:]}")}
-    token = re.compile(r"(?<![0-9A-Za-z.])[0-9]{3}-?[0-9]{3}-?[0-9]{3}(?![0-9A-Za-z])")
-    hits, numeric, files = [], 0, 0
-    for path in sorted(OUT.rglob("*")):
-        if not path.is_file() or path.name == "validation.json":
-            continue
-        files += 1
-        text = path.read_text(errors="replace")
-        found = 0
-        for m in token.finditer(text):
-            if m.group() not in forms:
-                continue
-            before, after = text[m.start() - 1: m.start()], text[m.end(): m.end() + 1]
-            if before in ":,[" and after in ",]}" and "-" not in m.group():
-                numeric += 1
-            else:
-                found += 1
-        if found:
-            hits.append({"file": str(path.relative_to(ROOT)), "count": found})
-    return {"sampled": len(sample), "files": files, "hits": hits, "numericCoincidences": numeric}
+SCAN_SHAPE = CFG.pid_shape
+
+
+def spellings(apn):
+    """An APN as the roll writes it ("257322013") and dashed ("257-322-013")."""
+    return apn, f"{apn[:3]}-{apn[3:6]}-{apn[6:]}"
 
 
 def main(argv=None):
@@ -420,7 +399,7 @@ def main(argv=None):
         "gapRange": gap_range(records, est, CFG),
         "idsAsApns": ids_as_apns(with_shape, set(inputs.rows)),
     }
-    report["pidScan"] = pid_scan(inputs.rows.keys(), args.seed)
+    report["pidScan"] = pid_scan(OUT, ROOT, inputs.rows.keys(), args.seed, spellings, SCAN_SHAPE)
 
     checks = {
         "deedSharePct": report["baseYear"]["deedSharePct"] >= TARGETS["deedSharePct"],

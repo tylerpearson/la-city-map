@@ -24,8 +24,6 @@ Exit 1 when a target is missed (the report still lists every figure).
 """
 import argparse
 import json
-import random
-import re
 import statistics
 import sys
 from collections import Counter
@@ -36,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
-from validation import deciles, non_market_ratios, pct, read_ndjson  # noqa: E402
+from validation import deciles, non_market_ratios, pct, pid_scan, read_ndjson  # noqa: E402
 from counties.son import adapter, base_year, config, rates  # noqa: E402
 
 CFG = config.COUNTY
@@ -187,35 +185,14 @@ def assessed_level(records, inputs):
     return out
 
 
-def pid_scan(rows, seed):
-    """Search every file under data/build/son/ for 1,000 random APNs in each spelling the layer has
-    ("001-011-004", "001011004", the assessment "001011004000") as whole tokens. A hit that is a bare
-    JSON number is a coincidence (a value that happens to equal the digits), counted apart."""
-    sample = random.Random(seed).sample(sorted(rows), 1000)
-    forms = set()
-    for apn in sample:
-        digits = apn.replace("-", "")
-        forms |= {apn, digits, (rows[apn].get("Asmt") or "").strip()}
-    forms.discard("")
-    token = re.compile(r"(?<![0-9A-Za-z.\-])[0-9]{3}-?[0-9]{3}-?[0-9]{3}(?:[0-9]{3})?(?![0-9A-Za-z\-])")
-    hits, numeric, files = [], 0, 0
-    for path in sorted(OUT.rglob("*")):
-        if not path.is_file() or path.name == "validation.json":
-            continue
-        files += 1
-        text = path.read_text(errors="replace")
-        found = 0
-        for m in token.finditer(text):
-            if m.group() not in forms:
-                continue
-            before, after = text[m.start() - 1: m.start()], text[m.end(): m.end() + 1]
-            if before in ":,[" and after in ",]}" and "-" not in m.group():
-                numeric += 1
-            else:
-                found += 1
-        if found:
-            hits.append({"file": str(path.relative_to(ROOT)), "count": found})
-    return {"sampled": len(sample), "files": files, "hits": hits, "numericCoincidences": numeric}
+# The assessment number ("001011004000") is the APN's 9 digits and 3 more.
+SCAN_SHAPE = r"[0-9]{3}-?[0-9]{3}-?[0-9]{3}(?:[0-9]{3})?"
+
+
+def spellings_of(rows):
+    """Each spelling of an APN the layer has: "001-011-004", "001011004" and its assessment
+    "001011004000"."""
+    return lambda apn: (apn, apn.replace("-", ""), (rows[apn].get("Asmt") or "").strip())
 
 
 def bucket_of(by):
@@ -331,7 +308,7 @@ def main(argv=None):
         "blocks": {"faces": len(blocks), "withPremium": sum("premium" in b for b in blocks.values())},
         "premium": region["premium"],
     }
-    report["pidScan"] = pid_scan(rows, args.seed)
+    report["pidScan"] = pid_scan(OUT, ROOT, rows, args.seed, spellings_of(rows), SCAN_SHAPE)
 
     lo, tol = TARGETS["houses"]
     by = report["baseYear"]

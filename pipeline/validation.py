@@ -1,7 +1,9 @@
-"""Helpers every county's validate.py shares: percentages, deciles, reading a stage's ndjson, and
-the non-market sale histogram. What a county checks, and against which published figures, stays
+"""Helpers every county's validate.py shares: percentages, deciles, reading a stage's ndjson, the
+non-market sale histogram and the scan of a stage's outputs for parcel numbers. What a county checks, and against which published figures, stays
 in its own counties/<id>/validate.py."""
 import json
+import random
+import re
 import statistics
 from collections import Counter
 
@@ -49,3 +51,47 @@ def non_market_ratios(records, cfg):
     return {"candidates": len(candidates), "judged": len(ratios),
             "below": sum(r < cfg.non_market_share for r in ratios), "share": cfg.non_market_share,
             "histogram": bins, "trough": trough["from"]}
+
+
+# A parcel number stands alone when no letter, digit or "." (a decimal, a hash) touches it. A "-"
+# or " " before it does not hide it: "apn-123-456-789" leaks 123-456-789.
+_BEFORE, _AFTER = r"(?<![0-9A-Za-z.])", r"(?![0-9A-Za-z])"
+
+
+def _json_number(text, start, end):
+    """Whether text[start:end] sits where a JSON array or object holds a value: after ":", "," or
+    "[" and before ",", "]" or "}", whitespace aside."""
+    i, j = start - 1, end
+    while i >= 0 and text[i].isspace():
+        i -= 1
+    while j < len(text) and text[j].isspace():
+        j += 1
+    return i >= 0 and j < len(text) and text[i] in ":,[" and text[j] in ",]}"
+
+
+def pid_scan(out_dir, root, pids, seed, spellings, shape, n=1000):
+    """Search every file under `out_dir` but validation.json for `n` of `pids`, drawn with `seed`,
+    as whole tokens of `shape` (a regex, no anchors) in every one of `spellings(pid)`. A match
+    that is a bare JSON number (a value that happens to equal a parcel number's digits) is a
+    coincidence, counted apart; a leaked parcel number would be text. Files are named relative to
+    `root`."""
+    sample = random.Random(seed).sample(sorted(pids), n)
+    forms = {f for pid in sample for f in spellings(pid)} - {""}
+    token = re.compile(rf"{_BEFORE}(?:{shape}){_AFTER}")
+    hits, numeric, files = [], 0, 0
+    for path in sorted(out_dir.rglob("*")):
+        if not path.is_file() or path.name == "validation.json":
+            continue
+        files += 1
+        text = path.read_text(errors="replace")
+        found = 0
+        for m in token.finditer(text):
+            if m.group() not in forms:
+                continue
+            if m.group().isdigit() and _json_number(text, m.start(), m.end()):
+                numeric += 1
+            else:
+                found += 1
+        if found:
+            hits.append({"file": str(path.relative_to(root)), "count": found})
+    return {"sampled": len(sample), "files": files, "hits": hits, "numericCoincidences": numeric}
