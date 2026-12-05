@@ -1,0 +1,12 @@
+{
+  "stops": [
+    { "block": "lincoln-ave-4800-odd-91710",
+      "line": "Two houses here still pay tax on their 1975 values, beside same-size houses paying ten times more." },
+    { "block": "robinhood-ln-800-odd-92373",
+      "line": "The two longest-held houses on this lane pay a small fraction of what recent buyers next door pay." },
+    { "block": "e-harvard-pl-900-odd-91764",
+      "line": "The biggest house on this block pays less tax than a newer buyer's house a third its size." },
+    { "block": "hercules-st-14100-even-92345",
+      "line": "Nearly every house on this new street was first assessed in the last few years, so neighbors pay about the same tax." }
+  ]
+}
