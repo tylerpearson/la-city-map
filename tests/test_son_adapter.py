@@ -99,9 +99,29 @@ class Mapping(unittest.TestCase):
         self.assertFalse(rec(row(UseCode="0023")).house_use)
         self.assertTrue(rec(row(UseCode="0051")).house_use)
 
+    def test_unpriced_transfers(self):
+        a = row(SaleRecordingDate=JUL_2020, SaleSalesPrice=0, SaleTranserType="fv", SaleMultiParcel=0)
+        self.assertEqual(adapter.sales(a), [base_year.Sale(sources.day(JUL_2020), 0, "FV", False)])
+        self.assertEqual((rec(a).base_year, rec(a).market_reset), (None, False))  # not "1988 or earlier"
+
+    def test_prop8_keeps_the_sale_year(self):
+        price = round(500000 / base_year.trend(2016, 2026) / 0.4)  # the roll is 0.4x the price
+        sold = dict(SaleRecordingDate=JAN_2016, SaleSalesPrice=price, SaleTranserType="FV", SaleMultiParcel=0)
+        self.assertIsNone(rec(row(**sold)).base_year)
+        self.assertEqual(rec(row(**sold, TaxabilityFull="870")).base_year, 2016)
+
     def test_units_and_exemptions(self):
         self.assertEqual(rec(row(BuildingSecondaryUnitCount=1)).units, 2)
-        self.assertTrue(rec(row(Value601ExemptionOther=5000)).re_exempt)
+        veteran = rec(row(Value601ExemptionOther=180671, Value601NetValue=312329, Value601ExemptionCodeOther="E06"))
+        self.assertTrue(veteran.re_exempt)
+        self.assertIsNone(parcels.exempt_state(veteran))  # partly exempt: taxed on what is left
+        self.assertTrue(parcels.is_comparable_house(veteran))
+        full = rec(row(Value601ExemptionOther=493000, Value601NetValue=0, Value601ExemptionCodeOther="E79"))
+        self.assertIs(parcels.exempt_state(full), parcels.EXEMPT)
+        unknown = rec(row(Value601ExemptionCodeOther="E08"))  # a code with no amount
+        self.assertTrue(unknown.exempt_unknown)
+        self.assertEqual(parcels.exempt_state(unknown), parcels.MAY_BE_EXEMPT)
+        self.assertFalse(rec().exempt_unknown)
         self.assertFalse(rec(row(TaxabilityFull="023")).taxable)
         common = rec(row(TaxabilityFull="072", UseCode="0080", Value601Land=0, Value601Structure=0,
                          Value601NetValue=0, Value601ExemptionHomeowner=0))

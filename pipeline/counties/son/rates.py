@@ -19,6 +19,11 @@ VALUE_BASE = "7"   # the book's value base for every levy: net of all exemptions
 TOLERANCE = 5e-7   # the book prints six decimals
 
 
+def is_levy(line):
+    """A levy line: area, tax code, value base, bill rate, description."""
+    return AREA.fullmatch(line[0]) is not None and len(line) >= 5 and RATE.fullmatch(line[3]) is not None
+
+
 def parse(pages):
     """(totals {area: percent}, levy sums {area: percent}, the book's own area count, tax years)."""
     totals, sums, count, years = {}, {}, None, set()
@@ -36,7 +41,7 @@ def parse(pages):
                 if base != VALUE_BASE:
                     raise SystemExit(f"rate book: {area} total has value base {base}, expected {VALUE_BASE}")
                 totals[area] = float(rate)
-            elif AREA.fullmatch(head) and len(line) >= 5 and RATE.fullmatch(line[3]):
+            elif is_levy(line):
                 if line[2] != VALUE_BASE:
                     raise SystemExit(f"rate book: {head} levy {line[1]} has value base {line[2]}, expected {VALUE_BASE}")
                 sums[head] = sums.get(head, 0.0) + float(line[3])
@@ -56,3 +61,17 @@ def load(path, tax_year):
         raise SystemExit(f"{path.name}: {len(off)} areas whose levies don't add up (e.g. {off[:5]}); "
                          f"{with_rate} areas with a rate, the book says {count}")
     return {a.replace("-", ""): round(r / 100, 8) for a, r in totals.items() if r > 0}
+
+
+def levy_areas(pages):
+    """{tax code: set of six-digit areas that levy it}, from the book's pages."""
+    out = {}
+    for page in pages:
+        for line in page:
+            if is_levy(line):
+                out.setdefault(line[1], set()).add(line[0].replace("-", ""))
+    return out
+
+
+def load_levy_areas(path):
+    return levy_areas(pdf.pages(path.read_bytes()))

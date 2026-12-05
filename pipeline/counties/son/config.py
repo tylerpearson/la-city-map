@@ -76,6 +76,11 @@ CI_CODES = ("00", "01", "02", "03")  # the first two digits of a Commercial UseC
 # parcels that share it, so it is drawn as taxable with no tax of its own, not as exempt.
 NON_TAXABLE = frozenset({"002", "003", "013", "023", "033", "053", "603"})
 
+# TaxabilityFull codes of a value reduced below its trended base value: a Prop 8 decline in value
+# (800-881) or a disaster or calamity (080, 081). The base year stands; the roll is under the price
+# that set it.
+REDUCED = frozenset({"080", "081", "800", "801", "812", "820", "850", "870", "871", "880", "881"})
+
 # ---------- areas ----------
 
 # The nine incorporated cities. A parcel's place is its situs community (SitusFormatted2, "GUERNEVILLE*
@@ -109,9 +114,12 @@ COUNTY = CountyConfig(
     latitude=38.45,
     id_base=ID_BASE["son"],
     buckets=BUCKETS,
-    # A 2024+ base year under this share of the median $/sq ft of its COMPS_K nearest sales wasn't
-    # set by a sale at market. See validation.json "nonMarket" for Sonoma's histogram of that ratio.
-    non_market_share=0.25,
+    # A 2024+ base year under this share of the median $/sq ft of its nearest sales (or under
+    # non_market_hox_share with the homeowner's exemption) wasn't set by a sale at market: the
+    # method page's rule. Sonoma's recent base years are fit sales already, so it drops few (19 of
+    # about 6,840 on the 2026 roll; validation.json "nonMarket" has the histogram).
+    non_market_share=0.4,
+    non_market_hox_share=0.6,
     census=CensusSource(state="06", county="097",
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),

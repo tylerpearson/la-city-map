@@ -1,7 +1,7 @@
 {
   "stops": [
     { "block": "sherbrook-dr-3800-even-95404",
-      "line": "One house here has not been reassessed in decades and pays a fraction of what its newest neighbors pay." },
+      "line": "Three houses here have not been reassessed since the eighties and pay a fraction of what their newest neighbors pay." },
     { "block": "caldwell-st-100-even-95425",
       "line": "The largest house on this block pays less tax than a newer buyer's house half its size." },
     { "block": "ramona-ln-1200-even-94954",
@@ -9,8 +9,8 @@
     { "block": "greens-dr-400-even-95448",
       "line": "The three newest buyers on this block pay more tax than all their neighbors combined." },
     { "block": "helene-ct-900-even-94928",
-      "line": "Most houses here have not been reassessed since the late eighties, so the block pays a fraction of new-buyer tax." },
+      "line": "Most houses here have not been reassessed since the eighties, so the block pays a fraction of new-buyer tax." },
     { "block": "soleil-way-2100-odd-95403",
-      "line": "Every house here was built and assessed within the last decade, and the block pays about what new buyers would." }
+      "line": "Every house here was built in the last decade, and the block pays a little more than new buyers would." }
   ]
 }
