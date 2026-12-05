@@ -50,6 +50,25 @@ def is_comparable_house(rec, burned=False):
             and (rec.units or 1) <= 1 and not burned)
 
 
+def shown_year(rec):
+    """The year a parcel shows as "Tax set in": its land's base year, or its improvements' when
+    they are later and carry at least half the assessed value (a rebuild, a major addition)."""
+    land_year, imp_year = rec.base_year, rec.imp_base_year
+    if land_year is None or imp_year is None or imp_year <= land_year:
+        return land_year
+    return imp_year if rec.imp >= rec.land else land_year
+
+
+def held_year(rec):
+    """The base year of the assessed value as a whole: the land's and improvements' base years
+    weighted by their values, rounded. The long-held and year-bucket tests use it, so a 1975 lot
+    under a 2019 house is not long-held, and a small 2019 addition doesn't make a 1975 house new."""
+    land_year, imp_year = rec.base_year, rec.imp_base_year
+    if land_year is None or imp_year is None or rec.land + rec.imp <= 0:
+        return land_year
+    return round((rec.land * land_year + rec.imp * imp_year) / (rec.land + rec.imp))
+
+
 def remodeled(rec):
     return rec.yb is not None and rec.eff_yb is not None and rec.eff_yb > rec.yb + 10
 
@@ -105,6 +124,7 @@ class Parcel:
     assessed: int = 0                  # land + improvements, before exemptions
     comp_sqft: float | None = None     # median sq ft of the sales that priced it
     comp_count: int | None = None      # how many sales priced it
+    held_year: int | None = None       # held_year(rec): what long-held and year buckets test
     area: str | None = None            # the county's area name at the center; never in props or tiles
     street: str = ""                   # street_name(rec); never in props or tiles
 
@@ -123,7 +143,7 @@ def from_record(rec, cfg, perimeters=None, center=None):
     unknown = exempt == MAY_BE_EXEMPT
     tax = None if unknown else round(rec.net_taxable * rec.rate)
     # `tv` is the taxable value the rate is applied to, so tv × rate is tax. Not a tile prop.
-    props = {"kind": kind_of(rec, burn), "addr": address(rec), "by": rec.base_year, "tax": tax,
+    props = {"kind": kind_of(rec, burn), "addr": address(rec), "by": shown_year(rec), "tax": tax,
              "tv": None if unknown else rec.net_taxable, "sqft": sqft,
              "yb": None if burn else rec.yb,
              "bd": None if burn else rec.beds, "ba": None if burn else rec.baths}
@@ -145,13 +165,16 @@ def from_record(rec, cfg, perimeters=None, center=None):
             props["blk"] = key
     if props["kind"] == "h":
         props["remod"] = remodeled(rec)
-        if props["by"] and props["by"] >= cfg.recent_sale_from and rec.market_reset:
+        # A change of ownership sets the land's base year; a rebuild's later improvement year is
+        # no sale.
+        if rec.base_year and rec.base_year >= cfg.recent_sale_from and rec.market_reset:
             sale_ppsf = assessed / sqft
     return Parcel(
         pid=rec.pid, props=props, rate=rec.rate,
         sort_key=(rec.street, rec.house_no or 0, rec.pid),
         house_no=rec.house_no, city=rec.city,
         center=center, sale_ppsf=sale_ppsf, assessed=assessed, street=street_name(rec),
+        held_year=held_year(rec),
     )
 
 

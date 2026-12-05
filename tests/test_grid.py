@@ -9,8 +9,11 @@ from counties.la.config import COUNTY as LA
 ONE = (grid.Grid(1.0, 1.0, 6, 7),)
 
 
-def parcel(**props):
-    return SimpleNamespace(center=(0.5, 0.5), props={"kind": "h", "by": None, **props})
+def parcel(held_year=None, **props):
+    """A parcel whose held year is its `by` unless given."""
+    props = {"kind": "h", "by": None, **props}
+    return SimpleNamespace(center=(0.5, 0.5), props=props,
+                           held_year=props["by"] if held_year is None else held_year)
 
 
 def summary(parcels):
@@ -55,8 +58,16 @@ class Burned(unittest.TestCase):
 class Pre(unittest.TestCase):
     def test_counts_years_before_pre_year(self):
         parcels = [parcel(by=LA.pre_year - 1), parcel(by=LA.pre_year), parcel(by=1975),
-                   parcel(by=2020), parcel(by=1970, ex=True)]
+                   parcel(by=2020), parcel(by=1970, ex=True), parcel(by=1975, ex="may")]
         self.assertEqual(summary(parcels)["pre"], 50)
+
+    def test_held_year_not_shown_year(self):
+        # A 1975 lot under a house built in 2019: shown 2019, held since about 2016.
+        rebuilt = parcel(by=2019, held_year=2016)
+        old_lot = parcel(by=1975, held_year=1992)  # a 1975 house with a large 2005 addition
+        out = summary([rebuilt, old_lot, parcel(by=1980)])
+        self.assertEqual(out["pre"], 33)
+        self.assertEqual(out["by"], 1992)
 
 
 if __name__ == "__main__":

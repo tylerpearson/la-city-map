@@ -221,6 +221,35 @@ class RecordRules(unittest.TestCase):
         r = dataclasses.replace(r, market_reset=False)
         self.assertIsNone(parcels.from_record(r, LA).sale_ppsf)
 
+    def test_rebuild_shows_its_improvement_year(self):
+        # Land from 1975, a house built in 2019 that carries most of the value.
+        r = dataclasses.replace(rec(house(Roll_LandBaseYear="1975", Roll_LandValue=94000, Roll_ImpValue=2_340_000)),
+                                imp_base_year=2019)
+        p = parcels.from_record(r, LA)
+        self.assertEqual(p.props["by"], 2019)
+        self.assertEqual(p.held_year, round((94000 * 1975 + 2_340_000 * 2019) / 2_434_000))
+
+    def test_small_addition_keeps_the_land_year(self):
+        r = dataclasses.replace(rec(house(Roll_LandBaseYear="1975", Roll_LandValue=500000, Roll_ImpValue=400000)),
+                                imp_base_year=2010)
+        p = parcels.from_record(r, LA)
+        self.assertEqual(p.props["by"], 1975)
+        self.assertEqual(p.held_year, 1991)  # (500k × 1975 + 400k × 2010) / 900k ≈ 1990.6
+
+    def test_without_improvement_year_both_are_the_land_year(self):
+        r = rec(house(Roll_LandBaseYear="1980", Roll_LandValue=500000))
+        self.assertEqual((parcels.shown_year(r), parcels.held_year(r)), (1980, 1980))
+        r = dataclasses.replace(r, imp_base_year=1970)  # an earlier improvement year never shows
+        self.assertEqual(parcels.shown_year(r), 1980)
+
+    def test_rebuild_is_no_sale(self):
+        # A recent improvement year on old land is a rebuild, not a sale at market: no comp.
+        r = dataclasses.replace(rec(house(Roll_LandBaseYear="1980", Roll_LandValue=100000, Roll_ImpValue=900000)),
+                                imp_base_year=LA.recent_sale_from + 1)
+        p = parcels.from_record(r, LA)
+        self.assertEqual(p.props["by"], LA.recent_sale_from + 1)
+        self.assertIsNone(p.sale_ppsf)
+
     def test_tile_props_end_in_region(self):
         props = parcels.tile_props(from_row(house()).props, "la")
         self.assertEqual(list(props)[-1], "rg")

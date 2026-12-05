@@ -1,4 +1,5 @@
-"""The State Board of Equalization's inflation factors, one statewide table for every county.
+"""The State Board of Equalization's inflation factors, one statewide table for every county, and
+the base-year convention every county's roll follows.
 
 Prop 13 (Revenue and Taxation Code 51(a)(1)(C)) lets a base value rise each roll by the California
 CPI change, at most 2%. FACTORS[Y] is the factor of roll Y, the one whose lien date is 1 January Y
@@ -24,6 +25,14 @@ FACTORS = {
 }
 PROP13_BASE = 1975      # every base value starts no earlier: the 1975-76 roll
 FIRST, LAST = min(FACTORS), max(FACTORS)
+
+
+def base_year_of(date):
+    """The base year a change of ownership on `date` (anything with .year and .month) gets, as
+    county rolls record it: the year in which its fiscal year (July to June) ends. A sale from July
+    to December counts toward the next year: August 2025 is 2026, March 2025 is 2025. Every
+    region's published year follows it, so one sale reads one year everywhere."""
+    return date.year + (date.month >= 7)
 
 
 def growth(first, last):

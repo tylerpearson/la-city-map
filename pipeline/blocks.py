@@ -35,11 +35,11 @@ def house_record(props):
 
 def premium(parcels, cfg):
     """{"new": median tax per sq ft of houses bought at market since cfg.recent_sale_from,
-    "old": that of houses with tax set before cfg.pre_year}, each to the cent, or None with
-    too few of either or an old median of 0."""
+    "old": that of houses held since before cfg.pre_year (parcels.held_year)}, each to the cent, or
+    None with too few of either or an old median of 0."""
     new = [p.props["tpsf"] for p in parcels if p.sale_ppsf is not None and "tpsf" in p.props]
     old = [p.props["tpsf"] for p in parcels
-           if (p.props.get("by") or 9999) < cfg.pre_year and "tpsf" in p.props]
+           if p.held_year is not None and p.held_year < cfg.pre_year and "tpsf" in p.props]
     if len(new) < NEWCOMER_MIN or len(old) < LONGTIME_MIN or statistics.median(old) <= 0:
         return None
     return {"new": round(statistics.median(new), 2), "old": round(statistics.median(old), 2)}

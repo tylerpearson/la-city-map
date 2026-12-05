@@ -1,5 +1,6 @@
 """The statewide BOE inflation factor table (pipeline/boe.py) every county trends values by."""
 import unittest
+from datetime import date
 
 from tests import _path  # noqa: F401
 import boe
@@ -21,6 +22,12 @@ class Table(unittest.TestCase):
 
 
 class Trend(unittest.TestCase):
+    def test_base_year_of_counts_july_to_december_toward_the_next_year(self):
+        self.assertEqual(boe.base_year_of(date(2025, 3, 14)), 2025)
+        self.assertEqual(boe.base_year_of(date(2025, 6, 30)), 2025)
+        self.assertEqual(boe.base_year_of(date(2025, 7, 1)), 2026)
+        self.assertEqual(boe.base_year_of(date(2025, 12, 31)), 2026)
+
     def test_growth(self):
         self.assertEqual(boe.growth(2027, 2026), 1)
         self.assertEqual(boe.growth(2026, 2026), 1.02)

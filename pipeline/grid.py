@@ -37,9 +37,11 @@ class _Cell:
     def __init__(self):
         self.gaps, self.shares, self.years, self.tpsfs, self.n, self.burned = [], [], [], [], 0, 0
 
-    def add(self, props):
+    def add(self, parcel):
         """Count the parcel; a burned lot (fire.py) counts in nothing else, so a cell's measures
-        describe its standing parcels, as the parcels themselves do when zoomed in."""
+        describe its standing parcels, as the parcels themselves do when zoomed in. Years are held
+        years (parcels.held_year), over parcels that are not or may not be exempt."""
+        props = parcel.props
         self.n += 1
         if "burned" in props:
             self.burned += 1
@@ -48,8 +50,8 @@ class _Cell:
             self.gaps.append(props["gap"])
         if props["kind"] == "h" and "share" in props:
             self.shares.append(props["share"])
-        if props["by"] is not None and not props.get("ex"):
-            self.years.append(props["by"])
+        if parcel.held_year is not None and not props.get("ex"):
+            self.years.append(parcel.held_year)
         if "tpsf" in props:
             self.tpsfs.append(props["tpsf"])
 
@@ -63,7 +65,7 @@ def cell_features(parcels, cfg, grids=GRIDS):
             continue
         lon, lat = p.center
         for grid, grid_cells in zip(grids, cells):
-            grid_cells[(math.floor(lon / grid.lon_step), math.floor(lat / grid.lat_step))].add(p.props)
+            grid_cells[(math.floor(lon / grid.lon_step), math.floor(lat / grid.lat_step))].add(p)
     for grid, grid_cells in zip(grids, cells):
         zooms = {"minzoom": grid.minzoom, "maxzoom": grid.maxzoom}
         for (x, y), cell in sorted(grid_cells.items()):

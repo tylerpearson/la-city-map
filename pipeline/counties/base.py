@@ -40,6 +40,12 @@ class CountyConfig:
 
 @dataclass(frozen=True, slots=True)
 class RollRecord:
+    """One roll row as raw facts. Whether a parcel is exempt, which year it shows and whether it
+    is a comparable house are the shared code's to derive (parcels.py), never the adapter's.
+
+    Base years follow the roll-year convention county rolls record: a change of ownership from
+    July to December counts toward the next roll year (boe.base_year_of). An adapter that dates a
+    base year from a calendar sale date converts it with boe.base_year_of."""
     pid: str                   # AIN / SF parcel number; never in outputs
     roll_year: int | None
     use_group: str             # "sfr" | "condo" | "res_income" | "ci" | "other"
@@ -59,7 +65,9 @@ class RollRecord:
     eff_yb: int | None
     beds: object               # passed through untouched
     baths: object
-    base_year: int | None      # SF: the estimate, already max(by, year_floor)
+    # The land's base year (SF: the estimate, already max(by, year_floor)); None when unknown,
+    # never 0. A change of ownership sets it, so it decides market_reset and the comps.
+    base_year: int | None
     market_reset: bool         # a base year >= recent_sale_from can be a full-interest sale at market (LA: always True)
     house_no: int | None
     fraction: str              # situs strings as the roll has them; None -> ""
@@ -74,6 +82,9 @@ class RollRecord:
     # gives no amount: an institutional use (SD 7xx), an exemption code with no value. Its tax is
     # unknown: it shows "may be exempt" with no tax (parcels.exempt_state).
     exempt_unknown: bool = False
+    # The improvements' own base year when the roll gives one apart from the land's (LA
+    # Roll_ImpBaseYear): a rebuild or major addition. None when the roll has none.
+    imp_base_year: int | None = None
 
 
 class AreaIndex(Protocol):

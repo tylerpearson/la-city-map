@@ -246,7 +246,6 @@ def run_stage(county, bbox=None, store=None):
             entries += 1
     log(start, f"search: {entries:,} addresses")
 
-    records = [p.props for p in ordered]
     house_parcels = [p for p in ordered if p.props["kind"] == "h"]
     houses = [p.props for p in house_parcels]
     region = {"id": cfg.id, "name": cfg.name,
@@ -258,8 +257,8 @@ def run_stage(county, bbox=None, store=None):
               "premium": block_files.premium(house_parcels, cfg),
               "breakdown": summaries.breakdown(houses),
               "quality": {"nonMarket": market.non_market, **{k: flags[k] for k in quality.REASONS}},
-              "billByYear": summaries.bill_by_bucket(houses, cfg.buckets),
-              "byKind": summaries.by_kind(records, cfg),
+              "billByYear": summaries.bill_by_bucket(house_parcels, cfg.buckets),
+              "byKind": summaries.by_kind(ordered, cfg),
               "tpsfCap": summaries.tpsf_cap(tpsf),
               "areas": dict(Counter(p.area for p in ordered if p.area))}
     (out_dir / "region.json").write_text(json.dumps(region, indent=1))

@@ -1,4 +1,5 @@
-"""Area-level summaries the site's rail reads from meta.json."""
+"""Area-level summaries the site's rail reads from meta.json. Year buckets and the long-held share
+test each parcel's held_year (parcels.held_year), the base year of its value as a whole."""
 import statistics
 
 KINDS = {"h": "Houses", "a": "Apartments", "c": "Commercial"}
@@ -12,11 +13,12 @@ def bucket_of(year, buckets):
 
 
 def bill_by_bucket(houses, buckets):
-    """Median house bill and house count per base-year bucket (CountyConfig.buckets)."""
+    """Median house bill and house count per base-year bucket (CountyConfig.buckets), over house
+    Parcels."""
     groups = [[] for _ in buckets]
     for h in houses:
-        if h["by"] is not None:
-            groups[bucket_of(h["by"], buckets)].append(h["tax"])
+        if h.held_year is not None:
+            groups[bucket_of(h.held_year, buckets)].append(h.props["tax"])
     return {
         "labels": [b[0] for b in buckets],
         "ranges": [[b[1], b[2]] for b in buckets],
@@ -26,15 +28,17 @@ def bill_by_bucket(houses, buckets):
 
 
 def by_kind(parcels, cfg):
-    """Per property kind: parcel count, share locked in before cfg.pre_year, and total tax."""
+    """Per property kind, over Parcels that are not or may not be exempt: parcel count, share
+    locked in before cfg.pre_year, and total tax."""
     out = {}
     for kind, label in KINDS.items():
-        group = [p for p in parcels if p["kind"] == kind and p["by"] is not None and not p.get("ex")]
+        group = [p for p in parcels
+                 if p.props["kind"] == kind and p.held_year is not None and not p.props.get("ex")]
         if not group:
             continue
-        old = sum(1 for p in group if p["by"] < cfg.pre_year)
+        old = sum(1 for p in group if p.held_year < cfg.pre_year)
         out[kind] = {"label": label, "count": len(group), "prePct": round(100 * old / len(group)),
-                     "tax": sum(p["tax"] for p in group)}
+                     "tax": sum(p.props["tax"] for p in group)}
     return out
 
 

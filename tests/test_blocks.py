@@ -13,7 +13,7 @@ def house(no, key=KEY, *, by=None, tpsf=None, sale_ppsf=None, area=None, addr=No
     props = {"addr": addr or f"{no} Elm St", "blk": key, "kind": "h", "tax": no, "by": by}
     if tpsf is not None:
         props["tpsf"] = tpsf
-    return SimpleNamespace(props=props, sale_ppsf=sale_ppsf, area=area, street="Elm St")
+    return SimpleNamespace(props=props, sale_ppsf=sale_ppsf, area=area, street="Elm St", held_year=by)
 
 
 def newcomer(no, tpsf):
@@ -44,7 +44,7 @@ class BlockFaces(unittest.TestCase):
 
     def test_burned_lots_count_toward_min_houses(self):
         burned = SimpleNamespace(props={"addr": "107 Elm St", "blk": KEY, "kind": "o", "tax": 900, "by": 1975,
-                                        "sqft": 0, "burned": "Eaton"}, sale_ppsf=None, area=None,
+                                        "sqft": 0, "burned": "Eaton"}, sale_ppsf=None, area=None, held_year=1975,
                                  street="Elm St")
         face = blocks.block_faces([house(n) for n in (101, 103, 105)] + [burned], LA)[KEY]
         self.assertEqual(len(face["houses"]), blocks.MIN_HOUSES)
@@ -53,7 +53,7 @@ class BlockFaces(unittest.TestCase):
 
     def test_direction_prefixed_key(self):
         key = "n-dianthus-st-200-odd-90266"
-        parcels = [SimpleNamespace(props={"addr": f"{n} N Dianthus St", "blk": key, "kind": "h"}, sale_ppsf=None,
+        parcels = [SimpleNamespace(props={"addr": f"{n} N Dianthus St", "blk": key, "kind": "h"}, sale_ppsf=None, held_year=None,
                                    area=None, street="N Dianthus St")
                    for n in (201, 203, 205, 207)]
         face = blocks.block_faces(parcels, LA)[key]
