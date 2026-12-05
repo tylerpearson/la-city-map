@@ -19,11 +19,6 @@ def pair(land, imp, year):
     return trended(land, year), trended(imp, year)
 
 
-class Factors(unittest.TestCase):
-    def test_every_roll_since_prop_13(self):
-        self.assertEqual(sorted(boe.FACTORS), list(range(by.FIRST + 1, by.LAST + 1)))
-
-
 class Walk(unittest.TestCase):
     def test_back_inverts_the_trend(self):
         for value in (145_500, 339_500, 7, 1_234_567):

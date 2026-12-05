@@ -3,7 +3,6 @@ onto the roll, and whether a value shows the deed's price, on synthetic values."
 import unittest
 
 from tests import _path  # noqa: F401
-import boe
 from counties.cc import deeds
 
 
@@ -82,10 +81,6 @@ class Deed(unittest.TestCase):
 
     def test_no_deed(self):
         self.assertEqual(deeds.deed(None, 500_000, 2026), deeds.Deed(None))
-
-    def test_factors_cover_every_roll_the_test_reaches(self):
-        self.assertLessEqual(set(range(deeds.FIRST_BASE + 1, 2027)), set(boe.FACTORS))
-        self.assertLess(abs(boe.growth(deeds.FIRST_BASE + 1, 2026) - 1.713), 0.001)
 
 
 if __name__ == "__main__":

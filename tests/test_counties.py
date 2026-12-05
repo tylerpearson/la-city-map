@@ -14,18 +14,13 @@ import counties
 import merge
 import search_index
 import stage
-from counties.base import CountyConfig, RollRecord
+from counties.base import RollRecord
 from counties.la import adapter as la
 from counties.la import fetch as la_fetch
 from counties.la.config import COUNTY as LA
 
 
 class Registry(unittest.TestCase):
-    def test_la(self):
-        county = counties.get("la")
-        self.assertIs(county.config, LA)
-        self.assertIn("roll", county.fetch_targets)
-
     def test_unknown_county(self):
         with self.assertRaises(SystemExit):
             counties.get("nyc")
@@ -36,15 +31,15 @@ class Registry(unittest.TestCase):
         self.assertEqual(counties.REGISTRY, config.REGIONS)
         self.assertEqual(set(counties.ID_BASE), set(counties.REGISTRY))
 
-    def test_config_of_reads_the_config_alone(self):
-        self.assertIs(counties.config_of("la"), LA)
-
-    def test_config_is_frozen(self):
-        with self.assertRaises(dataclasses.FrozenInstanceError):
-            LA.pre_year = 2000
-
-    def test_la_buckets_tile_every_year(self):
-        stage.check_config(LA)  # no SystemExit
+    def test_every_county_is_whole(self):
+        """Each county's adapter carries the config config_of() reads, named for its id, with its id
+        base from ID_BASE and buckets that tile every year."""
+        for cid in counties.REGISTRY:
+            with self.subTest(cid):
+                cfg = counties.config_of(cid)
+                self.assertIs(counties.get(cid).config, cfg)
+                self.assertEqual((cfg.id, cfg.id_base), (cid, counties.ID_BASE[cid]))
+                stage.check_config(cfg)
 
     def test_gapped_buckets_refused(self):
         with self.assertRaises(SystemExit):
@@ -105,11 +100,6 @@ PARCELS_2026 = {"la": 2_095_431, "sf": 154_174, "sd": 748_136, "sb": 837_988, "s
 
 
 class IdRanges(unittest.TestCase):
-    def test_every_county_reads_its_base_from_the_table(self):
-        for cid in counties.REGISTRY:
-            with self.subTest(cid):
-                self.assertEqual(counties.get(cid).config.id_base, counties.ID_BASE[cid])
-
     def test_every_county_has_a_count(self):
         self.assertEqual(set(PARCELS_2026), set(counties.REGISTRY))
 

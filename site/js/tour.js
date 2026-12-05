@@ -16,7 +16,7 @@ export function tourStep(stops, ref) {
   return { index, stop: stops[index], prev: stops[index - 1]?.block ?? null, next: stops[index + 1]?.block ?? null };
 }
 
-export const stepCount = (index, total) => `${index + 1} of ${total}`;
+const stepCount = (index, total) => `${index + 1} of ${total}`;
 
 // Draws the card into `root` and keeps it in step with store.region and store.block.
 // `stopsFor(regionId)` gives a region's stops. `onStep` runs when the reader follows one of the

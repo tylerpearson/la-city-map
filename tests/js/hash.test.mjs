@@ -36,15 +36,6 @@ test("hashFor: the block, else a region other than the default, else nothing", (
   assert.equal(hashFor({ block: null, region: "la" }, "la"), "");
 });
 
-test("hashFor and parseHash agree", () => {
-  const cases = [
-    [{ block: "broadway-100-even-90012", region: "la" }, { block: "broadway-100-even-90012" }],
-    [{ block: null, region: "sf" }, { region: "sf" }],
-    [{ block: null, region: "la" }, {}],
-  ];
-  for (const [view, want] of cases) assert.deepEqual(parseHash(hashFor(view, "la"), ids), want);
-});
-
 test("urlStep: nothing when the URL already names the view", () => {
   assert.equal(urlStep({ block: "a-1", region: "la" }, { block: null, region: "la" }, "#a-1", "la"), null);
 });

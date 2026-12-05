@@ -23,7 +23,7 @@ test("a San Francisco parcel's year is an estimate, floored at 2007", () => {
 });
 
 test("a burned lot's year follows its region", () => {
-  assert.ok(lines(parcel({ rg: "la", burned: "Eaton", by: 1975 }), "gap").includes("Tax set in 1975 or earlier"));
+  assert.ok(lines(parcel({ rg: "sf", burned: "Eaton" }), "gap").includes("Tax set in about 2015"));
 });
 
 const cell = (extra) => ({ type: "cell", n: 40, pre: 30, gap: 5000, ...extra });

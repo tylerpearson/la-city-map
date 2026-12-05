@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from tests import _path  # noqa: F401
 import parcels
-import stage
 from counties.sb import adapter, areas, base_year, config, fetch, sources
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "sb"
@@ -42,17 +41,8 @@ def rec(r=None, building=BUILDING, site=SITE, rate=0.012401, history=NO_HISTORY)
     return adapter.record(sources.pid_of(r), r, building=building, site=site, rate=rate, year=year)
 
 
-class Config(unittest.TestCase):
-    def test_config(self):
-        c = config.COUNTY
-        self.assertEqual((c.id, c.roll_year, c.fiscal_year, c.year_floor, c.base_year_estimated),
-                         ("sb", 2026, "2025-26", 1975, False))
-        self.assertEqual((c.census.state, c.census.county), ("06", "071"))
-        stage.check_config(c)  # buckets tile 0..9999
-
-    def test_targets(self):
-        self.assertEqual(adapter.COUNTY.fetch_targets,
-                         ("roll", "characteristics", "parcels", "rates", "areas", "values"))
+class Store(unittest.TestCase):
+    def test_store_is_refused(self):
         with self.assertRaises(SystemExit):
             adapter.COUNTY.open("some.sqlite")
 

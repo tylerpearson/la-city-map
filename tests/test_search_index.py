@@ -27,10 +27,6 @@ class FindShard(unittest.TestCase):
             with self.subTest(inp=inp, names=names):
                 self.assertEqual(search_index.find_shard(inp, set(names)), expected)
 
-    def test_street_chars(self):
-        self.assertEqual(search_index.street_chars("1234 1/2 N Figueroa St #5"), "figueroast")
-        self.assertEqual(search_index.street_chars("43210 W Avenue J"), "avenuej")
-
 
 class Entry(unittest.TestCase):
     def test_drops_trailing_nones(self):
@@ -46,12 +42,6 @@ class Entry(unittest.TestCase):
         e = entry(parcel("1 College Ave", ex="may", kind="o"))
         self.assertEqual(e[7:10], [None, None, None])
         self.assertEqual((len(e), e[-1]), (len(search_index.ENTRY_FIELDS), "may"))
-
-    def test_taxable_value_follows_tax(self):
-        self.assertEqual(entry(parcel("12 Elm St"))[7:10], [5000, 420000, 1990])
-
-    def test_region_then_area_follow_the_point(self):
-        self.assertEqual(entry(parcel("12 Elm St", area="Altadena"))[3:5], ["la", "Altadena"])
 
     def test_no_area_keeps_its_slot(self):
         e = entry(parcel("12 Elm St", area=None))

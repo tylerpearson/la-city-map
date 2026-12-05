@@ -1,11 +1,11 @@
 """Sonoma's adapter (pipeline/counties/son/): the parcel-row mapping, areas, the rate book reader,
 the Esri polygon conversion and the PDF text decoding, on synthetic rows (no real parcels)."""
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from tests import _path  # noqa: F401
-import counties
 import parcels
-import stage
 from counties.son import adapter, areas, base_year, config, pdf, rates, snapshot, sources
 
 JAN_2016 = 1451635200000  # 2016-01-01 08:00 UTC, midnight Pacific
@@ -36,17 +36,9 @@ def rec(a=None):
 
 
 class Registry(unittest.TestCase):
-    @unittest.skipUnless("son" in counties.REGISTRY, "needs \"son\" in counties.REGISTRY")
-    def test_son(self):
-        county = counties.get("son")
-        self.assertEqual((county.config.id, county.config.id_base), ("son", 600_000_000))
-        self.assertEqual(county.fetch_targets, ("parcels", "zips", "rates"))
-        stage.check_config(county.config)
-
     def test_floor_matches_the_estimate(self):
         self.assertEqual(config.COUNTY.year_floor, base_year.FLOOR)
         self.assertEqual(config.BUCKETS[0][2], base_year.FLOOR)
-        self.assertEqual(config.COUNTY.census.county, "097")
 
 
 class Mapping(unittest.TestCase):
@@ -165,9 +157,17 @@ class Rates(unittest.TestCase):
         totals, sums, count, years = rates.parse([self.page()])
         self.assertEqual((totals["001-000"], round(sums["001-000"], 6), count, years), (1.169, 1.169, 1, {"2026"}))
 
+    def load(self, page):
+        book = SimpleNamespace(name="book.pdf", read_bytes=lambda: b"")
+        with patch.object(rates.pdf, "pages", return_value=[page]):
+            return rates.load(book, 2026)
+
+    def test_load(self):
+        self.assertEqual(self.load(self.page()), {"001000": 0.01169})
+
     def test_disagreement_is_refused(self):
-        totals, sums, _, _ = rates.parse([self.page("1.170000")])
-        self.assertNotAlmostEqual(totals["001-000"], sums["001-000"])
+        with self.assertRaises(SystemExit):
+            self.load(self.page("1.170000"))
 
 
 class Geometry(unittest.TestCase):

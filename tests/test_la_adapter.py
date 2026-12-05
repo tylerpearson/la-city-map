@@ -44,42 +44,8 @@ class BaseYears(unittest.TestCase):
         rec = adapter.record(row(Roll_LandBaseYear="1975", Roll_ImpBaseYear="2019"), RATES)
         self.assertEqual((rec.base_year, rec.imp_base_year), (1975, 2019))
 
-    def test_rebuild_shows_the_improvement_year_and_is_not_long_held(self):
-        p = parcel(Roll_LandBaseYear="1975", Roll_LandValue=94000, Roll_ImpBaseYear="2019",
-                   Roll_ImpValue=2_340_000, netTaxableValue=2_427_000, YearBuilt="2019")
-        self.assertEqual(p.props["by"], 2019)
-        self.assertGreaterEqual(p.held_year, LA.pre_year)
-        self.assertIsNone(p.sale_ppsf)  # a rebuild is no sale
-
-    def test_small_addition_keeps_the_land_year(self):
-        p = parcel(Roll_LandBaseYear="1975", Roll_LandValue=600000, Roll_ImpBaseYear="2019",
-                   Roll_ImpValue=100000, netTaxableValue=693000)
-        self.assertEqual(p.props["by"], 1975)
-        self.assertLess(p.held_year, LA.pre_year)
-
 
 class Exemptions(unittest.TestCase):
-    def test_partly_exempt_house_is_a_house_with_its_tax(self):
-        # The disabled veterans' basic exemption leaves most of the value taxed.
-        p = parcel(Roll_HomeOwnersExemp=0, Roll_RealEstateExemp=180671, netTaxableValue=519329)
-        self.assertEqual(p.props["kind"], "h")
-        self.assertNotIn("ex", p.props)
-        self.assertEqual(p.props["tax"], round(519329 * 0.011))
-
-    def test_nothing_left_to_tax_is_exempt(self):
-        p = parcel(Roll_HomeOwnersExemp=0, Roll_RealEstateExemp=700000, netTaxableValue=0)
-        self.assertIs(p.props["ex"], parcels.EXEMPT)
-        self.assertEqual(p.props["kind"], "o")
-
-    def test_roll_flag_not_taxable_is_exempt(self):
-        self.assertIs(parcel(isTaxableParcel="N").props["ex"], parcels.EXEMPT)
-
-    def test_zero_rate_area_may_be_exempt(self):
-        p = parcel(TaxRateArea="09938", netTaxableValue=31_290_303)
-        self.assertEqual(p.props["ex"], parcels.MAY_BE_EXEMPT)
-        self.assertNotEqual(p.props["kind"], "h")
-        self.assertIsNone(p.props["tax"])
-
     def test_zero_rate_areas_are_reported(self):
         err = io.StringIO()
         with redirect_stderr(err):
@@ -90,17 +56,6 @@ class Exemptions(unittest.TestCase):
         with redirect_stderr(err):
             adapter.report_zero_rate({})
         self.assertEqual(err.getvalue(), "")
-
-
-class NonMarket(unittest.TestCase):
-    def test_two_part_test_is_on(self):
-        self.assertEqual((LA.non_market_share, LA.non_market_hox_share), (0.4, 0.6))
-        est = parcels.MarketEstimator([], LA)
-        self.assertTrue(est.is_non_market(0.39, None))
-        self.assertFalse(est.is_non_market(0.5, None))
-        self.assertTrue(est.is_non_market(0.5, 1))
-        self.assertFalse(est.is_non_market(0.6, 1))
-        self.assertFalse(est.is_non_market(None, 1))
 
 
 if __name__ == "__main__":

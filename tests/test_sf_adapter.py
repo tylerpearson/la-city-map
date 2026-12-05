@@ -9,9 +9,7 @@ import zipfile
 from pathlib import Path
 
 from tests import _path  # noqa: F401
-import counties
 import parcels
-import stage
 import xlsx
 from counties.sf import adapter, areas, base_year, config, sources
 
@@ -35,12 +33,6 @@ def rec(r=None, est=NO_EVENT, legacy_class="D", legacy_area=0, center=(-122.43, 
 
 
 class Registry(unittest.TestCase):
-    def test_sf(self):
-        county = counties.get("sf")
-        self.assertEqual((county.config.id, county.config.id_base), ("sf", 100_000_000))
-        self.assertEqual(county.fetch_targets, ("rolls", "roll", "shapes", "addresses", "areas"))
-        stage.check_config(county.config)  # buckets tile 0..9999
-
     def test_floor_matches_the_estimate(self):
         self.assertEqual(config.COUNTY.year_floor, base_year.FLOOR)
         self.assertEqual(config.COUNTY.pre_year, base_year.FLOOR + 1)

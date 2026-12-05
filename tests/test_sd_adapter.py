@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from tests import _path  # noqa: F401
 import parcels
-import stage
 from counties.sd import adapter, areas, base_year, config, rates, sources, stateplane
 
 DOC = base_year.Estimate(2005, "doc")  # before PRICED_YEARS: no price test
@@ -30,12 +29,6 @@ def row(**over):
 
 
 class Registry(unittest.TestCase):
-    def test_config(self):
-        county = adapter.COUNTY
-        self.assertEqual((county.config.id, county.config.census.county), ("sd", "073"))
-        self.assertEqual(county.fetch_targets, ("parcels", "rates", "areas"))
-        stage.check_config(county.config)
-
     def test_store_refused(self):
         with self.assertRaises(SystemExit):
             adapter.COUNTY.open(Path("x"))

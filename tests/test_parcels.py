@@ -214,6 +214,7 @@ class FromRow(unittest.TestCase):
         self.assertIn("hox", parcels.TILE_PROPS)
         self.assertIn("nq", parcels.TILE_PROPS)
         self.assertIn("share", parcels.TILE_PROPS)
+        self.assertIn("burned", parcels.TILE_PROPS)
         self.assertNotIn("tv", parcels.TILE_PROPS)  # in block house records and search only
 
 
@@ -364,9 +365,6 @@ class Burned(unittest.TestCase):
         est = parcels.MarketEstimator(lots, LA)
         self.assertEqual(est.count, 0)
 
-    def test_burned_is_a_tile_prop(self):
-        self.assertIn("burned", parcels.TILE_PROPS)
-
 
 def sale(i, ppsf=500.0, sqft=1000):
     center = (-118.2 + (i % 5) * 0.0005, 34.1 + (i // 5) * 0.0005)
@@ -382,9 +380,6 @@ def subject(by, sale_ppsf=None, assessed=300_000, tv=300_000):
 class Market(unittest.TestCase):
     def setUp(self):
         self.est = parcels.MarketEstimator([sale(i) for i in range(15)], LA)
-
-    def test_counts_sales(self):
-        self.assertEqual(self.est.count, 15)
 
     def test_old_base_year(self):
         p = subject(1980)
@@ -467,9 +462,6 @@ class Market(unittest.TestCase):
         p.center = (-118.199, 34.1)
         est.apply(p)
         self.assertEqual((p.comp_count, p.props["mkt"]), (5, 500000))
-
-    def test_no_non_market_among_alike_sales(self):
-        self.assertEqual(self.est.non_market, 0)
 
     def test_skips_non_houses(self):
         p = subject(1980)

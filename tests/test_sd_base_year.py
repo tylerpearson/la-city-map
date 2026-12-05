@@ -87,8 +87,7 @@ class Priced(unittest.TestCase):
         self.assertFalse(by.priced(trended(845_000, 2005), 2005))  # not a priced year
         self.assertFalse(by.priced(0, 2024))
 
-    def test_factors_cover_the_chain(self):
-        self.assertLessEqual(set(range(by.FLOOR + 1, by.ROLL_LIEN + 1)), set(boe.FACTORS))
+    def test_chain(self):
         self.assertEqual(by.chain(2025), [(2025, 1, 1.02), (2026, 0, 1.0)])
 
 

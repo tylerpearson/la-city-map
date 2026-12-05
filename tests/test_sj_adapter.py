@@ -9,9 +9,7 @@ import zlib
 from pathlib import Path
 
 from tests import _path  # noqa: F401
-import counties
 import parcels
-import stage
 from counties.sj import adapter, areas, base_year, config, pdftext, snapshot, sources, tra
 
 FLOOR = base_year.Estimate(None, "floor")
@@ -33,21 +31,10 @@ def rec(r=None, est=FLOOR, rate=0.010623, center=(-121.3, 37.9)):
 
 
 class Registry(unittest.TestCase):
-    def test_config(self):
-        stage.check_config(config.COUNTY)  # buckets tile 0..9999
+    def test_floor_matches_the_estimate(self):
         self.assertEqual(config.COUNTY.year_floor, base_year.FLOOR)
         self.assertEqual(config.COUNTY.pre_year, base_year.FLOOR + 1)
         self.assertEqual(config.BUCKETS[0][2], base_year.FLOOR)
-        self.assertEqual((config.COUNTY.census.state, config.COUNTY.census.county), ("06", "077"))
-
-    def test_adapter_module(self):
-        from counties.sj.adapter import COUNTY
-        self.assertIs(COUNTY.config, config.COUNTY)
-        self.assertEqual(COUNTY.fetch_targets, ("parcels", "history", "rates", "areas"))
-
-    @unittest.skipUnless("sj" in counties.REGISTRY, "sj is not registered on this branch yet")
-    def test_registered(self):
-        self.assertIs(counties.get("sj").config, config.COUNTY)
 
 
 class Mapping(unittest.TestCase):

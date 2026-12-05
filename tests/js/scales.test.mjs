@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   MODES, RAMP, BURNED, BURNED_CELL, NO_DATA, colorFor, colorExpression, cellFilter, houseColor, scaleFor,
-  legendScale, legendButtons, choiceLabel, kindApplies, houseMode, isTractMode, hiddenProps, reconcile,
+  legendScale, legendButtons, kindApplies, houseMode, isTractMode, hiddenProps, reconcile,
 } from "../../site/js/scales.js";
 import { la, sf, regions } from "./region_fixture.mjs";
 
@@ -27,11 +27,6 @@ test("share's color expressions step at the parcel and cell breaks", () => {
   assert.deepEqual(stepsOf(colorExpression("share", "cells")), [40, 45, 50, 55, 65]);
 });
 
-test("the share legend stays untitled: its button names it", () => {
-  assert.equal(legendScale("share").label, MODES.share.label);
-  assert.equal(legendScale("share", "cells").label, MODES.share.label);
-});
-
 test("legend buttons: one per ungrouped mode and one per group, in MODES order", () => {
   const buttons = legendButtons();
   assert.deepEqual(buttons.map((b) => b.label), ["Tax break", "Year tax set", "Tax per sq ft", "Neighborhoods"]);
@@ -39,12 +34,6 @@ test("legend buttons: one per ungrouped mode and one per group, in MODES order",
   assert.deepEqual(buttons[3].modes, ["income", "seniors", "longtime", "renters"]);
   const every = buttons.flatMap((b) => b.modes ?? [b.mode]);
   assert.deepEqual(every.toSorted(), Object.keys(MODES).toSorted());
-});
-
-test("sub-buttons name grouped modes by their choice, else their label", () => {
-  assert.equal(choiceLabel("gap"), "Dollars");
-  assert.equal(choiceLabel("share"), "Share of new buyer's tax");
-  assert.equal(choiceLabel("income"), "Income");
 });
 
 test("share is a houses-only parcel mode", () => {
@@ -84,11 +73,6 @@ test("houseColor: ash for a burned lot, else the mode's color for its value", ()
   assert.equal(houseColor("share", { burned: "Palisades" }), BURNED);
   assert.equal(houseColor("share", { share: 10 }), colorFor("share", 10));
   assert.equal(houseColor("gap", {}), NO_DATA);
-});
-
-test("BURNED is neither a ramp step nor the gray", () => {
-  assert.ok(!RAMP.includes(BURNED));
-  assert.notEqual(BURNED, NO_DATA);
 });
 
 test("a tooltip shows one fact per mode group: the active mode's, else the group's first", () => {

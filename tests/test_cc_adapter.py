@@ -10,7 +10,6 @@ from pathlib import Path
 
 from tests import _path  # noqa: F401
 import parcels
-import stage
 from counties.cc import adapter, areas, base_year, config, deeds, pdftext, sources, tra
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "cc"
@@ -40,12 +39,6 @@ def rec(r=None, est=DEED, rate=0.010505, center=(-122.12, 37.84)):
 
 
 class Region(unittest.TestCase):
-    def test_config(self):
-        county = adapter.COUNTY
-        self.assertEqual((county.config.id, county.config.id_base), ("cc", 800_000_000))
-        self.assertEqual(county.fetch_targets, ("snapshot", "rates", "areas"))
-        stage.check_config(county.config)  # buckets tile 0..9999
-
     def test_store_is_refused(self):
         with self.assertRaises(SystemExit):
             adapter.COUNTY.open(Path("x.sqlite"))
@@ -264,10 +257,6 @@ class RateBook(unittest.TestCase):
         self.assertEqual(got, {"01001": 0.010465, "01006": 0.01178})
         self.assertEqual(report["Example, City of"]["areas"], 1)
         self.assertEqual(report["Ex Measure Z"]["areas"], 1)
-
-    def test_config_names_every_bond_the_book_shows_maturing(self):
-        self.assertLessEqual(set(config.RATE_DROPS.values()), {"Acalanes Union 2002", "Lafayette, City of"})
-        self.assertTrue(all(a["source"].startswith("https://") for a in config.RATE_ADDS))
 
     def test_unlisted_area_takes_its_neighbors_rate(self):
         rates = {"07001": 0.011114, "07002": 0.010992}

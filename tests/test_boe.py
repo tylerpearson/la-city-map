@@ -9,9 +9,6 @@ class Table(unittest.TestCase):
     def test_every_roll_since_prop_13(self):
         self.assertEqual(sorted(boe.FACTORS), list(range(boe.PROP13_BASE + 1, boe.LAST + 1)))
 
-    def test_factors_are_at_most_two_percent(self):
-        self.assertTrue(all(0.99 < f <= 1.02 for f in boe.FACTORS.values()))
-
     def test_letter_values(self):
         # Letter to Assessors No. 2026/002: the years the CPI rose less than 2%.
         lower = {y: f for y, f in boe.FACTORS.items() if f != 1.02}

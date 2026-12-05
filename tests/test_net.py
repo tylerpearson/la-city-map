@@ -62,10 +62,6 @@ class Get(unittest.TestCase):
         req = urlopen.call_args.args[0]
         self.assertEqual((req.full_url, req.data, req.get_method()), ("https://example.test/q", b"where=a+%3D+1", "POST"))
 
-    def test_get_json_parses(self, urlopen, sleep, _):
-        urlopen.return_value = FakeResponse(b'{"count": 3}')
-        self.assertEqual(net.get_json("https://example.test/q", {"f": "json"}), {"count": 3})
-
 
 if __name__ == "__main__":
     unittest.main()

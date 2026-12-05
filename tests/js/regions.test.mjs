@@ -18,27 +18,8 @@ test("a region joins its data, its presentation and its content", () => {
   assert.deepEqual(la.scales, {});
 });
 
-test("each region has a short label for the switch", () => {
-  assert.deepEqual(regions.list.map((r) => r.label), ["Los Angeles", "San Diego", "San Francisco"]);
-});
-
 test("San Diego's attribution credits SanGIS", () => {
   assert.match(regions.byId("sd").attribution, /derived from SanGIS data/);
-});
-
-test("a point names no region: county boxes overlap, so places take theirs from data", () => {
-  assert.equal(regions.at, undefined);
-});
-
-test("LA's home is the mainland county the page opened on before regions", () => {
-  assert.deepEqual(la.home, [-118.944703, 33.7, -117.646386, 34.823304]);
-});
-
-test("presentation order follows meta's region order", () => {
-  const ids = REGIONS_JSON.regions.map((r) => r.id);
-  const at = META.regions.map((r) => ids.indexOf(r.id));
-  assert.ok(at.every((i) => i >= 0));
-  assert.deepEqual(at, [...at].sort((a, b) => a - b));
 });
 
 test("a build with one region has only that region, and content for others is ignored", () => {

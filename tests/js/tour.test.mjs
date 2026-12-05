@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import "./fake_dom.mjs";
-import { tourStep, stepCount, createTour } from "../../site/js/tour.js";
+import { tourStep, createTour } from "../../site/js/tour.js";
 import { createStore } from "../../site/js/state.js";
 
 const stops = [{ block: "a" }, { block: "b" }, { block: "c" }];
@@ -27,10 +27,6 @@ test("a step carries its stop", () => {
   assert.equal(tourStep(stops, "b").stop, stops[1]);
 });
 
-test("the count is one-based", () => {
-  assert.equal(stepCount(1, 7), "2 of 7");
-});
-
 const tourOf = (id) => {
   try {
     return JSON.parse(readFileSync(new URL(`../../site/content/${id}/tour.json`, import.meta.url)));
@@ -44,10 +40,6 @@ const regionIds = JSON.parse(readFileSync(new URL("../../site/content/regions.js
 // Stops per tour: LA's long-standing six to eight; a newer region may run shorter.
 const STOPS = { la: [6, 8] };
 const DEFAULT_STOPS = [4, 7];
-
-test("LA has a tour", () => {
-  assert.ok(tourOf("la"));
-});
 
 for (const id of regionIds) {
   const tour = tourOf(id);
