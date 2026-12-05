@@ -26,6 +26,8 @@ facts reach the shared code in two ways: per record (`RollRecord`) and per regio
 - A county package holds `config.py` (its `CountyConfig` as `COUNTY`, plus its sources),
   `adapter.py` (`COUNTY`: fetch targets, `fetch(only, workers)`, `open(store)`), and whatever it
   needs to read its sources.
+- Downloads go through `pipeline/net.py` (GET with retry) and, for ArcGIS services,
+  `pipeline/arcgis.py` (error bodies, `exceededTransferLimit`, counts).
 
 **`CountyConfig`** (one per region; see `base.py` for the field comments):
 
@@ -42,6 +44,7 @@ facts reach the shared code in two ways: per record (`RollRecord`) and per regio
 | `buckets` (`billByYear`, contiguous 0–9999) | ≤1975 … 2020s | ≤2007 … 2023+ |
 | `non_market_share` | 0.25 | 0.25 until the SF evidence |
 | `census` | 06 / 037 | 06 / 075 |
+| `min_parcels` (a full stage with fewer drawn parcels stops) | 2,000,000 | 140,000 |
 
 **`RollRecord`**: one per roll row, in a deterministic order. `pid` is the roll's parcel id
 (AIN, SF parcel number). It never reaches an output. The shared rules read only these fields:
@@ -77,13 +80,17 @@ twice in the same order), `areas.at((lon, lat))` → area name or None, `perimet
 | `base_year`, `market_reset` | `Roll_LandBaseYear`; always true |
 | `house_no`, `fraction`, `direction`, `street`, `unit` | `SitusHouseNo`, `SitusFraction`, `SitusDirection`, `SitusStreet`, `SitusUnit` (None → "") |
 | `city`, `zip5`, `center` | `SitusCity` in title case without "CA", `SitusZIP5`, `CENTER_LON`/`CENTER_LAT` |
-| `rate` | the `TaxRateArea`'s total rate (default 00004) / 100 |
+| `rate` | the `TaxRateArea`'s total rate / 100; a roll with more than `config.UNKNOWN_TRA_MAX` (0) rows whose area is missing from the TRA file, or a TRA row with an unreadable rate, stops the stage (`DEFAULT_TRA` 00004 for rows let through) |
 
 `records()` and `shapes()` follow store order (SQLite rowid), which keeps comps deterministic.
 
 **Store.** `data/raw/county.sqlite`: `roll(ain TEXT PK, oid INT, data BLOB)` and
 `shapes(ain TEXT PK, oid INT, data BLOB)`, `data` zlib-compressed compact JSON (the `ROLL_FIELDS`
-dict; a GeoJSON geometry in EPSG:4326 with 6 decimals). `county_store.py` reads it. LA raw files:
+dict; a GeoJSON geometry in EPSG:4326 with 6 decimals), `progress(source, stripe, hi, last, done)`
+(the fetch's OBJECTID stripes) and `store_meta(key, value)`: `roll_year`, and `verified_<source>` =
+`{service, stored, objectidMax, checked}`, the fetch's count check. `Inputs` refuses a store whose
+stripes are not all done, or that is unchecked or changed since its check. `county_store.py` reads
+it. LA raw files:
 `data/raw/fire/perimeters-2025.geojson`, `data/raw/fire/dins-2025.geojson`,
 `data/raw/areas/csa.geojson`, `data/raw/tra/x/TRA-2026-2027.csv`, `data/raw/census/`.
 
@@ -158,7 +165,7 @@ python3 -I pipeline/fairness.py
 Every record's `roll_year` must equal the config's, or the stage stops. A record with no center is
 placed at its shape's vertex mean; only parcels with a shape are kept. Then areas, fires, the
 market estimate and the quality flags; parcels sorted by the public id order get ids
-`id_base + 1…`; stacked condos; block faces.
+`id_base + 1…`; stacked condos; block faces. A full stage stops below the config's `min_parcels`.
 
 | File | Contents |
 |---|---|
@@ -397,7 +404,16 @@ The gate (`tools/check_build.py`, run by `tools/deploy.sh`) refuses unless `meta
   parcels and a stage in `meta.build.regions`;
 - `fairness.json.regions` has every region, and `tracts.geojson` at least one tract of each;
 - every stop in `site/content/<id>/tour.json` names, by its exact key, a block in
-  `site/data/blocks/` whose `rg` is that region and which has no burned lot.
+  `site/data/blocks/` whose `rg` is that region and which has no burned lot;
+- each region's figures in `meta.regions` fall inside `PLAUSIBLE` in `tools/check_build.py`: rate,
+  priced, paidShare, comps, over, noEstimate, premium, billRise and meanValue;
+- block files hold only `blocks.FACE_KEYS` and `blocks.HOUSE_PROPS`, search entries at most
+  `search_index.ENTRY_FIELDS`, and no public string is shaped like an AIN;
+- a county with `counties/<id>/validate.py` has a `data/build/<id>/validation.json` for the
+  deployed stage with every check true.
+
+`--accept ID` (`PROP13_ACCEPT` in `deploy.sh`) turns that region's figure and validation failures
+into warnings, once the owner has checked them; key and AIN failures can't be accepted.
 
 A dirty build only warns. `deploy.sh` also refuses when `site/`, `worker/` or `wrangler.jsonc`
 have uncommitted changes, and when `HEAD` is not on `origin/main` (`--allow-unpushed`
@@ -428,7 +444,7 @@ read the region's `recentSaleFrom` and `preYear`; where they name an LA roll fie
 
 **New buyer's tax for recent buyers.** A house whose base year is at or after
 `config.RECENT_SALE_FROM` already pays about a new buyer's tax, so its `mktTax` equals its
-`tax`, its `gap` is 0 and its `mkt` is its taxable value (`tax / rate`).
+`tax`, its `gap` is 0 and its `mkt` is its assessed value (round 8).
 
 **meta.json** adds:
 - `totals.gapLevy`: the summed gap at the 1% levy only, Σ gap × 1% ÷ the parcel's rate, for
@@ -470,6 +486,8 @@ improvements) ÷ the median of that ratio over every house with an estimate and 
 (recent sales at market included, so a 2024+ house is measured against market level, about 1).
 - `nq: "assessed"`: land + improvements under $1,000, a placeholder on the roll. It has no
   `mkt`, `mktTax` or `gap`; it keeps `tpsf`.
+- `nq: "comps"` (round 8): fewer than `config.COMPS_MIN` (5) recent sales within reach priced it.
+  It has no `mkt`, `mktTax` or `gap`; it keeps `tpsf`.
 - `nq: "size"`: the house is at least 3× the median sq ft of the sales that priced it, its excess
   is at least 5, and its record lists at least 1,000 sq ft per bedroom and bathroom, or none; or
   (round 7) it is under 0.5× that median sq ft and its `mkt` is under 0.5× its own assessed value.
@@ -483,14 +501,14 @@ improvements) ÷ the median of that ratio over every house with an estimate and 
 **Parcel tile props and block house records:**
 - `hox: 1` replaces `oo`: the roll's homeowner's exemption is > 0. Left out when false. The site
   says "Homeowner's exemption", never that the owner lives there.
-- `nq`: `"assessed"`, `"size"` or `"built"`, above. Left out otherwise.
+- `nq`: `"assessed"`, `"comps"`, `"size"` or `"built"`, above. Left out otherwise.
 - Search entries carry `nq` as a tenth field, so a house with no block face says why it has no
   new buyer's tax.
 
 **meta.json:**
 - `totals.gap` is net: houses that pay more than their estimate count against it.
   `totals.over` is `{houses, gap}` for those houses (`gap` is their negative sum).
-- `quality`: `{nonMarket, assessed, size, built}`, the counts of the rules above.
+- `quality`: `{nonMarket, assessed, comps, size, built}`, the counts of the rules above.
 - `breakdown` is `{ "exemption": {houses, gap}, "noExemption": {houses, gap} }`.
 
 ## Additions (round 4, `DATA_VERSION` 4)
@@ -502,7 +520,7 @@ dropped with the rest by `quality.flag`, so a house with `nq` has none.
 - A recent sale at market has `share` 100.
 - It exceeds 100 when a house pays more than its estimate, and is not capped: the color scale's
   top step takes those.
-- Block house records are the props minus `blk` and `kind`, so they carry it too.
+- Block house records carry it too (`blocks.HOUSE_PROPS`).
 
 **Block field.** `premium`: `{"new": float, "old": float}` (`blocks.premium`), each to the cent:
 the median `tpsf` of the face's houses bought at market since `config.RECENT_SALE_FROM`
@@ -633,8 +651,8 @@ which is what the input shows on pick. Tour stops lose `place`: the block panel 
 
 **Prop.** `tv`: an integer, the record's `RollRecord.net_taxable`, the value the rate is applied to,
 so `tax` is `round(tv × rate)`. Set by `parcels.from_record` on every parcel, after `tax`. It is
-not a tile prop (`parcels.TILE_PROPS`); block house records carry it (they are the props minus
-`blk` and `kind`), burned lots included. Each county's adapter already fills `net_taxable` (LA:
+not a tile prop (`parcels.TILE_PROPS`); block house records carry it
+(`blocks.HOUSE_PROPS`), burned lots included. Each county's adapter already fills `net_taxable` (LA:
 `netTaxableValue`; SF: the sum in the SF table above), so nothing county-specific changes.
 
 **Search entries.** `tv` is index 7 in a site shard (index 8 in a stage's `search.ndjson`, which
@@ -661,3 +679,32 @@ value gets `nq: "size"`, since Prop 13 keeps an assessment at or below market (i
 is part of the house, such as a guest house). Under 0.05% of houses; region quality counts change.
 
 **meta.json, tiles, cells:** unchanged.
+
+## Additions (round 8: estimate rules, `DATA_VERSION` 8)
+
+**Minimum comps.** `config.COMPS_MIN` (5): a house priced from fewer recent sales within
+`_nearest`'s reach (about 1.6 km) gets `nq: "comps"` from `quality.reason`, checked after
+`"assessed"` and before `"size"` and `"built"`. `MarketEstimator.comps` returns the count with the
+medians and `apply` keeps it as `Parcel.comp_count`. The non-market test still skips a sale with
+fewer than `COMPS_K` neighbours, so a sparse-area transfer can be one of an estimate's 5 or more comps.
+
+**One new buyer's tax.** A new buyer keeps the house's own exemptions:
+`mktTax = round(max(0, mkt − (assessed − tv)) × rate)`, where `assessed − tv` is the homeowner's
+$7,000 where the house has it, 0 otherwise, and is negative where fixtures are added. A recent sale
+at market has `mkt` = its assessed value (land + improvements, before exemptions) and `mktTax` =
+its `tax`, so its gap is exactly 0 and its share 100.
+
+**Rate areas.** The LA stage counts roll rows whose `TaxRateArea` is missing from the TRA file and
+stops when there are more than `config.UNKNOWN_TRA_MAX` (0); rows let through under a higher limit
+use `DEFAULT_TRA`'s rate and are reported on stderr. `tra.load_rates` stops on an area row whose
+rate isn't a number instead of skipping it.
+
+**Block streets.** A block face's `street` is `parcels.street_name` of its first house (direction
+and street, as addresses show them), kept as `Parcel.street`, never cut from the address, so a
+fraction or unit no longer leaks into the header. House `addr` strings are unchanged.
+
+**Measured effect** (2026-12-04, before the rebuild): LA loses an estimate on 1,063 houses and its
+net gap falls 0.63% ($9.367B → $9.308B); SF loses none and its gap falls 0.43% ($996.9M →
+$992.7M); the typical LA share goes 49% → 50%. 119 block streets change (LA 116, SF 3).
+
+**meta.json:** `quality` gains `comps`. **Tiles, cells, search:** same fields.

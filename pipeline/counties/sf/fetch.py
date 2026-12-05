@@ -17,37 +17,20 @@ import json
 import os
 import shutil
 import sys
-import time
-import urllib.parse
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import net
 
 from . import config, xlsx
 
 ROOT = Path(__file__).resolve().parents[3]
 PAGE = 50_000
-UA = {"User-Agent": "prop13-map-pipeline/1.0"}
 TARGETS = ("rolls", "roll", "shapes", "addresses", "areas")
 
 
 def log(msg):
     print(msg, file=sys.stderr, flush=True)
-
-
-def http_get(url, params=None, timeout=300):
-    if params:
-        url = f"{url}?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(url, headers=UA)
-    for attempt in range(6):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.read()
-        except Exception as err:
-            if attempt == 5:
-                raise SystemExit(f"{url}: {err}") from err
-            log(f"  retry {attempt + 1}: {err}")
-            time.sleep(2 ** attempt)
 
 
 def path(relative):
@@ -65,7 +48,7 @@ def csv_pages(url, params, order):
     """Every row of a Socrata CSV query, header once, paged by `order`."""
     offset, header = 0, None
     while True:
-        text = http_get(url, {**params, "$order": order, "$limit": PAGE, "$offset": offset}).decode()
+        text = net.get(url, {**params, "$order": order, "$limit": PAGE, "$offset": offset}, timeout=300).decode()
         rows = list(csv.reader(io.StringIO(text)))
         if header is None:
             header = rows[0]
@@ -119,7 +102,7 @@ def fetch_current_roll():
     book = path(config.ROLL_XLSX)
     if not book.exists():
         part = book.with_name(book.name + ".part")
-        part.write_bytes(http_get(config.ROLL_URL, timeout=900))
+        part.write_bytes(net.get(config.ROLL_URL, timeout=900))
         commit(part, book)
     final = path(config.ROLL_CSV)
     if final.exists() and verify_current_roll(final, quiet=True):
@@ -158,13 +141,13 @@ def fetch_shapes():
         log(f"shapes: {final.relative_to(ROOT)} present")
         return
     part = final.with_name(final.name + ".part")
-    expected = int(json.loads(http_get(config.SHAPES_URL, {"$select": "count(*)", "$where": "active='true'"}))[0]["count"])
+    expected = int(json.loads(net.get(config.SHAPES_URL, {"$select": "count(*)", "$where": "active='true'"}, timeout=300))[0]["count"])
     n, offset = 0, 0
     with gzip.open(part, "wt") as out:
         while True:
-            page = json.loads(http_get(config.SHAPES_URL, {
+            page = json.loads(net.get(config.SHAPES_URL, {
                 "$select": "blklot,mapblklot,shape,centroid_latitude,centroid_longitude",
-                "$where": "active='true'", "$order": "blklot", "$limit": PAGE, "$offset": offset}))
+                "$where": "active='true'", "$order": "blklot", "$limit": PAGE, "$offset": offset}, timeout=300))
             for row in page:
                 shape = row.get("shape")
                 lat, lon = row.get("centroid_latitude"), row.get("centroid_longitude")
@@ -188,7 +171,7 @@ def fetch_addresses():
     if final.exists():
         log(f"addresses: {final.relative_to(ROOT)} present")
         return
-    expected = int(json.loads(http_get(config.ADDRESSES_URL.replace(".csv", ".json"), {"$select": "count(*)"}))[0]["count"])
+    expected = int(json.loads(net.get(config.ADDRESSES_URL.replace(".csv", ".json"), {"$select": "count(*)"}, timeout=300))[0]["count"])
     part = final.with_name(final.name + ".part")
     n = -1
     with gzip.open(part, "wt", newline="") as out:
@@ -206,7 +189,7 @@ def fetch_areas():
     if final.exists():
         log(f"areas: {final.relative_to(ROOT)} present")
         return
-    data = json.loads(http_get(config.AREAS_URL, {"$limit": 1000}))
+    data = json.loads(net.get(config.AREAS_URL, {"$limit": 1000}, timeout=300))
     names = {f["properties"].get("nhood") for f in data["features"]}
     if len(data["features"]) != config.AREAS_COUNT or len(names) != config.AREAS_COUNT or None in names:
         raise SystemExit(f"areas: {len(data['features'])} features, {len(names)} names; expected {config.AREAS_COUNT}")

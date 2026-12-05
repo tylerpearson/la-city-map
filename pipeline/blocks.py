@@ -10,10 +10,27 @@ MIN_HOUSES = 4
 # single lot or teardown sale (a small house on a big lot) set the figure on most faces.
 NEWCOMER_MIN, LONGTIME_MIN = 3, 3
 
+# The keys a block file may hold, at the face and on each house. A house record is its parcel's
+# props in props order, keeping only HOUSE_PROPS; FACE_ONLY props are implied by the face. A prop
+# in neither stops the build: a new prop goes public only when it is added here.
+FACE_KEYS = ("street", "hundred", "side", "houses", "premium", "area", "rg")
+HOUSE_PROPS = ("addr", "by", "tax", "tv", "sqft", "yb", "bd", "ba", "tpsf", "hox", "remod",
+               "mkt", "mktTax", "gap", "share", "nq", "units", "burned", "ex")
+FACE_ONLY = ("blk", "kind")
+
 
 def _house_number(parcel):
     first = parcel.props["addr"].split()[0]
     return int(first) if first.isdigit() else 0
+
+
+def house_record(props):
+    """A house's public record: its props in props order, keeping only HOUSE_PROPS. ValueError for
+    a prop in neither HOUSE_PROPS nor FACE_ONLY."""
+    for k in props:
+        if k not in HOUSE_PROPS and k not in FACE_ONLY:
+            raise ValueError(f"prop {k!r} is in neither blocks.HOUSE_PROPS nor FACE_ONLY")
+    return {k: v for k, v in props.items() if k in HOUSE_PROPS}
 
 
 def premium(parcels, cfg):
@@ -46,15 +63,14 @@ def block_faces(parcels, cfg):
         if "blk" in p.props:
             groups[p.props["blk"]].append(p)
     out = {}
-    drop = {"blk", "kind"}
     for key, faces in groups.items():
         if len(faces) < MIN_HOUSES:
             continue
         faces.sort(key=_house_number)
-        street = faces[0].props["addr"].split(" ", 1)[1]
+        street = faces[0].street  # every house shares the key's direction and street
         hundred, side = key.rsplit("-", 3)[-3:-1]
         out[key] = {"street": street, "hundred": int(hundred), "side": side,
-                    "houses": [{k: v for k, v in p.props.items() if k not in drop} for p in faces]}
+                    "houses": [house_record(p.props) for p in faces]}
         medians = premium(faces, cfg)
         if medians is not None:
             out[key]["premium"] = medians

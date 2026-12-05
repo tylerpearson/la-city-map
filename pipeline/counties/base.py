@@ -32,6 +32,7 @@ class CountyConfig:
     buckets: tuple             # ((label, lo, hi), ...), contiguous from 0 to 9999 (stage asserts)
     non_market_share: float    # 0.25 | 0.25 until S2's evidence says otherwise (comment with the trough)
     census: CensusSource
+    min_parcels: int = 0       # 2_000_000 | 140_000: a full stage with fewer drawn parcels stops (a short fetch)
 
 
 @dataclass(frozen=True, slots=True)

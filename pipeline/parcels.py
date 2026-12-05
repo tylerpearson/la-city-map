@@ -33,11 +33,20 @@ def remodeled(rec):
     return rec.yb is not None and rec.eff_yb is not None and rec.eff_yb > rec.yb + 10
 
 
-def address(rec):
-    parts = [str(rec.house_no or ""), rec.fraction.strip(), rec.direction.strip(), rec.street.strip()]
-    unit = rec.unit.strip()
+def _display(*parts):
+    """Non-empty parts joined by spaces, title case, ordinals lower."""
     text = " ".join(p for p in parts if p).title()
-    text = re.sub(r"(?<=\d)[A-Za-z]+", lambda m: m[0].lower(), text)  # "6Th St" -> "6th St"
+    return re.sub(r"(?<=\d)[A-Za-z]+", lambda m: m[0].lower(), text)  # "6Th St" -> "6th St"
+
+
+def street_name(rec):
+    """The street as addresses show it: direction and street, title case ("W 6th St")."""
+    return _display(rec.direction.strip(), rec.street.strip())
+
+
+def address(rec):
+    text = " ".join(p for p in (_display(str(rec.house_no or ""), rec.fraction.strip()), street_name(rec)) if p)
+    unit = rec.unit.strip()
     return f"{text} #{unit}" if unit else text
 
 
@@ -74,7 +83,9 @@ class Parcel:
     sale_ppsf: float | None = None     # assessed $/sqft when this is a recent house sale at market
     assessed: int = 0                  # land + improvements, before exemptions
     comp_sqft: float | None = None     # median sq ft of the sales that priced it
+    comp_count: int | None = None      # how many sales priced it
     area: str | None = None            # the county's area name at the center; never in props or tiles
+    street: str = ""                   # street_name(rec); never in props or tiles
 
 
 def from_record(rec, cfg, perimeters=None, center=None):
@@ -116,7 +127,7 @@ def from_record(rec, cfg, perimeters=None, center=None):
         pid=rec.pid, props=props, rate=rec.rate,
         sort_key=(rec.street, rec.house_no or 0, rec.pid),
         house_no=rec.house_no, city=rec.city,
-        center=center, sale_ppsf=sale_ppsf, assessed=assessed,
+        center=center, sale_ppsf=sale_ppsf, assessed=assessed, street=street_name(rec),
     )
 
 
@@ -169,31 +180,34 @@ class MarketEstimator:
         return len(near) >= config.COMPS_K and sale.sale_ppsf < self.non_market_share * statistics.median(p.sale_ppsf for p in near)
 
     def comps(self, c):
-        """(median $/sqft, median sq ft) of the sales nearest c, or None when there are none."""
+        """(median $/sqft, median sq ft, how many sales) of the sales nearest c, or None when there
+        are none."""
         near = self._nearest(self.grid, c)
         if not near:
             return None
         return (statistics.median(p.sale_ppsf for p in near),
-                statistics.median(p.props["sqft"] for p in near))
+                statistics.median(p.props["sqft"] for p in near), len(near))
 
     def apply(self, parcel):
         """Add the market value, the bill at that value, the gap and the share (tax as a percent of
         the bill at market) to a comparable house. A house whose tax was set by a recent sale at
-        market already pays about a new buyer's tax: its own taxable value is the market value,
-        its gap is 0 and its share 100."""
+        market already pays a new buyer's tax: its market value is its assessed value, its gap is 0
+        and its share 100. Every new buyer's tax is the market value less the house's own exemptions
+        (assessed - tv), times its rate."""
         props = parcel.props
         if props["kind"] != "h" or not parcel.center or parcel.rate <= 0:  # a few rate areas list no rate
             return
         if parcel.sale_ppsf is not None:
-            props["mkt"] = int(round(props["tax"] / parcel.rate, -3))
+            props["mkt"] = int(round(parcel.assessed, -3))
             props["mktTax"], props["gap"] = props["tax"], 0
         else:
             comps = self.comps(parcel.center)
             if not (comps and comps[0]):
                 return
-            ppsf, parcel.comp_sqft = comps
+            ppsf, parcel.comp_sqft, parcel.comp_count = comps
             props["mkt"] = int(round(ppsf * props["sqft"], -3))
-            props["mktTax"] = round(props["mkt"] * parcel.rate)
+            exempt = parcel.assessed - props["tv"]  # the roll's exemptions net of fixtures; a new owner gets the same
+            props["mktTax"] = round(max(0, props["mkt"] - exempt) * parcel.rate)
             props["gap"] = props["mktTax"] - props["tax"]
         if props["mktTax"] > 0:
             props["share"] = round(100 * props["tax"] / props["mktTax"])

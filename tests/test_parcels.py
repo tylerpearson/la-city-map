@@ -66,6 +66,14 @@ class Address(unittest.TestCase):
         self.assertEqual(address(row(SitusHouseNo=5, SitusStreet="O'NEIL WAY", SitusUnit="2B")),
                          "5 O'Neil Way #2B")
 
+    def test_street_name(self):
+        r = row(SitusHouseNo=1234, SitusFraction="1/2", SitusDirection="N",
+                SitusStreet="FIGUEROA ST", SitusUnit="5")
+        self.assertEqual(parcels.street_name(rec(r)), "N Figueroa St")
+        self.assertEqual(parcels.street_name(rec(row(SitusHouseNo=1400, SitusDirection="W", SitusStreet="153RD ST"))),
+                         "W 153rd St")
+        self.assertEqual(from_row(r).street, "N Figueroa St")
+
     def test_city(self):
         self.assertEqual(la.city(row(SitusCity="LOS ANGELES CA")), "Los Angeles")
         self.assertEqual(la.city(row()), "")
@@ -269,10 +277,10 @@ def sale(i, ppsf=500.0, sqft=1000):
     return SimpleNamespace(sale_ppsf=ppsf, center=center, props={"sqft": sqft})
 
 
-def subject(by, sale_ppsf=None):
-    props = {"kind": "h", "by": by, "tax": 3000, "sqft": 1000}
+def subject(by, sale_ppsf=None, assessed=300_000, tv=300_000):
+    props = {"kind": "h", "by": by, "tax": 3000, "tv": tv, "sqft": 1000}
     return SimpleNamespace(props=props, center=(-118.199, 34.1005), rate=0.01, sale_ppsf=sale_ppsf,
-                           comp_sqft=None)
+                           assessed=assessed, comp_sqft=None, comp_count=None)
 
 
 class Market(unittest.TestCase):
@@ -289,6 +297,28 @@ class Market(unittest.TestCase):
         self.assertEqual(p.props["mktTax"], 5000)
         self.assertEqual(p.props["gap"], 2000)
         self.assertEqual(p.props["share"], 60)  # round(100 * 3000 / 5000)
+
+    def test_exemption_carries_to_new_buyer(self):
+        p = subject(1980, tv=300_000 - 7_000)
+        self.est.apply(p)
+        self.assertEqual(p.props["mkt"], 500000)
+        self.assertEqual(p.props["mktTax"], round((500_000 - 7_000) * 0.01))
+        self.assertEqual(p.props["gap"], 1930)
+
+    def test_deduction_above_estimate(self):
+        p = subject(1980, assessed=900_000, tv=100_000)
+        self.est.apply(p)
+        self.assertEqual(p.props["mktTax"], 0)
+        self.assertNotIn("share", p.props)
+
+    def test_recent_sale_worth_is_assessed(self):
+        p = subject(LA.recent_sale_from, sale_ppsf=607.4, assessed=607_400, tv=600_400)
+        p.props["tax"] = 6004
+        self.est.apply(p)
+        self.assertEqual(p.props["mkt"], 607000)
+        self.assertEqual(p.props["mktTax"], 6004)
+        self.assertEqual(p.props["gap"], 0)
+        self.assertEqual(p.props["share"], 100)
 
     def test_share_rounds(self):
         p = subject(1980)
@@ -316,6 +346,15 @@ class Market(unittest.TestCase):
         p = subject(1980)
         self.est.apply(p)
         self.assertEqual(p.comp_sqft, 1000)
+        self.assertEqual(p.comp_count, 15)
+
+    def test_few_sales_counted_and_estimated(self):
+        # apply records how many sales priced it; quality.flag decides whether that is enough.
+        est = parcels.MarketEstimator([sale(i) for i in range(4)], LA)
+        p = subject(1980)
+        est.apply(p)
+        self.assertEqual(p.comp_count, 4)
+        self.assertEqual(p.props["mkt"], 500000)
 
     def test_no_non_market_among_alike_sales(self):
         self.assertEqual(self.est.non_market, 0)

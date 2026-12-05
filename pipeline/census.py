@@ -34,13 +34,13 @@ import json
 import math
 import statistics
 import sys
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import arcgis  # noqa: E402
 import config  # noqa: E402
 import counties  # noqa: E402
+import net  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -57,16 +57,9 @@ Z90 = 1.645
 PAGE = 500
 DECIMALS = 5        # ~1 m
 TOLERANCE = 0.00005  # degrees, ~5 m: below what a tract fill shows
-UA = {"User-Agent": "prop13-map-census/1.0"}
 
 
 # ---------- download ----------
-
-def http_get(url, timeout=120):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
-
 
 def acs_url(source):
     return CR_URL.format(tables=",".join(TABLES), state=source.state, county=source.county)
@@ -86,27 +79,28 @@ def cached_json(relative, fetch, refresh):
 
 
 def fetch_acs(source):
-    return json.loads(http_get(acs_url(source)))
+    return net.get_json(acs_url(source))
 
 
 def fetch_tiger(source):
-    """Page through every TIGERweb tract in the county."""
-    feats, offset = [], 0
+    """Every TIGERweb tract in the county, paged until the server holds none back, then checked
+    against its count."""
+    where = f"STATE='{source.state}' AND COUNTY='{source.county}'"
+    want = arcgis.count(TIGER_URL, where)
+    feats = []
     while True:
-        q = {
-            "where": f"STATE='{source.state}' AND COUNTY='{source.county}'",
-            "outSR": "4326",
-            "outFields": "GEOID,BASENAME,AREALAND",
-            "orderByFields": "GEOID",
-            "resultOffset": offset, "resultRecordCount": PAGE,
-            "f": "geojson",
-        }
-        page = json.loads(http_get(TIGER_URL + "?" + urllib.parse.urlencode(q)))
-        got = page.get("features", [])
+        page = arcgis.query(TIGER_URL, {"where": where, "outSR": "4326", "outFields": "GEOID,BASENAME,AREALAND",
+                                        "orderByFields": "GEOID", "resultOffset": len(feats),
+                                        "resultRecordCount": PAGE, "f": "geojson"})
+        got = page["features"]
         feats += got
-        if len(got) < PAGE:
-            return {"type": "FeatureCollection", "features": feats}
-        offset += PAGE
+        if not arcgis.exceeded(page):
+            break
+        if not got:
+            raise SystemExit(f"TIGERweb tracts: the server holds rows back but sent none at offset {len(feats):,}")
+    if len(feats) != want:
+        raise SystemExit(f"TIGERweb tracts: expected {want:,}, got {len(feats):,}; rerun with --refresh")
+    return {"type": "FeatureCollection", "features": feats}
 
 
 # ---------- geometry ----------

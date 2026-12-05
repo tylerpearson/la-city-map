@@ -10,6 +10,8 @@
 # more than 20,000 files, when site/ holds untracked files outside site/data/, when the deployed
 # code has uncommitted changes, and, except for --dry-run, when HEAD is not on origin/main
 # (--allow-unpushed overrides, for a hotfix).
+# PROP13_ACCEPT=la,sf tools/deploy.sh deploys a region whose figures or validation fail the gate,
+# after the owner has checked them.
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -43,7 +45,7 @@ fi
 tools/test.sh || die "tests failed; nothing deployed"
 
 want_version=$(git show HEAD:DATA_VERSION 2>/dev/null) || die "no DATA_VERSION at HEAD"
-python3 -I tools/check_build.py site/data "$want_version" \
+python3 -I tools/check_build.py site/data "$want_version" ${PROP13_ACCEPT:+--accept "$PROP13_ACCEPT"} \
   || die "site/data is not one full build matching HEAD; nothing deployed"
 
 # Upload only what git tracks plus the generated data; site/.assetsignore drops dotfiles.

@@ -15,6 +15,14 @@ class LoadRates(unittest.TestCase):
             path.write_text(text, encoding="utf-8")
             self.assertEqual(tra.load_rates(path), {"00004": 1.25, "00123": 1.1})
 
+    def test_unreadable_rate_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "tra.csv"
+            path.write_text("Area,Rate\n4,1.0\n77,abc\n", encoding="utf-8")
+            with self.assertRaises(ValueError) as err:
+                tra.load_rates(path)
+        self.assertIn("area 77", str(err.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

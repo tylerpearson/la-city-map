@@ -1,20 +1,56 @@
 """Check that site/data/ is complete, is one full multi-region build matching the code at HEAD, that
 its regions are the site's (site/content/regions.json), and that each region's tour
-(site/content/<id>/tour.json) names only that region's blocks.
+(site/content/<id>/tour.json) names only that region's blocks; that each region's figures are
+plausible and each county with a validate.py passed it for the deployed stage; and that public
+block and search files hold only allowlisted keys and nothing shaped like an AIN.
 
-Usage: python3 -I tools/check_build.py <site/data dir> <DATA_VERSION at HEAD>
+Usage: python3 -I tools/check_build.py <site/data dir> <DATA_VERSION at HEAD> [--accept ID[,ID]]
+       [--build-dir DIR]
 
-Prints each problem and exits 1 when there is one; a dirty build only warns. tools/deploy.sh
-runs this before it deploys ("Build manifest" in docs/county-architecture.md).
+Prints each problem and exits 1 when there is one; a dirty build only warns, as do an accepted
+region's figure and validation failures. tools/deploy.sh runs this before it deploys ("Build
+manifest" in docs/county-architecture.md).
 """
+import argparse
+import importlib.util
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
+import blocks  # noqa: E402
+import config  # noqa: E402
+import search_index  # noqa: E402
+
+BUILD_DIR = Path(__file__).resolve().parent.parent / config.BUILD_DIR
+
 
 # fairness.json is checked below, with its build id.
 REQUIRED = ("meta.json", "cells.pmtiles", "parcels/index.json", "search/index.json", "tracts.geojson")
+
+# An LA AIN, with or without dashes (1234-567-890). SF parcel numbers (7 digits) also match real
+# LA addresses, so SF's are checked exactly by counties/sf/validate.py (pidScan), required below.
+AIN = re.compile(r"(?<![0-9])[0-9]{4}-?[0-9]{3}-?[0-9]{3}(?![0-9])")
+
+# Bands for a region's published figures (meta.regions[]), as ratios that hold for any California
+# county; meanValue is the one absolute, a statewide band that catches every dollar figure being
+# rescaled together. LA and SF on the 2026 roll sit well inside each band (LA, SF in each comment).
+PLAUSIBLE = {
+    "rate": (0.0095, 0.025),       # bill at market / market value: 1% levy plus local debt (.0118, .0118)
+    "priced": (0.95, 1.05),        # houses with an estimate / houses (.9994, .9994)
+    "paidShare": (0.25, 0.90),     # bills paid / bills at market: long-held houses pay well under (.54, .54)
+    "comps": (0.005, 0.30),        # recent market sales / houses: recent buyers are a minority (.073, .033)
+    "over": (0.0, 0.30),           # houses paying over market / houses (.058, .114)
+    "noEstimate": (0.0, 0.05),     # houses flagged with no estimate / houses (.0018, .0009)
+    "premium": (1.2, 50),          # newcomer / longtime median tax per sq ft (5.87, 3.96)
+    "billRise": (1.5, 100),        # newest / oldest base-year bucket's median bill (10.0, 3.8)
+    "meanValue": (50e3, 20e6),     # market value per house, dollars ($1.29M, $1.94M)
+}
+
+# The most problems of one kind a message lists before "... and N more".
+LIST_MAX = 20
 
 
 def missing_files(data):
@@ -56,18 +92,25 @@ def tour_errors(data, region_id):
     return errors
 
 
-def region_errors(data, meta):
-    """Problems with the build's regions: meta.regions must be content/regions.json's regions, in
-    its order, each with parcels and in the merged manifest; fairness.json and tracts.geojson must
-    cover each; and each region's tour must check out."""
+def region_list_error(data, meta):
+    """The problem with the build's region list, or None: meta.regions must be
+    content/regions.json's regions, in its order."""
     try:
         want = [str(r["id"]) for r in json.loads((data.parent / "content/regions.json").read_text())["regions"]]
     except (OSError, ValueError, KeyError, TypeError):
-        return ["content/regions.json is missing or is not {regions: [{id, ...}]}"]
-    regions = meta.get("regions") or []
-    got = [r.get("id") for r in regions]
+        return "content/regions.json is missing or is not {regions: [{id, ...}]}"
+    got = [r.get("id") for r in meta.get("regions") or []]
     if got != want:
-        return [f"meta.json regions are {got}, content/regions.json lists {want}; rerun build.py --merge"]
+        return f"meta.json regions are {got}, content/regions.json lists {want}; rerun build.py --merge"
+    return None
+
+
+def region_errors(data, meta):
+    """Problems with the build's regions, once their list is right (region_list_error): each must
+    have parcels and be in the merged manifest; fairness.json and tracts.geojson must cover each;
+    and each region's tour must check out."""
+    regions = meta["regions"]
+    want = [r["id"] for r in regions]
     errors = [f"region {r['id']} has no parcels" for r in regions if not r.get("parcels")]
     staged = (meta.get("build") or {}).get("regions") or {}
     errors += [f"the build manifest has no {rid} stage" for rid in want if rid not in staged]
@@ -84,13 +127,120 @@ def region_errors(data, meta):
     return errors
 
 
-def check(data, want):
-    """(errors, warnings) for the site/data directory `data` against DATA_VERSION `want`."""
+def _ratio(num, den):
+    return num / den if isinstance(num, (int, float)) and isinstance(den, (int, float)) and den else None
+
+
+def region_stats(region):
+    """{name: value} for each PLAUSIBLE ratio of one meta.regions[] entry; None when a figure is
+    missing or a denominator is zero. premium is left out when the region has none."""
+    totals = region.get("totals") or {}
+    houses = ((region.get("byKind") or {}).get("h") or {}).get("count")
+    quality = region.get("quality")
+    flagged = sum(quality.values()) if isinstance(quality, dict) else None
+    medians = [m for m in ((region.get("billByYear") or {}).get("median") or []) if m is not None]
+    stats = {
+        "rate": _ratio(totals.get("atMarket"), totals.get("marketValue")),
+        "priced": _ratio(totals.get("houses"), houses),
+        "paidShare": _ratio(totals.get("paid"), totals.get("atMarket")),
+        "comps": _ratio(region.get("comps"), houses),
+        "over": _ratio((totals.get("over") or {}).get("houses"), totals.get("houses")),
+        "noEstimate": _ratio(flagged, houses),
+        "billRise": _ratio(medians[-1], medians[0]) if medians else None,
+        "meanValue": _ratio(totals.get("marketValue"), totals.get("houses")),
+    }
+    if region.get("premium") is not None:
+        stats["premium"] = _ratio(region["premium"].get("new"), region["premium"].get("old"))
+    return {name: stats[name] for name in PLAUSIBLE if name in stats}
+
+
+def stats_errors(region):
+    """One message per PLAUSIBLE ratio of a region that can't be computed or is outside its band."""
+    rid = region.get("id")
+    errors = []
+    for name, value in region_stats(region).items():
+        lo, hi = PLAUSIBLE[name]
+        if value is None:
+            errors.append(f"region {rid}: {name} can't be computed from meta.json")
+        elif not lo <= value <= hi:
+            errors.append(f"region {rid}: {name} {value:.4g} is outside {lo:g}-{hi:g}; "
+                          f"check the build, or deploy with PROP13_ACCEPT={rid}")
+    return errors
+
+
+def region_validation_errors(rid, stage, build_dir):
+    """Problems with region `rid`'s validation when its county ships a validate.py:
+    build_dir/<id>/validation.json must exist, be for `stage` and have every check true."""
+    if importlib.util.find_spec(f"counties.{rid}.validate") is None:
+        return []
+    try:
+        report = json.loads((Path(build_dir) / rid / "validation.json").read_text())
+        got, checks = report["build"], report["checks"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return [f"no {rid} validation; run python3 -I pipeline/counties/{rid}/validate.py"]
+    if got != stage:
+        return [f"{rid} validation is from stage {got}, the build has stage {stage}; rerun validate.py"]
+    failed = [name for name, ok in checks.items() if not ok]
+    return [f"{rid} validation failed: {', '.join(failed)}"] if failed else []
+
+
+def stage_of(meta, rid):
+    """Region `rid`'s stage id in the build manifest, or None."""
+    return (((meta.get("build") or {}).get("regions") or {}).get(rid) or {}).get("stage")
+
+
+def validation_errors(meta, build_dir):
+    """region_validation_errors for every region of the build."""
+    return [e for r in meta.get("regions") or []
+            for e in region_validation_errors(r.get("id"), stage_of(meta, r.get("id")), build_dir)]
+
+
+def _listed(problems):
+    more = [f"... and {len(problems) - LIST_MAX} more"] if len(problems) > LIST_MAX else []
+    return problems[:LIST_MAX] + more
+
+
+def published_errors(data):
+    """Problems with what public block and search files hold: block keys outside
+    blocks.FACE_KEYS, house keys outside blocks.HOUSE_PROPS, search entries longer than
+    search_index.ENTRY_FIELDS, and any string shaped like an AIN (never printed)."""
+    problems = []
+    shaped = lambda value: isinstance(value, str) and AIN.search(value) is not None
+    for path in sorted((data / "blocks").glob("*.json")):
+        name = f"blocks/{path.name}"
+        for key, block in json.loads(path.read_text()).items():
+            strings = [key, block.get("street"), block.get("area")]
+            problems += [f"{name}: {key} has key {k!r}, not in blocks.FACE_KEYS"
+                         for k in block if k not in blocks.FACE_KEYS]
+            for house in block.get("houses") or []:
+                problems += [f"{name}: {key} has house key {k!r}, not in blocks.HOUSE_PROPS"
+                             for k in house if k not in blocks.HOUSE_PROPS]
+                strings += house.values()
+            if any(shaped(s) for s in strings):
+                problems.append(f"{name}: an AIN-shaped string in {key}")
+    index = json.loads((data / "search/index.json").read_text())
+    if any(shaped(a) for a in index.get("areas") or []):
+        problems.append("search/index.json: an AIN-shaped area name")
+    width = len(search_index.ENTRY_FIELDS)
+    for shard in index["shards"]:
+        name = f"search/{shard}.json"
+        for entry in json.loads((data / name).read_text()):
+            if len(entry) > width:
+                problems.append(f"{name}: an entry has {len(entry)} fields; search_index.ENTRY_FIELDS has {width}")
+            if any(shaped(s) for s in entry):
+                problems.append(f"{name}: an AIN-shaped string in an entry")
+    return _listed(problems)
+
+
+def check(data, want, build_dir=BUILD_DIR, accept=()):
+    """(errors, warnings) for the site/data directory `data` against DATA_VERSION `want`, with
+    county validations under `build_dir`. A region in `accept` has its figure and validation
+    failures as warnings ("accepted: ..."); key and AIN failures are always errors."""
     errors, warnings = [], []
     missing = missing_files(data)
     if missing:
-        more = f" and {len(missing) - 20} more" if len(missing) > 20 else ""
-        return [f"site/data is missing {', '.join(missing[:20])}{more}; run the pipeline"], warnings
+        more = f" and {len(missing) - LIST_MAX} more" if len(missing) > LIST_MAX else ""
+        return [f"site/data is missing {', '.join(missing[:LIST_MAX])}{more}; run the pipeline"], warnings
     meta_path = data / "meta.json"
     meta = json.loads(meta_path.read_text())
     build = meta.get("build")
@@ -113,14 +263,34 @@ def check(data, want):
     for name, fix in (("cells.pmtiles", "pipeline/tiles.sh"), ("tracts.geojson", "pipeline/fairness.py")):
         if mtime(name) <= built:
             errors.append(f"{name} is older than meta.json; rerun {fix}")
-    errors += region_errors(data, meta)
+    errors += published_errors(data)
+    listed = region_list_error(data, meta)
+    if listed:
+        errors.append(listed)
+    else:
+        errors += region_errors(data, meta)
+        for region in meta["regions"]:
+            rid = region["id"]
+            found = stats_errors(region) + region_validation_errors(rid, stage_of(meta, rid), build_dir)
+            if rid in accept:
+                warnings += [f"accepted: {e}" for e in found]
+            else:
+                errors += found
     if build.get("dirty"):
         warnings.append(f"build {bid} was made with uncommitted pipeline changes on {build.get('source')}")
     return errors, warnings
 
 
 def main(argv):
-    errors, warnings = check(Path(argv[1]), int(argv[2]))
+    parser = argparse.ArgumentParser(description="Check site/data before a deploy.")
+    parser.add_argument("data", type=Path)
+    parser.add_argument("version", type=int)
+    parser.add_argument("--accept", default="", metavar="ID[,ID]",
+                        help="regions whose figure and validation failures only warn")
+    parser.add_argument("--build-dir", type=Path, default=BUILD_DIR)
+    args = parser.parse_args(argv[1:])
+    accept = tuple(a for a in args.accept.split(",") if a)
+    errors, warnings = check(args.data, args.version, args.build_dir, accept)
     for w in warnings:
         print(f"warning: {w}", file=sys.stderr)
     for e in errors:

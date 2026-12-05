@@ -8,7 +8,7 @@ Each county has an adapter under `pipeline/counties/<id>/` (`la`, `sf`). A count
 roll into region outputs under `data/build/<id>/`; the merge combines every region into `site/data/`.
 
 ```bash
-python3 -I pipeline/fetch.py --county la                # roll + parcel shapes -> data/raw/county.sqlite (resumable)
+python3 -I pipeline/fetch.py --county la                # roll + parcel shapes -> data/raw/county.sqlite (resumes, then checks the counts)
 python3 -I pipeline/fetch.py --county la --only fires   # 2025 fire perimeters -> data/raw/fire/ (the LA stage needs them)
 python3 -I pipeline/fetch.py --county la --only areas   # statistical areas -> data/raw/areas/
 python3 -I pipeline/fetch.py --county sf --only TARGET  # SF sources -> data/raw/sf/ (targets: --help)
@@ -54,6 +54,7 @@ each. `pipeline/tiles.sh` needs `tippecanoe` and `pmtiles` on the path.
 `docs/county-architecture.md` describes the adapter interface and every output file.
 
 The LA store is 1–2 GB and the stage streams through it, so leave a few GB of disk free.
+An LA stage refuses a store until `fetch.py --county la` has finished and checked it.
 
 ### New roll year
 
@@ -96,7 +97,9 @@ the local build with the committed code. It refuses when `site/data/` is incompl
 one full build stamped with the `DATA_VERSION` at `HEAD` (`tools/check_build.py`, "Build
 manifest" in docs/county-architecture.md), when a test fails, when the site code has uncommitted changes, when (except `--dry-run`) `HEAD`
 is not on `origin/main` (`--allow-unpushed` overrides), or when a static file is over Cloudflare's
-25 MiB limit.
+25 MiB limit. It also refuses implausible region figures, keys outside the allowlists in public
+block and search files, and a missing or failed county validation; `PROP13_ACCEPT=<id> tools/deploy.sh`
+accepts a region's figures after checking them.
 
 ## Sources
 

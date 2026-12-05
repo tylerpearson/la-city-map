@@ -3,8 +3,11 @@ perimeters (config.FIRES) into config.FIRE_FILE, the fires' damage inspections
 (config.DINS_LAYERS) into config.DINS_FILE and the county's statistical areas into
 config.AREAS_FILE.
 
-Both LA County services are paged by OBJECTID in parallel stripes. Progress is saved with
-every page, so an interrupted run picks up where it stopped. Rows and shapes are stored
+Both LA County services are paged by OBJECTID in parallel stripes; a stripe ends when the server
+stops holding rows back (exceededTransferLimit). Progress is saved with every page, so an
+interrupted run picks up where it stopped. Each run ends by checking each source against the
+service's count and recording it in store_meta (verified_roll, verified_shapes); the stage
+refuses a store without them. Rows and shapes are stored
 zlib-compressed JSON keyed by AIN. The fire perimeters are one request, fetched only with
 --only fires; the damage inspections are fetched only with --only dins, and the areas only with
 --only areas.
@@ -17,11 +20,13 @@ import sqlite3
 import sys
 import threading
 import time
-import urllib.parse
-import urllib.request
 import zlib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
+
+import arcgis
 
 from . import config
 
@@ -59,33 +64,20 @@ CSA_NAME = "Community Boundaries (CSA)"
 PAGE = 1000
 MIN_FREE_BYTES = 4e9  # stop before the disk fills
 
+# slack: how far the store may differ from the service's count (a share of it) at the check.
 SOURCES = {
-    "roll": {"url": ROLL_URL, "where": config.ROLL_WHERE, "fields": ROLL_FIELDS, "geometry": False},
-    "shapes": {"url": PARCEL_URL, "where": config.SHAPE_WHERE, "fields": ["AIN"], "geometry": True},
+    # The roll is a fixed yearly snapshot: it must match exactly.
+    "roll": {"url": ROLL_URL, "where": config.ROLL_WHERE, "fields": ROLL_FIELDS, "geometry": False, "slack": 0},
+    # The parcel layer is edited live: allow a few edits between fetch and check.
+    "shapes": {"url": PARCEL_URL, "where": config.SHAPE_WHERE, "fields": ["AIN"], "geometry": True, "slack": 0.001},
 }
-
-
-def get_json(url, params):
-    req = urllib.request.Request(f"{url}?{urllib.parse.urlencode(params)}",
-                                 headers={"User-Agent": "same-street-pipeline/1.0"})
-    for attempt in range(6):
-        try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                data = json.load(resp)
-            if "error" in data:
-                raise RuntimeError(data["error"])
-            return data
-        except Exception:
-            if attempt == 5:
-                raise
-            time.sleep(2 ** attempt)
 
 
 def objectid_range(url):
     # "min"/"max" are reserved as output names on the parcel MapServer.
     stats = json.dumps([{"statisticType": t, "onStatisticField": "OBJECTID", "outStatisticFieldName": name}
                         for t, name in (("min", "lo"), ("max", "hi"))])
-    a = get_json(url, {"outStatistics": stats, "f": "json"})["features"][0]["attributes"]
+    a = arcgis.query(url, {"outStatistics": stats, "f": "json"})["features"][0]["attributes"]
     return a["lo"], a["hi"]
 
 
@@ -136,7 +128,8 @@ def run_stripe(db, lock, name, stripe, hi, last, counter):
                   "f": "geojson" if src["geometry"] else "json"}
         if src["geometry"]:
             params.update(outSR=4326, geometryPrecision=6)
-        feats = get_json(src["url"], params)["features"]
+        page = arcgis.query(src["url"], params)
+        feats = page["features"]
         rows = []
         for f in feats:
             if src["geometry"]:
@@ -148,15 +141,68 @@ def run_stripe(db, lock, name, stripe, hi, last, counter):
                 rows.append((props["AIN"], props["OBJECTID"], zlib.compress(json.dumps(body, separators=(",", ":")).encode())))
         if feats:
             last = max((f["properties"] if src["geometry"] else f["attributes"])["OBJECTID"] for f in feats)
-        done = len(feats) < PAGE
+        # The server says whether it held rows back; a page shorter than PAGE is not the end when
+        # the service's maxRecordCount is lower than PAGE.
+        done = not arcgis.exceeded(page)
+        if not done and not feats:
+            raise SystemExit(f"{name} stripe {stripe}: the server holds rows back after OBJECTID {last} but sent none")
+        skipped = len(feats) - len(rows)  # no shape, or no AIN
         with lock:
             db.execute("BEGIN")
             db.executemany(f"INSERT OR REPLACE INTO {table} (ain, oid, data) VALUES (?, ?, ?)", rows)
             db.execute("UPDATE progress SET last=?, done=? WHERE source=? AND stripe=?", (last, int(done), name, stripe))
             db.execute("COMMIT")
             counter[name] += len(rows)
+            if skipped:
+                counter[f"{name} skipped"] += skipped
         if done:
             return
+
+
+def verified_key(name):
+    return f"verified_{name}"
+
+
+def verify(db, name):
+    """Compare the store's rows for `name` with the service's count over the stripes' OBJECTID
+    range (rows added later are outside the stripes by design) and record the check in
+    store_meta; SystemExit when they differ by more than the source's slack."""
+    src = SOURCES[name]
+    top = db.execute("SELECT MAX(hi) FROM progress WHERE source=?", (name,)).fetchone()[0]
+    service = arcgis.count(src["url"], f"({src['where']}) AND OBJECTID <= {top}")
+    stored = db.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
+    if abs(service - stored) > int(service * src["slack"]):
+        raise SystemExit(f"{name}: the store holds {stored:,} rows, the service counts {service:,} up to OBJECTID "
+                         f"{top:,}. Move {STORE.name} aside and fetch again, or raise SOURCES['{name}']['slack'] "
+                         "if the county revised the layer.")
+    check = {"service": service, "stored": stored, "objectidMax": top, "checked": date.today().isoformat()}
+    db.execute("INSERT OR REPLACE INTO store_meta (key, value) VALUES (?, ?)", (verified_key(name), json.dumps(check)))
+    print(f"{name}: {stored:,} rows, service {service:,}: complete", file=sys.stderr)
+
+
+def store_problems(db):
+    """Why the store can't be built from (empty when it can): a source whose stripes are not all
+    done, that was never checked by verify(), or whose row count changed since. No network;
+    works on a read-only connection and on a store from before store_meta existed."""
+    problems = []
+    for name in SOURCES:
+        n, done = db.execute("SELECT COUNT(*), COALESCE(SUM(done), 0) FROM progress WHERE source=?",
+                             (name,)).fetchone()
+        if n == 0 or done < n:
+            problems.append(f"{name}: the fetch has not finished")
+            continue
+        try:
+            found = db.execute("SELECT value FROM store_meta WHERE key=?", (verified_key(name),)).fetchone()
+        except sqlite3.OperationalError:  # a store from before store_meta
+            found = None
+        if found is None:
+            problems.append(f"{name}: never checked against the service's count")
+            continue
+        was = json.loads(found[0])["stored"]
+        now = db.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
+        if now != was:
+            problems.append(f"{name}: {now:,} rows, {was:,} when checked")
+    return problems
 
 
 def write_atomic(path, data):
@@ -170,7 +216,7 @@ def fetch_fires():
     """Write the perimeters of config.FIRES to config.FIRE_FILE, after checking each id came back
     exactly once."""
     ids = ",".join(f"'{i}'" for i in config.FIRES)
-    data = get_json(FIRE_URL, {"where": f"IRWINID IN ({ids})", "outFields": "FIRE_NAME,YEAR_,IRWINID,GIS_ACRES",
+    data = arcgis.query(FIRE_URL, {"where": f"IRWINID IN ({ids})", "outFields": "FIRE_NAME,YEAR_,IRWINID,GIS_ACRES",
                                "outSR": 4326, "geometryPrecision": 6, "f": "geojson"})
     found = [f["properties"]["IRWINID"] for f in data["features"]]
     if sorted(found) != sorted(config.FIRES):
@@ -189,12 +235,12 @@ def fetch_dins():
     features = []
     for name, layer in config.DINS_LAYERS.items():
         url = DINS_URL.format(layer=layer)
-        want = get_json(url, {"where": "1=1", "returnCountOnly": "true", "f": "json"})["count"]
+        want = arcgis.count(url, "1=1")
         got = []
         while len(got) < want:
-            page = get_json(url, {"where": "1=1", "outFields": "DAMAGE,STRUCTURETYPE", "orderByFields": "OBJECTID",
+            page = arcgis.query(url, {"where": "1=1", "outFields": "DAMAGE,STRUCTURETYPE", "orderByFields": "OBJECTID",
                                   "resultOffset": len(got), "resultRecordCount": 4 * PAGE,
-                                  "outSR": 4326, "geometryPrecision": 6, "f": "geojson"})["features"]
+                                    "outSR": 4326, "geometryPrecision": 6, "f": "geojson"})["features"]
             if not page:
                 break
             got += page
@@ -212,16 +258,14 @@ def fetch_dins():
 def fetch_areas():
     """Write every CSA polygon to config.AREAS_FILE in one request, after checking the layer is the
     CSA layer and that every feature came back."""
-    name = get_json(CSA_LAYER, {"f": "json"})["name"]
+    name = arcgis.query(CSA_LAYER, {"f": "json"})["name"]
     if name != CSA_NAME:
         raise SystemExit(f"areas: layer {CSA_LAYER} is {name!r}, not {CSA_NAME!r}; find the layer again")
     url = f"{CSA_LAYER}/query"
-    want = get_json(url, {"where": "1=1", "returnCountOnly": "true", "f": "json"})["count"]
-    data = get_json(url, {"where": "1=1", "outFields": "CSA_ID,CITY_TYPE,LCITY,COMMUNITY,LABEL,Feat_Type",
-                          "outSR": 4326, "geometryPrecision": 6, "f": "geojson"})
-    # f=geojson puts the flag under "properties"; the count check catches truncation either way.
-    truncated = data.get("exceededTransferLimit") or (data.get("properties") or {}).get("exceededTransferLimit")
-    if truncated or len(data["features"]) != want:
+    want = arcgis.count(url, "1=1")
+    data = arcgis.query(url, {"where": "1=1", "outFields": "CSA_ID,CITY_TYPE,LCITY,COMMUNITY,LABEL,Feat_Type",
+                              "outSR": 4326, "geometryPrecision": 6, "f": "geojson"})
+    if arcgis.exceeded(data) or len(data["features"]) != want:
         raise SystemExit(f"areas: expected {want:,} features in one request, got {len(data['features']):,}")
     path = ROOT / config.AREAS_FILE
     write_atomic(path, data)
@@ -238,7 +282,7 @@ def main(workers=6, only=None):
     names = [only] if only else list(SOURCES)
     db = open_store()
     lock = threading.Lock()
-    counter = {name: 0 for name in names}
+    counter = Counter({name: 0 for name in names})
     jobs = []
     with ThreadPoolExecutor(max_workers=workers * len(names)) as pool:
         for name in names:
@@ -251,5 +295,4 @@ def main(workers=6, only=None):
         for j in jobs:
             j.result()  # surface any worker error
     for name in names:
-        n = db.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
-        print(f"{name}: {n:,} parcels in {STORE.relative_to(ROOT)}", file=sys.stderr)
+        verify(db, name)

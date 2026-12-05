@@ -62,6 +62,12 @@ class Entry(unittest.TestCase):
         self.assertEqual(e[-1], "Eaton")
         self.assertEqual(e[9:12], [None, None, None])
 
+    def test_full_entry_follows_entry_fields(self):
+        e = entry(parcel("12 Elm St", blk="elm-st-0-even-91101", mktTax=9000, units=2, nq="built", burned="Eaton"))
+        self.assertEqual(len(e), len(search_index.ENTRY_FIELDS))
+        self.assertEqual(e[search_index.ENTRY_FIELDS.index("tv")], 420000)
+        self.assertEqual(e[-1], "Eaton")
+
     def test_label_without_city(self):
         self.assertEqual(entry(parcel("12 Elm St", city=""))[0], "12 Elm St")
 
