@@ -113,7 +113,7 @@ it. LA raw files:
 
 ### SF adapter (`counties/sf/`)
 
-`config.py` (sources, `RATE`, `INFLATION`, `USE_GROUPS`, the house classes, `BUCKETS`, `COUNTY`),
+`config.py` (sources, `RATE`, `USE_GROUPS`, the house classes, `BUCKETS`, `COUNTY`),
 `adapter.py` (the field mapping), `sources.py` (raw-file readers), `fetch.py`, `situs.py` (`PROPLOC`), `base_year.py` (the estimate), `areas.py`
 (neighborhoods) and `validate.py` (`data/build/sf/validation.json`, run after the SF stage and `census.py --county sf`).
 
@@ -131,7 +131,7 @@ it. LA raw files:
 **Base year** (`base_year.py`; the rolls publish none). Each parcel's history is
 `{roll_year: (land, imp, sale)}` from the DataSF rolls 2007–2025 (`current_sales_date`) and the
 FY2026-27 roll (`RP1LNDVAL`, `RP1IMPVAL`, `RECURRSALD`). Land trends by the BOE factor
-(`config.INFLATION`, Letter to Assessors 2026/002); a rise off that trend is a reassessment, dated
+(`boe.trend` over `boe.FACTORS` in `pipeline/boe.py`, Letter to Assessors 2026/002); a rise off that trend is a reassessment, dated
 by a recorded sale near it (`SALE_LAG`, `LOOKAHEAD`) or else the roll year minus 1. Prop 8 cuts and
 their recapture are not events; a staged second step keeps the first year; a jump that returns to
 the old trend is undone; a sale with an off-trend fall is an event (`sale-down`); a new parcel
@@ -210,7 +210,7 @@ off, a bill about $2k too high each.
 
 **Base year** (`base_year.py`; the layer publishes none and has no past rolls). The one date is the
 parcel's latest recorded document (`DOCDATE`, `DOCTYPE`). A sale enrolls a round $1,000 price, and
-each lien date since multiplies it by that year's BOE inflation factor (`FACTORS`) and truncates to
+each lien date since multiplies it by that year's BOE inflation factor (`boe.FACTORS`, `pipeline/boe.py`) and truncates to
 the dollar; `priced(assessed, year)` tests whether the value is a round price times the factors of
 every lien date after the sale (n) or every one but the first (n − 1), within a window that grows
 with n. The test runs for documents from 2008 to 2025 (`PRICED_YEARS`); 2001–07 values sit a small
