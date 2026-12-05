@@ -19,7 +19,8 @@ prefix="v/$build/"
 . tools/wrangler.sh
 BUCKET=prop13-map-data
 RECORD=data/build/r2-uploaded.txt
-JOBS=8
+# Each put is its own node process: keep this low so the machine stays usable.
+JOBS=${UPLOAD_JOBS:-2}
 ATTEMPTS=${UPLOAD_ATTEMPTS:-3}
 DELAY=${UPLOAD_RETRY_DELAY:-10}
 mkdir -p data/build
@@ -39,6 +40,7 @@ pending() { grep -vxF -f "$RECORD" "$wanted" > "$todo" || true; wc -l < "$todo" 
 
 count=$(pending)
 echo "upload_tiles: $count archive(s) to upload under $prefix" >&2
+[ "$count" -eq 0 ] || wrangler_resolve
 
 # One put; on success its line goes straight into the record (a short append is atomic, so the
 # parallel puts can't interleave lines).
@@ -49,7 +51,7 @@ put() {
     && echo "$key $sum" >> "$RECORD"
 }
 export -f put wrangler
-export BUCKET WRANGLER_VERSION prefix RECORD
+export BUCKET WRANGLER_VERSION WRANGLER_BIN prefix RECORD
 
 left=$count
 for attempt in $(seq 1 "$ATTEMPTS"); do
@@ -58,7 +60,7 @@ for attempt in $(seq 1 "$ATTEMPTS"); do
     echo "upload_tiles: $left failed; retrying in ${DELAY}s (attempt $attempt of $ATTEMPTS)" >&2
     sleep "$DELAY"
   fi
-  xargs -P "$JOBS" -L 1 bash -c 'put "$0" "$1"' < "$todo" || true
+  nice -n 10 xargs -P "$JOBS" -L 1 bash -c 'put "$0" "$1"' < "$todo" || true
   left=$(pending)
 done
 
