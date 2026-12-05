@@ -1,6 +1,7 @@
 """Houses whose estimate the roll can't support: they get no new buyer's tax, gap or share, and props["nq"]
 says why ("assessed": the roll lists a placeholder value; "comps": fewer than config.COMPS_MIN recent
-sales nearby; "size": the size on record; "built": assessed below market when built).
+sales within config.COMPS_REACH_KM, none included; "size": the size on record; "built": assessed
+below market when built).
 
 The size and built rules compare a house's estimate with its own assessment. Its excess is
 (mkt / assessed) divided by the median of that ratio over every house with an estimate and the
@@ -62,9 +63,12 @@ def size_bias(p):
 
 
 def reason(p, ratios, year_floor):
-    """"assessed", "comps", "size", "built" or None. Only houses estimated from comps can be flagged: a
-    recent sale at market is its own estimate."""
+    """"assessed", "comps", "size", "built" or None. Only houses estimated from comps, or with no
+    sale in reach to estimate from (comp_count 0), can be flagged: a recent sale at market is its
+    own estimate."""
     props = p.props
+    if p.comp_count == 0:
+        return "comps"
     if p.comp_sqft is None or "mkt" not in props:
         return None
     if p.assessed < ASSESSED_FLOOR:
@@ -85,6 +89,12 @@ def reason(p, ratios, year_floor):
     if yb and by > year_floor and 0 <= by - yb <= BUILT_YEARS and excess / size_bias(p) >= BUILT_EXCESS:
         return "built"
     return None
+
+
+def few_comps(parcels):
+    """How many houses keep an estimate priced from fewer than config.COMPS_K sales."""
+    return sum(1 for p in parcels if "mkt" in p.props and p.comp_count is not None
+               and p.comp_count < config.COMPS_K)
 
 
 def flag(parcels, cfg):

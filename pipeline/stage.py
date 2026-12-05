@@ -209,7 +209,9 @@ def run_stage(county, bbox=None, store=None):
     log(start, f"market: {market.count:,} comps, {market.non_market:,} recent base years not at market")
     # Before anything reads the estimates: condos, blocks, cells, search and meta.
     flags = quality.flag(by_pid.values(), cfg)
-    log(start, "quality: no estimate for " + ", ".join(f"{flags[k]:,} ({k})" for k in quality.REASONS))
+    few = quality.few_comps(by_pid.values())
+    log(start, "quality: no estimate for " + ", ".join(f"{flags[k]:,} ({k})" for k in quality.REASONS)
+        + f"; {few:,} priced from fewer than {config.COMPS_K} sales")
     exempt = Counter(p.props["ex"] for p in by_pid.values() if "ex" in p.props)
     log(start, f"exempt: {exempt[parcel_records.EXEMPT]:,} exempt, "
                f"{exempt[parcel_records.MAY_BE_EXEMPT]:,} may be exempt")
@@ -256,7 +258,8 @@ def run_stage(county, bbox=None, store=None):
               "totals": summaries.gap_totals(house_parcels),
               "premium": block_files.premium(house_parcels, cfg),
               "breakdown": summaries.breakdown(houses),
-              "quality": {"nonMarket": market.non_market, **{k: flags[k] for k in quality.REASONS}},
+              "quality": {"nonMarket": market.non_market, "fewComps": few,
+                          **{k: flags[k] for k in quality.REASONS}},
               "billByYear": summaries.bill_by_bucket(house_parcels, cfg.buckets),
               "byKind": summaries.by_kind(ordered, cfg),
               "tpsfCap": summaries.tpsf_cap(tpsf),

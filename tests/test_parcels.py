@@ -415,6 +415,24 @@ class Market(unittest.TestCase):
         self.assertEqual(p.comp_count, 4)
         self.assertEqual(p.props["mkt"], 500000)
 
+    def test_no_sale_in_reach_counts_zero(self):
+        p = subject(1980)
+        p.center = (-118.0, 34.3)  # about 27 km from every sale
+        self.est.apply(p)
+        self.assertEqual(p.comp_count, 0)
+        self.assertNotIn("mkt", p.props)
+
+    def test_sales_past_the_reach_left_out(self):
+        near = [sale(i) for i in range(5)]
+        # 0.025 degrees east at 34.1°: about 2.3 km, past COMPS_REACH_KM.
+        far = [SimpleNamespace(sale_ppsf=5000.0, center=(-118.175 + i * 0.0001, 34.1), props={"sqft": 1000})
+               for i in range(10)]
+        est = parcels.MarketEstimator(near + far, LA)
+        p = subject(1980)
+        p.center = (-118.199, 34.1)
+        est.apply(p)
+        self.assertEqual((p.comp_count, p.props["mkt"]), (5, 500000))
+
     def test_no_non_market_among_alike_sales(self):
         self.assertEqual(self.est.non_market, 0)
 
@@ -444,6 +462,27 @@ class NonMarket(unittest.TestCase):
         beside.center = low.center
         est.apply(beside)
         self.assertEqual(beside.props["mkt"], 500000)
+
+    def test_sparse_sale_judged_against_its_neighbors(self):
+        # Six neighbors, fewer than COMPS_K but at least COMPS_MIN: still tested.
+        low = sale(6, ppsf=100.0)
+        est = parcels.MarketEstimator([sale(i) for i in range(6)] + [low], LA)
+        self.assertEqual((est.count, est.non_market), (6, 1))
+
+    def test_homeowner_below_the_hox_share_dropped(self):
+        cfg = dataclasses.replace(LA, non_market_share=0.4, non_market_hox_share=0.6)
+        owner, buyer = sale(15, ppsf=250.0), sale(16, ppsf=250.0)  # each 0.5 of its neighbors
+        owner.props["hox"] = 1
+        est = parcels.MarketEstimator([sale(i) for i in range(15)] + [owner, buyer], cfg)
+        self.assertEqual(est.non_market, 1)
+        self.assertIsNone(owner.sale_ppsf)
+        self.assertEqual(buyer.sale_ppsf, 250.0)
+
+    def test_hox_share_off_by_default(self):
+        owner = sale(15, ppsf=150.0)
+        owner.props["hox"] = 1
+        est = parcels.MarketEstimator([sale(i) for i in range(15)] + [owner], LA)
+        self.assertEqual(est.non_market, 0)
 
     def test_too_few_neighbors_kept(self):
         low = sale(3, ppsf=100.0)

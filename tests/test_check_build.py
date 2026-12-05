@@ -392,6 +392,13 @@ class Gate(unittest.TestCase):
         self.assertNotRefused("region la: rate")
         self.assertNotRefused("region la: paidShare")
 
+    def test_no_estimate_counts_only_the_reasons(self):
+        # nonMarket and fewComps houses keep an estimate: 1 of 1,000 houses has none, not 1,002.
+        self.write_figures(with_la(quality={"nonMarket": 30, "fewComps": 900, "built": 1}))
+        self.assertEqual(self.errors(), [])
+        self.write_figures(with_la(quality={"nonMarket": 0, "comps": 60}))
+        self.assertRefused("region la: noEstimate 0.06 is outside")
+
     def test_no_premium_needs_no_premium_check(self):
         self.write_figures(with_la(premium=None))
         self.assertEqual(self.errors(), [])

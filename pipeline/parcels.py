@@ -123,7 +123,7 @@ class Parcel:
     sale_ppsf: float | None = None     # assessed $/sqft when this is a recent house sale at market
     assessed: int = 0                  # land + improvements, before exemptions
     comp_sqft: float | None = None     # median sq ft of the sales that priced it
-    comp_count: int | None = None      # how many sales priced it
+    comp_count: int | None = None      # how many sales priced it; 0 when none is within reach
     held_year: int | None = None       # held_year(rec): what long-held and year buckets test
     area: str | None = None            # the county's area name at the center; never in props or tiles
     street: str = ""                   # street_name(rec); never in props or tiles
@@ -181,20 +181,28 @@ def from_record(rec, cfg, perimeters=None, center=None):
 # ---------- market estimate ----------
 
 class MarketEstimator:
-    """Median assessed $/sqft of the K nearest recent house sales, on a coarse grid. A recent base
-    year far below its neighbors' (cfg.non_market_share) is not a sale at market: it is dropped from
-    the comps (its sale_ppsf becomes None) and the house is estimated like any other."""
+    """Median assessed $/sqft of the K nearest recent house sales within config.COMPS_REACH_KM, on a
+    coarse grid. A recent base year far below its neighbors' (is_non_market) is not a sale at
+    market: it is dropped from the comps (its sale_ppsf becomes None) and the house is estimated
+    like any other."""
 
     CELL = 0.004  # degrees, roughly 400 m
+    KM_PER_DEGREE = 111.32
 
     def __init__(self, parcels, cfg):
         self.kx = math.cos(math.radians(cfg.latitude))
         self.non_market_share = cfg.non_market_share
+        self.non_market_hox_share = cfg.non_market_hox_share
+        # Squares of cells to scan, the last reaching COMPS_REACH_KM on its shorter (east-west) side.
+        cell_km = self.CELL * self.KM_PER_DEGREE * self.kx
+        self.reaches = (1, 2, max(4, math.ceil(config.COMPS_REACH_KM / cell_km)))
+        self.reach2 = (config.COMPS_REACH_KM / self.KM_PER_DEGREE) ** 2  # in squared degrees of latitude
         candidates = [p for p in parcels if p.sale_ppsf is not None and p.center]
         everyone = self._grid(candidates)
         # Each sale is judged against all candidates in one pass, so the result doesn't depend
         # on order.
-        rejected = [p for p in candidates if self._non_market(everyone, p)]
+        rejected = [p for p in candidates
+                    if self.is_non_market(self.ratio(everyone, p), p.props.get("hox"))]
         for p in rejected:
             p.sale_ppsf = None
         self.non_market = len(rejected)
@@ -212,19 +220,32 @@ class MarketEstimator:
         return grid
 
     def _nearest(self, grid, c, skip=None):
-        """The COMPS_K sales nearest c, nearest first, leaving out `skip`."""
+        """The COMPS_K sales nearest c within COMPS_REACH_KM, nearest first, leaving out `skip`."""
         cx, cy = self._cell(c)
-        for reach in (1, 2, 4):
+        for reach in self.reaches:
             near = [p for dx in range(-reach, reach + 1) for dy in range(-reach, reach + 1)
                     for p in grid.get((cx + dx, cy + dy), ()) if p is not skip]
             if len(near) >= config.COMPS_K:
                 break
-        near.sort(key=lambda p: ((c[0] - p.center[0]) * self.kx) ** 2 + (c[1] - p.center[1]) ** 2)
-        return near[: config.COMPS_K]
+        dist = [(((c[0] - p.center[0]) * self.kx) ** 2 + (c[1] - p.center[1]) ** 2, i, p)
+                for i, p in enumerate(near)]
+        return [p for d, _, p in sorted(t for t in dist if t[0] <= self.reach2)][: config.COMPS_K]
 
-    def _non_market(self, grid, sale):
+    def ratio(self, grid, sale):
+        """A recent sale's $/sq ft over the median of its nearest other sales in `grid`, or None
+        with fewer than config.COMPS_MIN of them."""
         near = self._nearest(grid, sale.center, skip=sale)
-        return len(near) >= config.COMPS_K and sale.sale_ppsf < self.non_market_share * statistics.median(p.sale_ppsf for p in near)
+        if len(near) < config.COMPS_MIN:
+            return None
+        return sale.sale_ppsf / statistics.median(p.sale_ppsf for p in near)
+
+    def is_non_market(self, ratio, hox):
+        """Whether a recent base year at `ratio` to its neighbors (None: untested) was not set by a
+        sale at market: under non_market_share, or under non_market_hox_share with the homeowner's
+        exemption (`hox`), the mark of an owner who already lived there."""
+        if ratio is None:
+            return False
+        return ratio < self.non_market_share or bool(hox) and ratio < self.non_market_hox_share
 
     def comps(self, c):
         """(median $/sqft, median sq ft, how many sales) of the sales nearest c, or None when there
@@ -249,7 +270,10 @@ class MarketEstimator:
             props["mktTax"], props["gap"] = props["tax"], 0
         else:
             comps = self.comps(parcel.center)
-            if not (comps and comps[0]):
+            if comps is None:
+                parcel.comp_count = 0  # no recent sale within reach: quality.flag says why
+                return
+            if not comps[0]:
                 return
             ppsf, parcel.comp_sqft, parcel.comp_count = comps
             props["mkt"] = int(round(ppsf * props["sqft"], -3))

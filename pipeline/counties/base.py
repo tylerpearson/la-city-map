@@ -30,12 +30,17 @@ class CountyConfig:
     latitude: float            # 34.1 | 37.76    (comps x-scale cos(lat))
     id_base: int               # counties.ID_BASE[id] (stage asserts parcel count < counties.ID_SPAN)
     buckets: tuple             # ((label, lo, hi), ...), contiguous from 0 to 9999 (stage asserts)
+    # A recent base year (>= recent_sale_from) whose assessed $/sq ft is under non_market_share of
+    # its nearest recent sales' median is not a sale at market (parcels.MarketEstimator), nor is
+    # one under non_market_hox_share that holds the homeowner's exemption: an owner who already
+    # lived there (a family or base-value transfer). 0 turns the second test off.
     non_market_share: float    # 0.25 | 0.25 until S2's evidence says otherwise (comment with the trough)
     census: CensusSource
     min_parcels: int = 0       # 2_000_000 | 140_000: a full stage with fewer drawn parcels stops (a short fetch)
     # The county's parcel number as a regex (no anchors), dashes optional: LA "[0-9]{4}-?[0-9]{3}-?[0-9]{3}".
     # tools/check_build.py refuses any public string of the region that holds one.
     pid_shape: str = ""
+    non_market_hox_share: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

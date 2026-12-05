@@ -25,6 +25,7 @@ import blocks  # noqa: E402
 import config  # noqa: E402
 import counties  # noqa: E402
 import parcels  # noqa: E402
+import quality  # noqa: E402
 import search_index  # noqa: E402
 
 BUILD_DIR = Path(__file__).resolve().parent.parent / config.BUILD_DIR
@@ -154,8 +155,8 @@ def region_stats(region):
     missing or a denominator is zero. premium is left out when the region has none."""
     totals = region.get("totals") or {}
     houses = ((region.get("byKind") or {}).get("h") or {}).get("count")
-    quality = region.get("quality")
-    flagged = sum(quality.values()) if isinstance(quality, dict) else None
+    counts = region.get("quality")  # quality.REASONS counts, and counts of houses that keep an estimate
+    flagged = sum(counts.get(k, 0) for k in quality.REASONS) if isinstance(counts, dict) else None
     medians = [m for m in ((region.get("billByYear") or {}).get("median") or []) if m is not None]
     stats = {
         "rate": _ratio(totals.get("atMarket"), totals.get("marketValue")),

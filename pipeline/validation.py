@@ -32,25 +32,24 @@ def read_ndjson(path):
 
 
 def non_market_ratios(records, cfg):
-    """Each recent sale's $/sq ft over the median of its COMPS_K nearest other recent sales: the
-    histogram behind cfg.non_market_share (MarketEstimator's test, before it drops any), in 0.05
-    bins, with the emptiest bin from 0.1 to 0.5 (`trough`), where the share belongs."""
+    """Each recent sale's $/sq ft over the median of its nearest other recent sales
+    (MarketEstimator.ratio, COMPS_MIN to COMPS_K of them): the histogram behind
+    cfg.non_market_share and cfg.non_market_hox_share (MarketEstimator's test, before it drops
+    any), in 0.05 bins, with the emptiest bin from 0.1 to 0.5 (`trough`), where the share belongs.
+    `below` counts the sales the test drops."""
     houses = [parcels.from_record(r, cfg) for r in records if parcels.is_comparable_house(r)]
     candidates = [p for p in houses if p.sale_ppsf is not None and p.center]
     est = parcels.MarketEstimator([], cfg)
     grid = est._grid(candidates)
-    ratios = []
-    for p in candidates:
-        near = est._nearest(grid, p.center, skip=p)
-        if len(near) >= config.COMPS_K:
-            ratios.append(p.sale_ppsf / statistics.median(q.sale_ppsf for q in near))
-    hist = Counter(min(int(r / 0.05), 30) for r in ratios)
+    judged = [(est.ratio(grid, p), p.props.get("hox")) for p in candidates]
+    judged = [(r, hox) for r, hox in judged if r is not None]
+    hist = Counter(min(int(r / 0.05), 30) for r, _ in judged)
     bins = [{"from": round(i * 0.05, 2), "n": hist.get(i, 0)} for i in range(31)]
     low = [b for b in bins if 0.1 <= b["from"] <= 0.5]
     trough = min(low, key=lambda b: (b["n"], -b["from"]))
-    return {"candidates": len(candidates), "judged": len(ratios),
-            "below": sum(r < cfg.non_market_share for r in ratios), "share": cfg.non_market_share,
-            "histogram": bins, "trough": trough["from"]}
+    return {"candidates": len(candidates), "judged": len(judged),
+            "below": sum(est.is_non_market(r, hox) for r, hox in judged), "share": cfg.non_market_share,
+            "hoxShare": cfg.non_market_hox_share, "histogram": bins, "trough": trough["from"]}
 
 
 # A parcel number stands alone when no letter, digit or "." (a decimal, a hash) touches it. A "-"

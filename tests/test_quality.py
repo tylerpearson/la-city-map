@@ -72,6 +72,18 @@ class Comps(unittest.TestCase):
     def test_placeholder_wins(self):
         self.assertEqual(quality.reason(house(comp_count=4, assessed=10), RATIOS, LA.year_floor), "assessed")
 
+    def test_no_sale_in_reach_flagged(self):
+        p = house(comp_count=0, comp_sqft=None)
+        for key in ("mkt", "mktTax", "gap", "share"):
+            del p.props[key]
+        counts = quality.flag([p] + cohort(1975), LA)
+        self.assertEqual((counts["comps"], p.props["nq"]), (1, "comps"))
+
+    def test_few_comps_counts_estimates_from_under_comps_k(self):
+        houses = [house(comp_count=n) for n in (4, 5, 14, 15)] + [house(comp_count=None, comp_sqft=None)]
+        quality.flag(houses + cohort(1975), LA)  # the 4 loses its estimate
+        self.assertEqual(quality.few_comps(houses), 2)
+
     def test_flag_counts_comps(self):
         p = house(comp_count=4)
         counts = quality.flag([p] + cohort(1975), LA)
