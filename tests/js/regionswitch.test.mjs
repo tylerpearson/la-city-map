@@ -11,7 +11,7 @@ test("one option per region, named by its label, showing the region in view", ()
   const store = createStore({ region: "la" });
   createRegionSwitch(select, { regions, store, onPick() {} });
   assert.equal(select.hidden, false);
-  assert.deepEqual(select.childNodes.map((o) => o.textContent), ["LA", "San Diego", "SF"]);
+  assert.deepEqual(select.childNodes.map((o) => o.textContent), ["Los Angeles", "San Diego", "San Francisco"]);
   assert.deepEqual(select.childNodes.map((o) => o.getAttribute("value")), ["la", "sd", "sf"]);
   assert.equal(select.value, "la");
   store.set({ region: "sf" });

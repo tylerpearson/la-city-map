@@ -19,7 +19,7 @@ test("a region joins its data, its presentation and its content", () => {
 });
 
 test("each region has a short label for the switch", () => {
-  assert.deepEqual(regions.list.map((r) => r.label), ["LA", "San Diego", "SF"]);
+  assert.deepEqual(regions.list.map((r) => r.label), ["Los Angeles", "San Diego", "San Francisco"]);
 });
 
 test("San Diego's attribution credits SanGIS", () => {

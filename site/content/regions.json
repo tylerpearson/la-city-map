@@ -2,7 +2,7 @@
   "regions": [
     {
       "id": "la",
-      "label": "LA",
+      "label": "Los Angeles",
       "home": [-118.944703, 33.7, -117.646386, 34.823304],
       "attribution": "Parcels: LA County Assessor · Fire perimeters: CAL FIRE"
     },
@@ -30,7 +30,7 @@
     },
     {
       "id": "sf",
-      "label": "SF",
+      "label": "San Francisco",
       "home": [-122.5144, 37.7081, -122.3593, 37.8285],
       "attribution": "Parcels: SF Assessor-Recorder",
       "scales": {
