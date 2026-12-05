@@ -2,11 +2,10 @@
 // and inside views call store.set.
 import { loadData } from "./data.js";
 import { createStore, changed } from "./state.js";
-import { DEFAULT_MODE, reconcile, houseMode, isTractMode } from "./scales.js";
+import { DEFAULT_MODE, reconcile } from "./scales.js";
 import { createMap, addLayers, render, syncLevel, onFeatureHover, onParcelClick, onCellClick, fitBlock, setCliffs,
-  PARCEL_ZOOM } from "./map.js";
-import { renderBlock } from "./block.js";
-import { renderParcel } from "./parcelcard.js";
+  PARCEL_ZOOM, STEERED } from "./map.js";
+import { createPanel } from "./panel.js";
 import { createLegend } from "./legend.js";
 import { createRail } from "./rail.js";
 import { create3dToggle } from "./toggle3d.js";
@@ -15,7 +14,7 @@ import { createTour } from "./tour.js";
 import { createRegionSwitch } from "./regionswitch.js";
 import { followRegion, parseHash } from "./regions.js";
 import { tipContent } from "./maptip.js";
-import { tipCorner } from "./place.js";
+import { tipCorner, coverOf } from "./place.js";
 
 const PLACE_ZOOM = 17.5;
 const BLOCK_ZOOM = 17; // a shared block starts here until it is fitted
@@ -42,6 +41,7 @@ const store = createStore({ mode: DEFAULT_MODE, level: "cells", block: null, foc
 
 // The rail renders first and on its own: a map that fails (no WebGL, a bad style) leaves it whole.
 createRail($("#rail-body"), { regions, store });
+const blockPanel = createPanel(panel, { page: document.body, blockFor: data.block, regions, store, onClose: dismissPanel });
 
 const map = sharedCenter ? startMap({ center: sharedCenter, zoom: BLOCK_ZOOM })
   : startMap({ center: middle(regions.get(startRegion).home), zoom: 9 }, regions.get(startRegion).home);
@@ -73,15 +73,8 @@ function countyPadding(map) {
 
 // ---------- state -> views ----------
 
-let panelDrawn = Promise.resolve(); // settles once the panel shows the current block or place
-
 store.subscribe((state, prev) => {
   if (map) render(map, state);
-  // The map legend keys the row's colors only while it shows the same parcel scale.
-  panel.classList.toggle("needs-key", isTractMode(state.mode) || state.level === "cells");
-  if (changed(state, prev, "block", "focus", "place") || houseMode(state.mode) !== houseMode(prev.mode)) {
-    panelDrawn = drawPanel(state);
-  }
   if (map && changed(state, prev, "cliffs")) {
     blockCenter(state.block).then((center) => {
       if (store.get().cliffs === state.cliffs) setCliffs(map, state.cliffs, { center, covered: mapCover(map) });
@@ -104,34 +97,9 @@ function syncUrl(state, prev) {
   else history.replaceState(null, "", urlFor(hash));
 }
 
-// The panel shows the open block, or the searched parcel on no block, or nothing. Each is worded
-// in its own region, whatever region the rest of the page follows.
-async function drawPanel(state) {
-  const { place } = state;
-  if (place) {
-    const region = regions.get(regions.at([place.lon, place.lat]) ?? state.region);
-    showPanel(() => renderParcel(panel, place, { onClose: dismissPanel, region }));
-  } else await drawBlock(state);
-}
-
-function showPanel(draw) {
-  panel.hidden = !draw;
-  document.body.classList.toggle("block-open", !!draw);
-  draw?.();
-}
-
-// Blocks are loaded before they're opened, so this resolves from the cache.
-async function drawBlock({ block: key, focus }) {
-  const block = await data.block(key);
-  const now = store.get();
-  if (now.block !== key || now.focus !== focus || now.place) return; // superseded meanwhile
-  showPanel(block && (() => renderBlock(panel, block, {
-    onClose: dismissPanel, focus, mode: houseMode(now.mode), region: regions.get(block.rg) })));
-}
-
 // Frames the open block once the panel is up, so the fit clears the part of the map it covers.
 async function fitToBlock(key, { animate }) {
-  const [coords] = await Promise.all([data.blockPoints(key), panelDrawn]);
+  const [coords] = await Promise.all([data.blockPoints(key), blockPanel.drawn()]);
   if (map && coords.length && store.get().block === key) {
     fitBlock(map, coords, mapCover(map), store.get().cliffs, { animate });
   }
@@ -141,15 +109,9 @@ async function fitToBlock(key, { animate }) {
 // desktop, the bottom on phones) and the block panel (over the bottom on desktop, above the
 // map on phones).
 function mapCover(map) {
-  const box = map.getContainer().getBoundingClientRect();
-  const cover = { top: 0, bottom: 0 };
-  for (const el of [$("#legend"), panel]) {
-    const r = el.getBoundingClientRect(); // all zero for the panel on phones (display: contents)
-    if (el.hidden || !r.height || r.bottom <= box.top || r.top >= box.bottom) continue;
-    if (r.top + r.bottom < box.top + box.bottom) cover.top = Math.max(cover.top, r.bottom - box.top);
-    else cover.bottom = Math.max(cover.bottom, box.bottom - r.top);
-  }
-  return cover;
+  // The panel's rect is all zero on phones (display: contents).
+  const rects = [$("#legend"), panel].map((el) => (el.hidden ? null : el.getBoundingClientRect()));
+  return coverOf(map.getContainer().getBoundingClientRect(), rects);
 }
 
 async function blockCenter(key) {
@@ -173,8 +135,11 @@ map?.on("load", () => {
   onCellClick(map, (center) => map.easeTo({ center, zoom: Math.min(map.getZoom() + 2, PARCEL_ZOOM + 0.5) }));
 });
 
-// Free movement: the page follows the region the camera is in.
-map?.on("moveend", () => {
+// Free movement: the page follows the region the camera is in. The page's own flights (STEERED)
+// already set their region, and one cut short by the next would follow wherever it stopped; a
+// resize in mid-flight would follow wherever the flight had got to.
+map?.on("moveend", ({ steered }) => {
+  if (steered || map.isEasing()) return;
   const { lng, lat } = map.getCenter();
   const [[w, s], [e, n]] = map.getBounds().toArray();
   store.set({ region: followRegion(store.get().region, [lng, lat], regions, [w, s, e, n]) });
@@ -182,11 +147,21 @@ map?.on("moveend", () => {
 
 // ---------- inputs ----------
 
-createSearch($("#q"), $("#q-list"), data.searchEntries, (entry) => {
+// The field keeps a picked address while the panel shows what the pick opened, and empties once
+// it shows anything else.
+let searched = null; // the block key or place the last pick opened
+const search = createSearch($("#q"), $("#q-list"), data.searchEntries, (entry) => {
+  searched = entry.block ?? entry;
   if (entry.block) openBlock(entry.block, { focus: entry.addr });
   else showPlace(entry);
   bringUp($(".stage"));
 }, { areas: data.areas });
+store.subscribe((state, prev) => {
+  if (searched && changed(state, prev, "block", "place") && (state.block ?? state.place) !== searched) {
+    searched = null;
+    search.clear();
+  }
+});
 
 createRegionSwitch($("#region"), { regions, store, onPick: (region) => goToRegion(region, { push: true }) });
 
@@ -215,13 +190,17 @@ function currentHash() {
 }
 
 // The region switch (and a region hash): close the panel, follow the region, fly to its home. A
-// switch press is a step Back undoes (`push`); a hash change is already in the history.
-function goToRegion(region, { push = false } = {}) {
+// switch press is a step Back undoes (`push`); a hash change is already in the history. The
+// flight is framed once the panel is gone, so neither the padding nor the map's size counts it.
+async function goToRegion(region, { push = false } = {}) {
   const hash = hashFor({ region });
   if (push && location.hash !== hash) history.pushState(null, "", urlFor(hash));
   closePanel({ region });
-  map?.fitBounds(regions.get(region).home, { padding: countyPadding(map),
-    duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : REGION_FLIGHT_MS });
+  await blockPanel.drawn();
+  if (!map || store.get().region !== region) return; // another pick since
+  map.resize(STEERED); // on phones the map just grew back, before its resize observer ran
+  map.fitBounds(regions.get(region).home, { padding: countyPadding(map),
+    duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : REGION_FLIGHT_MS }, STEERED);
 }
 
 // Opens a block once its ZIP file has loaded and frames it; a later call wins over one still
@@ -256,7 +235,7 @@ function dismissPanel() {
 function showPlace(place) {
   opening++; // supersedes a block still loading
   store.set({ block: null, focus: null, place, region: regions.at([place.lon, place.lat]) ?? store.get().region });
-  map?.flyTo({ center: [place.lon, place.lat], zoom: PLACE_ZOOM });
+  map?.flyTo({ center: [place.lon, place.lat], zoom: PLACE_ZOOM }, STEERED);
 }
 
 function showMapTip(f, point) {

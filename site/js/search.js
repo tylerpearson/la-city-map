@@ -25,6 +25,7 @@ function match(entries, q) {
   return found;
 }
 
+// Returns { clear() }, which empties the field and closes its suggestions.
 export function createSearch(input, list, entriesFor, onPick, { areas = [] } = {}) {
   let active = -1;
   let matches = [];
@@ -102,4 +103,11 @@ export function createSearch(input, list, entriesFor, onPick, { areas = [] } = {
     render();
   });
   input.addEventListener("blur", close);
+  return {
+    clear() {
+      input.value = "";
+      matches = [];
+      close();
+    },
+  };
 }

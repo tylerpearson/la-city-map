@@ -49,11 +49,19 @@ cities and City of San Diego community plan areas. SD has no burned lots. Checke
 
 | # | Place | Block | What the line claims | Houses that carry it (2026 roll as of 2026-12-01) |
 |---|---|---|---|---|
-| 1 | North Park, San Diego | `pentuckett-ave-1700-even-92104` | Nine houses, same floor area, many times apart | 16 houses; nine at 874 sq ft pay $286 to $13,081 (1784 vs 1776). Without 1784, $1,972 (1726) to $13,081. |
-| 2 | Clairemont Mesa, San Diego | `moraga-ave-4100-odd-92117` | Four same-size houses, more than tenfold apart | Four at 1,109 sq ft: 4125 $719, 4173 $6,548, 4143 $7,680, 4191 $13,057 (18×). |
+| 1 | Clairemont Mesa, San Diego | `moraga-ave-4100-odd-92117` | Four same-size houses, more than tenfold apart | Four at 1,109 sq ft: 4125 $719, 4173 $6,548, 4143 $7,680, 4191 $13,057 (18×). |
+| 2 | La Mesa | `jackson-dr-6100-even-91942` | Houses of nearly the same size, more than ten times apart | 6132 (1,068 sq ft) $581 against 6136 (1,101 sq ft) $6,159 and 6144 (1,101 sq ft) $8,250. |
 | 3 | La Jolla, San Diego | `beaumont-ave-5600-odd-92037` | A long-held house pays a small fraction of a smaller, recently bought one | 5641 (1,430 sq ft, 2000 or earlier) $1,792 against 5667 (1,197 sq ft, 2024, a comp) $24,644. 5661 (1,429 sq ft, $42,572) pays above its estimate, so the line doesn't lean on it. |
 | 4 | Chula Vista | `date-st-300-odd-91911` | A house half the size of the largest pays more than any of them | 345 (924 sq ft) $9,266 and 375 (1,136 sq ft) $9,437 against the four 2,210 sq ft houses (379–385) at $4,422 to $6,310. |
 | 5 | Escondido | `avenida-amorosa-3500-even-92029` | Three identical-size houses, modest to very large | Three at 2,693 sq ft: 3526 $1,010, 3514 $5,312, 3558 $19,357. |
 
-Alternate: `jackson-dr-6100-even-91942` (La Mesa): 6132 (1,068 sq ft) $581 against 6136 (1,101 sq
-ft) $6,159 and 6144 (1,101 sq ft) $8,250.
+The tour opens on the two blocks whose receipts' N× holds without their lowest house (Moraga
+37× → 22×, Jackson 18× → 15×). On the others one house sits far below the next-lowest old-base
+house, so the receipts' N× rests on it: Beaumont 24× → 7.3× (and its high receipt is 5661), Date
+St 27× → 5.0× (353 at $0.37/sq ft against $2.00), Avenida Amorosa 23× → 4.3× ($0.38 against
+$1.97). A value that low can be a restricted one (a Mills Act contract, say) rather than Prop 13:
+check those houses against the Assessor before relying on the lines.
+
+Dropped: `pentuckett-ave-1700-even-92104` (North Park), whose 46× rests on 1784 ($22,858
+taxable, about $0.33/sq ft against $1.65 for the next-lowest; 9.1× without it). North Park has
+many Mills Act houses; don't bring it back until 1784 is checked.

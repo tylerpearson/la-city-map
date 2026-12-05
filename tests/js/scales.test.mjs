@@ -148,11 +148,20 @@ test("an overridden mode matches each feature's rg, the default region taking th
     const expr = colorExpression(mode, level, regions.list);
     assert.deepEqual(expr.slice(0, 2), ["match", ["to-string", ["get", "rg"]]]);
     assert.deepEqual([expr[2], expr[4]], ["sd", "sf"]);
-    assert.deepEqual(expr[3], colorExpression(mode, level));
+    assert.deepEqual(stepsOf(expr[3]), scaleFor(mode, level, regions.byId("sd")).breaks);
     assert.deepEqual(stepsOf(expr[5]), scaleFor(mode, level, sf).breaks);
     assert.deepEqual(expr[6], colorExpression(mode, level));
     assert.equal(expr.length, 7);
   }
+  assert.deepEqual(colorExpression("income", "parcels", regions.list)[3], colorExpression("income"));
+});
+
+test("San Diego's years, floored at 2000, use the whole ramp: the floor alone is darkest", () => {
+  const sd = regions.byId("sd");
+  const { colors } = scaleFor("year", "parcels", sd);
+  assert.equal(colorFor("year", 2000, "parcels", sd), colors[0]);
+  assert.equal(colorFor("year", 2001, "parcels", sd), colors[1]);
+  assert.equal(colorFor("year", 2025, "parcels", sd), colors[5]);
 });
 
 test("with one region an override still applies, with no match", () => {

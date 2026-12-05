@@ -13,6 +13,9 @@ const CELLS = "cells";
 const CELL_LAYER = "cells";
 const TRACTS = "tracts";
 export const PARCEL_ZOOM = 13; // parcels draw from here; cells below
+// Event data for the page's own camera flights: their move events carry `steered`, so free
+// movement can be told apart (main.js follows the region only on that).
+export const STEERED = { steered: true };
 const INK = "#1f1d1a";
 
 // 3D "tax cliffs": parcels extruded by tax per sq ft, capped at each region's 98th percentile.
@@ -101,10 +104,7 @@ export function addLayers(map, { parcelsDir, cellsUrl, tractsUrl, regions }) {
   regionList = regions.list;
   cliffCap = capExpression(regionList);
   const before = firstSymbolLayer(map);
-  map.addSource(PARCELS, {
-    type: "vector", url: regionalSource(PARCELS, parcelsDir),
-    attribution: regionList.map((r) => r.attribution).filter(Boolean).join(" · "),
-  });
+  map.addSource(PARCELS, { type: "vector", url: regionalSource(PARCELS, parcelsDir) });
   map.addSource(CELLS, { type: "vector", url: pmtilesSource(cellsUrl) });
   warmParcelsNear(map);
   map.addSource(TRACTS, { type: "geojson", data: tractsUrl, attribution: "ACS 2020–24, U.S. Census Bureau" });
@@ -137,7 +137,18 @@ export function addLayers(map, { parcelsDir, cellsUrl, tractsUrl, regions }) {
     paint: { "fill-color": colorExpression("renters"), "fill-opacity": 0.82 } }, before);
   map.addLayer({ id: "tract-line", type: "line", source: TRACTS, layout: { visibility: "none" },
     paint: { "line-color": "#fcfcfb", "line-width": 1.5 } }, before);
+
+  // Each region's credit, at every zoom while it is the region in view: the attribution control
+  // lists a source's credit only while a shown layer uses it, so each rides an empty source whose
+  // layer render() shows for its region alone.
+  for (const r of regionList.filter((r) => r.attribution)) {
+    map.addSource(creditOf(r.id), { type: "geojson", data: { type: "FeatureCollection", features: [] },
+      attribution: r.attribution });
+    map.addLayer({ id: creditOf(r.id), type: "fill", source: creditOf(r.id), layout: { visibility: "none" } });
+  }
 }
+
+const creditOf = (id) => `credit-${id}`;
 
 const ready = (map) => !!map.getLayer("parcel-fill");
 
@@ -151,6 +162,7 @@ export function render(map, state) {
 
   const cliffs = state.cliffs && !tracts;
   CLIFF_LAYERS.forEach((id) => show(id, cliffs));
+  regionList.filter((r) => r.attribution).forEach((r) => show(creditOf(r.id), r.id === state.region));
 
   if (tracts) {
     map.setPaintProperty("tract-fill", "fill-color", colorExpression(state.mode, "parcels", regionList));
@@ -291,9 +303,9 @@ const flightMs = (map, to) =>
 // and panel) leaves clear, at the 3D tilt if on. `animate: false` jumps there (for the first view).
 export function fitBlock(map, coords, covered, cliffs, { animate = true } = {}) {
   const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-  map.resize(); // on phones the map just shrank for the panel, before its resize observer ran
+  map.resize(STEERED); // on phones the map just shrank for the panel, before its resize observer ran
   const margin = phone.matches ? 16 : 40;
   map.fitBounds(bounds, { padding: { top: covered.top + margin, left: margin, right: margin,
     bottom: covered.bottom + margin }, maxZoom: 17.5,
-    duration: animate && !reducedMotion() ? flightMs(map, bounds.getCenter()) : 0, ...tilt(cliffs) });
+    duration: animate && !reducedMotion() ? flightMs(map, bounds.getCenter()) : 0, ...tilt(cliffs) }, STEERED);
 }

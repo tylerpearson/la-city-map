@@ -10,7 +10,17 @@
       "id": "sd",
       "label": "San Diego",
       "home": [-117.42, 32.53, -116.85, 33.27],
-      "attribution": "Parcels: derived from SanGIS data · Tax rates: San Diego County Auditor and Controller"
+      "attribution": "Parcels: derived from SanGIS data · Tax rates: San Diego County Auditor and Controller",
+      "scales": {
+        "year": {
+          "breaks": [2001, 2006, 2011, 2016, 2021],
+          "ticks": ["2001", "2006", "2011", "2016", "2021"],
+          "cells": {
+            "breaks": [10, 20, 30, 40, 50],
+            "ticks": ["10%", "20%", "30%", "40%", "50%"]
+          }
+        }
+      }
     },
     {
       "id": "sf",

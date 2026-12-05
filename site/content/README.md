@@ -8,8 +8,8 @@ live here (tracked) instead of in generated `site/data/`.
   is the region switch's button: short, so four regions fit one row on a 390 px phone. `home` is the
   `[w, s, e, n]` the region switch flies to and an empty or `#<id>` URL opens on; LA's keeps the
   mainland county (south edge 33.7, clear of Catalina and San Clemente); San Diego's keeps the
-  coast and inland valleys, west of the desert. `attribution` joins the parcel source's credit;
-  San Diego's carries SanGIS's required "derived from SanGIS data". `scales[mode]` replaces a mode's `breaks`/`ticks` (and `cells.breaks`/
+  coast and inland valleys, west of the desert. `attribution` is the region's credit on the map, shown at every zoom while
+  the region is in view; San Diego's carries SanGIS's required "derived from SanGIS data". `scales[mode]` replaces a mode's `breaks`/`ticks` (and `cells.breaks`/
   `cells.ticks`) for that region only; see Scales below.
 - `history.json`: Prop 13 timeline. Sources are in each entry.
 - `states.json`: average effective property tax rates, with the sources below.
@@ -44,14 +44,19 @@ color.
   227,652. Steps $100k, $125k, $150k, $175k, $200k put 13% to 19% of tracts in each.
 - **San Francisco, no override for Owners 65+, Owners <1990 and Renters.** On the shared steps no
   step holds more than 35% of the city's tracts (from `site/data/tracts.geojson`).
-- **San Diego County, no overrides.** House deciles (`data/build/sd/validation.json`, build
+- **San Diego County, Year tax set.** Its base years are estimated with a floor of 2000, so on the
+  shared steps every house is in the three lightest and 55% in one. Parcel steps 2001, 2006, 2011,
+  2016, 2021 put 32% in the darkest (2000 or earlier, the floor) and 10% to 16% in each of the
+  others. Over grid cells the share with tax set 2000 or earlier at z10 (deciles of cell `pre`,
+  `data/build/sd/validation.json`, build 20261204T231631Z): 0, 0, 0, 14, 23, 31, 37, 45, 54. On
+  the shared 10 … 35% steps 69% of z10 cells fall in the two end steps; steps 10, 20, 30, 40, 50
+  leave 36% in the lightest (mostly cells at 0%, newer tracts no step can split) and 9% to 17% in
+  each of the others (z9: 11% to 16%).
+- **San Diego County, no other overrides.** House deciles (`validation.json`, build
   20261204T201014Z): gap 451 … 15,645, share 18 … 96, tax per sq ft 1.37 … 7.14; tract income
   64,464 … 175,965. On the shared steps no step holds more than 28% of the county's houses or
   tracts with a reliable income, and no tract mode puts more than 42% of its tracts in one step
-  (Owners <1990, 22–30%). Cell `pre` at z10 (share with tax set 2000 or earlier): 0, 0, 0, 14, 23,
-  31, 37, 45, 54, so the shared 10 … 35% steps split it at both ends. No Year tax set override:
-  whether the site shows San Diego's estimated years is still open (`validation.json`
-  `baseYear.display` is false), and the year scale waits on that.
+  (Owners <1990, 22–30%).
 
 ## states.json, fetched 2026-11-29
 
