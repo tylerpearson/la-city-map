@@ -290,6 +290,21 @@ export function onFeatureHover(map, handler) {
   }
 }
 
+// The region most of the data drawn around `point` (a screen point) belongs to, from the features'
+// own `rg`, or null when none is drawn there. Cells, parcels and tracts all carry it.
+const REGIONAL = ["cell-fill", "parcel-fill", "tract-fill"];
+const AROUND_PX = 24;
+export function regionAt(map, { x, y }) {
+  if (!ready(map)) return null;
+  const counts = new Map();
+  for (const f of map.queryRenderedFeatures([[x - AROUND_PX, y - AROUND_PX], [x + AROUND_PX, y + AROUND_PX]],
+    { layers: REGIONAL })) {
+    const rg = f.properties?.rg;
+    if (rg) counts.set(rg, (counts.get(rg) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 export function onParcelClick(map, handler) {
   map.on("click", PARCEL_PICKABLE, (e) => handler(e.features[0].properties));
 }

@@ -37,20 +37,33 @@ const FOLLOW_PAD = 0.1; // share of a region's box added on every side
 
 const overlaps = ([w, s, e, n], [vw, vs, ve, vn]) => w <= ve && e >= vw && s <= vn && n >= vs;
 
-// The region the camera is in after free movement: the current one while its padded box still
-// holds the center, else another whose padded box does. Between regions, with the view's
-// [w, s, e, n] given, the only region in view once the current one has left it; else the current.
-export function followRegion(currentId, center, regions, view = null) {
-  const pad = ([w, s, e, n]) => {
-    const dx = (e - w) * FOLLOW_PAD;
-    const dy = (n - s) * FOLLOW_PAD;
-    return [w - dx, s - dy, e + dx, n + dy];
-  };
-  const holds = (r) => inBox(pad(r.bbox), center);
+const area = ([w, s, e, n]) => (e - w) * (n - s);
+
+const pad = ([w, s, e, n]) => {
+  const dx = (e - w) * FOLLOW_PAD;
+  const dy = (n - s) * FOLLOW_PAD;
+  return [w - dx, s - dy, e + dx, n + dy];
+};
+
+// The smallest box of `list` holding `center`, or null. Boxes nest and overlap (San Francisco's
+// sits inside Contra Costa's), and the smaller one is the likelier.
+const smallest = (list, box, center) =>
+  list.filter((r) => inBox(box(r), center)).sort((a, b) => area(a.bbox) - area(b.bbox))[0] ?? null;
+
+// The region the camera is in after free movement. `here` is the region of the data drawn at the
+// center (map.js regionAt), and wins whenever the build has it: boxes only guess. With none (open
+// water, a road, the gaps between counties), the boxes: the smallest that holds the center; else
+// the current region while its padded box still does; else the smallest padded box that does.
+// Between regions, with the view's [w, s, e, n] given, the only region in view once the current
+// one has left it; else the current.
+export function followRegion(currentId, center, regions, view = null, here = null) {
+  if (regions.byId(here)) return here;
+  const inside = smallest(regions.list, (r) => r.bbox, center);
+  if (inside) return inside.id;
   const current = regions.byId(currentId);
-  if (current && holds(current)) return currentId;
-  const entered = regions.list.find(holds);
-  if (entered) return entered.id;
+  if (current && inBox(pad(current.bbox), center)) return currentId;
+  const near = smallest(regions.list, (r) => pad(r.bbox), center);
+  if (near) return near.id;
   if (!view || (current && overlaps(current.bbox, view))) return currentId;
   const inView = regions.list.filter((r) => overlaps(r.bbox, view));
   return inView.length === 1 ? inView[0].id : currentId;

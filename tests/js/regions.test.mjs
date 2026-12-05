@@ -91,6 +91,30 @@ test("followRegion, between regions, takes the only region left in view", () => 
   assert.equal(followRegion("la", [-125, 30], regions, [-126, 29, -124, 31]), "la");
 });
 
+// Contra Costa's box holds San Francisco's whole; San Bernardino's holds part of LA County.
+const nested = createRegions({ regions: [
+  { id: "la", name: "LA County", bbox: [-118.9404, 32.8044, -117.6522, 34.8231] },
+  { id: "sb", name: "San Bernardino County", bbox: [-117.8227, 33.8708, -114.1312, 35.8093] },
+  { id: "sf", name: "San Francisco", bbox: [-122.5149, 37.7081, -122.357, 37.8324] },
+  { id: "cc", name: "Contra Costa County", bbox: [-122.4405, 37.7186, -121.5340, 38.1004] },
+] }, null);
+
+test("followRegion takes the region of the data drawn at the center", () => {
+  assert.equal(followRegion("cc", [-122.42, 37.77], nested, null, "sf"), "sf");
+  assert.equal(followRegion("la", [-117.75, 34.05], nested, null, "sb"), "sb");
+  assert.equal(followRegion("sb", [-117.75, 34.05], nested, null, "la"), "la");
+  // a region the build lacks is no answer
+  assert.equal(followRegion("cc", [-122.0, 37.9], nested, null, "zz"), "cc");
+});
+
+test("followRegion, with no data at the center, takes the smallest box that holds it", () => {
+  // panning into San Francisco from Contra Costa, whose box holds the whole city
+  assert.equal(followRegion("cc", [-122.42, 37.77], nested), "sf");
+  // Pasadena, inside San Bernardino's padded box
+  assert.equal(followRegion("sb", [-118.14, 34.15], nested), "la");
+  assert.equal(followRegion("sf", [-122.0, 37.9], nested), "cc");
+});
+
 test("yearLabels: LA says before 1990, SF's cutoff is its floor", () => {
   assert.deepEqual(yearLabels(la), { floor: "1975 or earlier", pre: "before 1990" });
   assert.deepEqual(yearLabels(sf), { floor: "2007 or earlier", pre: "2007 or earlier" });

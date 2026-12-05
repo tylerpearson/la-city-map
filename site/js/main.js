@@ -4,7 +4,7 @@ import { loadData } from "./data.js";
 import { createStore, changed } from "./state.js";
 import { DEFAULT_MODE, reconcile } from "./scales.js";
 import { createMap, addLayers, render, syncLevel, onFeatureHover, onParcelClick, onCellClick, fitBlock, setCliffs,
-  PARCEL_ZOOM, STEERED } from "./map.js";
+  regionAt, PARCEL_ZOOM, STEERED } from "./map.js";
 import { createPanel } from "./panel.js";
 import { createLegend } from "./legend.js";
 import { createRail } from "./rail.js";
@@ -133,14 +133,16 @@ map?.on("load", () => {
   onCellClick(map, (center) => map.easeTo({ center, zoom: Math.min(map.getZoom() + 2, PARCEL_ZOOM + 0.5) }));
 });
 
-// Free movement: the page follows the region the camera is in. The page's own flights (STEERED)
-// already set their region, and one cut short by the next would follow wherever it stopped; a
-// resize in mid-flight would follow wherever the flight had got to.
+// Free movement: the page follows the region the camera is in, from the data drawn at the center
+// when there is some. The page's own flights (STEERED) already set their region, and one cut
+// short by the next would follow wherever it stopped; a resize in mid-flight would follow
+// wherever the flight had got to.
 map?.on("moveend", ({ steered }) => {
   if (steered || map.isEasing()) return;
-  const { lng, lat } = map.getCenter();
+  const center = map.getCenter();
   const [[w, s], [e, n]] = map.getBounds().toArray();
-  store.set({ region: followRegion(store.get().region, [lng, lat], regions, [w, s, e, n]) });
+  const here = regionAt(map, map.project(center));
+  store.set({ region: followRegion(store.get().region, [center.lng, center.lat], regions, [w, s, e, n], here) });
 });
 
 // ---------- inputs ----------
