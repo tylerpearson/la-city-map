@@ -65,3 +65,52 @@ check those houses against the Assessor before relying on the lines.
 Dropped: `pentuckett-ave-1700-even-92104` (North Park), whose 46× rests on 1784 ($22,858
 taxable, about $0.33/sq ft against $1.65 for the next-lowest; 9.1× without it). North Park has
 many Mills Act houses; don't bring it back until 1784 is checked.
+
+## Contra Costa County (`site/content/cc/tour.json`), 2026-12-04
+
+Every CC year is an estimate (`pipeline/counties/cc/base_year.py`). Checked against
+`data/build/cc/blocks/` of stage 20261204T224711Z, before the seven-region merge: re-check after
+the rebuild.
+
+| # | Place | Block | What the line claims | Houses that carry it |
+|---|---|---|---|---|
+| 1 | Orinda | `moraga-via-0-even-94563` | One house still taxed on a seventies value (line reworded 2026-12-04: no "Prop 13" figure) | 64 Moraga Via (tax set 1975 or earlier, 2,346 sq ft) pays $1,909. The other 19 houses pay $7,179 to $35,182, base years 2009 to 2024, except one of the two 62 Moraga Via entries (1992, $9,080). |
+| 2 | San Ramon | `sedgefield-ave-7300-odd-94583` | Largest house pays far less than a newer, half-size one | 7331 (2,732 sq ft, 1978) pays $2,855; 7383 (2023, 1,488 sq ft, 54%) pays $18,300. |
+| 3 | Concord | `chestnut-ave-4000-odd-94519` | Same floor area, later tax many times more | Two at 1,060 sq ft: 4055 (1975 or earlier) $632, 4049 (2006) $7,456. |
+| 4 | Richmond | `32nd-st-800-odd-94804` | Two small recent buys pay nearly what the largest pays | 847 and 879 (2022, 923 and 910 sq ft) pay $12,578 and $12,538; 801 (2,738 sq ft, 2020) pays $12,906. |
+| 5 | Brentwood | `orfanos-ranch-dr-1900-odd-94513` | Control: no gap | 25 houses built 2021-22, base years 2021-2025; the block pays 92.2% of new-buyer tax. |
+
+## Sonoma County (`site/content/son/tour.json`), 2026-12-04
+
+Every Sonoma year is an estimate; "1988 or earlier" is the floor. Checked against stage
+20261204T224235Z, before the merge: re-check every stop after the rebuild. Stops 1-3 rest on
+houses at the floor.
+
+| # | Block | Houses that carry it |
+|---|---|---|
+| 1 | `sherbrook-dr-3800-even-95404` | 3832 (floor) pays $1,008; newer houses $5,486 to $11,506, 3800 (2024) $11,506. 3804 shows 2021. |
+| 2 | `caldwell-st-100-even-95425` | 110 (1,925 sq ft, floor) pays $1,053; 118 (900 sq ft, 2003) $4,313. 114 shows no year. |
+| 3 | `ramona-ln-1200-even-94954` | 1294 (floor) $632 against 1274 (2023) $7,557, both 1,200 sq ft. |
+| 4 | `greens-dr-400-even-95448` | 400, 412 and 424 pay $57,615 together, against $53,910 for the other seven. |
+| 5 | `helene-ct-900-even-94928` | 7 of 10 houses are 1989 or earlier. |
+| 6 | `soleil-way-2100-odd-95403` | The block pays 105.8% of new-buyer tax, 92% to 132% per house. |
+
+## San Joaquin County (`site/content/sj/tour.json`), 2026-12-04
+
+Every SJ year is an estimate ("about", ±1); "2008 or earlier" is the floor. Checked against stage
+20261204T225835Z, before the merge: re-check after the rebuild.
+
+| # | Block | Houses that carry it |
+|---|---|---|
+| 1 | `e-seventh-st-1600-odd-95206` | 1625 (2008 or earlier, 893 sq ft) pays $312; 1637 (~2012) $464; 1653 (~2023) $4,292. |
+| 2 | `coral-ct-1000-odd-95336` | 1073 (1,548 sq ft, 2008 or earlier) pays $891; 1033 (~2021, 853 sq ft) $4,196. |
+| 3 | `e-eleventh-st-2100-even-95206` | The three newest (~2022, ~2022, ~2018) pay $12,335; the other seven $4,470. |
+| 4 | `sonora-av-400-even-95240` | All 8 houses read 2008 or earlier. |
+| 5 | `workman-av-3200-even-95330` | 10 houses built 2025, tax set 2025-26. |
+
+## San Bernardino County (`site/content/sb/tour.json`)
+
+Not yet checked house by house: check `lincoln-ave-4800-odd-91710`, `robinhood-ln-800-odd-92373`,
+`e-harvard-pl-900-odd-91764` and `hercules-st-14100-even-92345` against the merged build's Table
+view before deploying. Two lines were reworded on 2026-12-04 to meet the tour rules (no figures,
+12-20 words): "seventies values" for "1975 values" and "first assessed lately".

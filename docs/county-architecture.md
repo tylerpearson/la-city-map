@@ -42,20 +42,23 @@ facts reach the shared code in two ways: per record (`RollRecord`) and per regio
 
 **`CountyConfig`** (one per region; see `base.py` for the field comments):
 
-| Field | LA | SD | SF |
-|---|---|---|---|
-| `id`, `name` | `la`, LA County | `sd`, San Diego County | `sf`, San Francisco |
-| `roll_year`, `fiscal_year` | 2026, 2026-27 | 2026, 2026-27 | 2026, 2026-27 |
-| `recent_sale_from` | 2024 | 2024 | 2024 |
-| `pre_year` (long-held: `by < pre_year`) | 1990 | 2001 | 2008 |
-| `year_floor` (`by == year_floor` reads "or earlier") | 1975 | 2000 | 2007 |
-| `base_year_estimated` | false | true | true |
-| `latitude` (comps x-scale) | 34.1 | 32.9 | 37.76 |
-| `id_base` (feature ids are `id_base + 1…`) | 0 | 300,000,000 | 100,000,000 |
-| `buckets` (`billByYear`, contiguous 0–9999) | ≤1975 … 2020s | ≤2000 … 2022+ | ≤2007 … 2023+ |
-| `non_market_share` | 0.25 | 0.25 | 0.25 until the SF evidence |
-| `census` | 06 / 037 | 06 / 073 | 06 / 075 |
-| `min_parcels` (a full stage with fewer drawn parcels stops) | 2,000,000 | 0 | 140,000 |
+| Field | LA | SD | SB | SF | CC | SON | SJ |
+|---|---|---|---|---|---|---|---|
+| `id` | `la` | `sd` | `sb` | `sf` | `cc` | `son` | `sj` |
+| `name` | LA County | San Diego County | San Bernardino County | San Francisco | Contra Costa County | Sonoma County | San Joaquin County |
+| `roll_year` | 2026 | 2026 | 2026 | 2026 | 2026 | 2026 | 2026 |
+| `fiscal_year` | 2026-27 | 2026-27 | 2025-26 (its rates) | 2026-27 | 2026-27 | 2026-27 | 2026-27 |
+| `recent_sale_from` | 2024 | 2024 | 2024 | 2024 | 2024 | 2024 | 2024 |
+| `pre_year` (long-held: `by < pre_year`) | 1990 | 2001 | 1990 | 2008 | 1990 | 1990 | 2009 |
+| `year_floor` (`by == year_floor` reads "or earlier") | 1975 | 2000 | 1975 | 2007 | 1975 | 1988 | 2008 |
+| `base_year_estimated` | false | true | false | true | true | true | true |
+| `latitude` (comps x-scale) | 34.1 | 32.9 | 34.1 | 37.76 | 37.92 | 38.45 | 37.95 |
+| `id_base` (`counties.ID_BASE`) | 0 | 300M | 400M | 100M | 800M | 600M | 700M |
+| `buckets` (`billByYear`, contiguous 0–9999) | ≤1975 … 2020s | ≤2000 … 2022+ | ≤1975 … 2020s | ≤2007 … 2023+ | ≤1975 … 2020s | ≤1988 … 2020s | ≤2008 … 2024+ |
+| `non_market_share` | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 | 0.25 |
+| `census` (06 / county) | 037 | 073 | 071 | 075 | 013 | 097 | 077 |
+| `min_parcels` (a full stage with fewer drawn parcels stops) | 2,000,000 | 700,000 | 780,000 | 140,000 | 350,000 | 170,000 | 230,000 |
+| `pid_shape` (the deploy gate's parcel number) | 1234-567-890 | 123-456-78-90 | 0123-456-78(-0-000) | block-lot | 123-456-789 | 123-456-789 | 123-456-78 |
 
 **`RollRecord`**: one per roll row, in a deterministic order. `pid` is the roll's parcel id
 (AIN, SF parcel number). It never reaches an output. The shared rules read only these fields:
@@ -227,6 +230,106 @@ of houses are dated by a document; deed-dated houses that really sold 96.2% (200
 2024–25 98.9%); value-dated houses exact 15.7%, within 3 years 55.8%; at most 49.4% of shown years
 exactly right. `baseYear.display` is false (under the 50% bar): whether the site shows SD's years is
 an open decision.
+
+### SB adapter (`counties/sb/`)
+
+`config.py`, `adapter.py`, `sources.py` (raw-file readers), `fetch.py` (targets `roll`,
+`characteristics`, `parcels`, `rates`, `areas`) and `areas.py`. No `validate.py` yet.
+
+**Sources.** The Assessor's 2026 annual secured roll (values, exemptions, use code, tax rate area,
+`VAL BASE YR`) and property characteristics file (size, year built, rooms, units, the owner's value
+base year); the county GIS Parcels with Property Addresses (polygons and situs: the Assessor files
+withhold addresses); the Auditor-Controller/Treasurer/Tax Collector's FY2025-26 rates by tax rate
+area, applied to the 2026 values (`fiscal_year` 2025-26 until the 2026-27 rates are posted); the
+county's Cities and Communities. Records come in roll order (book, page, line), shapes in APN order.
+
+- **Base year** is on the roll, as LA's is: `VAL BASE YR` is the first 1 January roll carrying the
+  value, one year after it was set (`config.ROLL_BASE_YEAR_LAG`), so the adapter subtracts one; when
+  it is blank, the characteristics file's owner value year. Transfer dates are never used.
+  `market_reset` is always true, as in LA.
+- **Parcels.** Only the parcel itself (type 0, sequence 000) has a polygon: manufactured homes in
+  parks, timeshares and other interests on the same APN are left out.
+- **Houses**: single-family residence, a house in a planned development with little common area, or
+  a zero-lot-line house, with one house on the parcel.
+- **Tax.** Most of the High Desert levies one water bond on land only, charged on the land's share
+  of the value. 389 rows in 8 rate areas newer than the rate book take the nearest known area's rate.
+- **ZIP.** A missing situs ZIP is filled from the most common ZIP on the same street, direction and
+  hundred.
+- **Areas**: cities, and "Near <City>" for the layer's "<CITY> AREA" communities, as in LA.
+
+### CC adapter (`counties/cc/`)
+
+`config.py`, `adapter.py`, `snapshot.py` (a full paged copy of the Assessor's layer, saved before
+the county hides its fields), `sources.py`, `fetch.py` (targets `snapshot`, `rates`, `areas`),
+`tra.py` and `pdftext.py` (the Detail of Tax Rates PDF), `areas.py`, `deeds.py` (the price test),
+`base_year.py` and `validate.py` (`data/build/cc/validation.json`).
+
+**Sources.** The Assessor's public parcel layer, saved in full on 2026-12-04: values, use codes,
+exemptions, living area, tax rate area and the latest deed date. The Auditor-Controller's FY2024-25
+Detail of Tax Rates (the 2025-26 and 2026-27 books can't be read automatically); an area missing
+from the book takes its nearest neighbors' rate. Areas: city limits and Census designated places.
+Rows with no use code (placeholder parcel numbers for roads and slivers) are left out.
+
+**Price test** (`deeds.py`). A sale enrolls its price, and each roll multiplies it by its factor
+(`boe.FACTORS`): a sale in fiscal year F (July F to June F+1) carries roll years F+2 through the roll
+year. A value that is a whole thousand once those factors are divided out (within a dollar a roll)
+was set by the deed ("priced"). Fitted on the snapshot back to deeds of July 1994 (`FIRST_FY`;
+`validation.json` `priceTest`: 30-47% of each half-year's deeds since 2009 match, 3-12% with the
+sale moved a year).
+
+**Base year** (`base_year.py`), each house labeled: `old` (a deed at or before 1975), `none`, `new`
+and `built` (deeded around the year built), `deed` (the deed set it), `prior` (deeded after the
+1 January lien date and the value doesn't show the price: dated from value), `decline` (a round
+value at least a roll after its deed: likely Prop 8; the deed year shows, never a comp),
+`transfer` (a deed under 0.75 of its neighbors' level without its price, in years where such deeds
+show their price much less often than those above; the screen runs separately for houses and
+condos) and `value` (dated by its level against each year's sales curve, before the deed and never
+before the year built). `market_reset` is a price-confirmed deed or new construction at a level of
+0.75 or more.
+
+### SON adapter (`counties/son/`)
+
+`config.py`, `adapter.py`, `arcgis.py` (the layer's paged archive), `sources.py`, `fetch.py`
+(targets `parcels`, `zips`, `rates`), `rates.py` and `pdf.py` (the Multi-Year Tax Rates book),
+`areas.py`, `base_year.py` and `validate.py` (`data/build/son/validation.json`).
+
+**Sources.** The County of Sonoma's public parcel layer (CRAPublic/ParcelsPublic, the November 2026
+update), licensed CC BY-SA 3.0 US: the site credits it and publishes the Sonoma data under the same
+license (method.html, `regions.json` attribution). ZIP code areas; the ACTTC's FY2026-27 rate book.
+A row is on the roll when it carries 2026 values (`Value601RollYear`), or has none but an active
+assessment with a non-taxable code (public land, drawn exempt). Code 072 is drawn taxable with no
+tax. Dates are epoch milliseconds the server writes with today's daylight rule for every year
+(`dateFieldsTimeReference.respectsDaylightSaving`), which `sources.day()` inverts. Places outside
+the cities are named by `POCity`; across the county line, "Near X".
+
+**Base year** (`base_year.py`) from the layer's last two priced sales (`Sale*`, `SalePrior*`) back to
+1988 and `CurrentDocDate`, with the building's year built and effective year: `fit` (a full-value
+one-parcel sale whose price, trended by `boe.FACTORS` from its base year (a January-June sale is that
+year, July-December the next), is the roll value within 0.5%); `fit-prior`; `sale` (no fit and no
+reset sign: the last sale's year); `reset` (no year) when the land alone is over the trended price,
+the roll is under 0.6 times the price of a sale after 2012, or the roll is 1.25 times it or more with
+no construction since and a later document before the lien date; `floor` (no priced sale: "1988 or
+earlier"). `market_reset` is `fit` or `fit-prior`.
+
+### SJ adapter (`counties/sj/`)
+
+`config.py`, `adapter.py`, `snapshot.py`, `sources.py`, `fetch.py` (targets `parcels`, `history`,
+`rates`, `areas`), `tra.py` and `pdftext.py` (the rate book), `areas.py`, `base_year.py` and
+`validate.py` (`data/build/sj/validation.json`).
+
+**Sources.** The county's Parcels layer (Assessor values and Public Works GIS), with two older copies
+(2021, 2022) used only by `validate.py`; the Auditor-Controller's Multi-Year Tax Rates 2026; city
+limits and Census designated places. A row is on the roll when `VALUE_ROLL_YEAR` is 2026. Houses are
+use code 10 (single family dwelling on its own lot).
+
+**Base year** (`base_year.py`), read back from the values: since roll 2018 each roll's value is the
+last one times its factor, floored to the dollar (`back()` inverts it exactly); base years 1996-2016
+were carried by the county's index, the product of the factors truncated to five decimals each roll
+(`INDEX`, `index_back()`). The year is the roll on which land and improvements were last round
+(`roundness`, `match_year`): `exact` or `index`; `built` (a house built after 2008 with no match
+reads its year built); `floor` (no match: "2008 or earlier"); `prop8` (taxability codes 800, 801, 850,
+851: assessed at market, no year). `market_reset` is a year read from a round value, leaving out
+houses still being built on the lien date.
 
 ## Pipeline
 

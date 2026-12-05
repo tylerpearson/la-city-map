@@ -115,7 +115,7 @@ BUCKETS = (
 
 COUNTY = CountyConfig(
     id="sj",
-    name="San Joaquin",
+    name="San Joaquin County",
     roll_year=ROLL_YEAR,
     fiscal_year=FISCAL_YEAR,
     recent_sale_from=2024,

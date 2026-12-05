@@ -23,6 +23,12 @@
       }
     },
     {
+      "id": "sb",
+      "label": "San Bernardino",
+      "home": [-117.8, 33.87, -116.8, 34.55],
+      "attribution": "Parcels: San Bernardino County Assessor and GIS · Tax rates: San Bernardino County Auditor-Controller/Treasurer/Tax Collector"
+    },
+    {
       "id": "sf",
       "label": "SF",
       "home": [-122.5144, 37.7081, -122.3593, 37.8285],
@@ -39,6 +45,48 @@
         "income": {
           "breaks": [100000, 125000, 150000, 175000, 200000],
           "ticks": ["$100k", "$125k", "$150k", "$175k", "$200k"]
+        }
+      }
+    },
+    {
+      "id": "cc",
+      "label": "Contra Costa",
+      "home": [-122.4355, 37.7205, -121.5368, 38.0949],
+      "attribution": "Parcels: Contra Costa County Assessor · Tax rates: Contra Costa County Auditor-Controller, 2024–25",
+      "scales": {
+        "income": {
+          "breaks": [100000, 125000, 150000, 175000, 200000],
+          "ticks": ["$100k", "$125k", "$150k", "$175k", "$200k"]
+        }
+      }
+    },
+    {
+      "id": "son",
+      "label": "Sonoma",
+      "home": [-123.54, 38.11, -122.35, 38.86],
+      "attribution": "Parcels and tax rates: <a href=\"https://socogis.sonomacounty.ca.gov/map/rest/services/CRAPublic/ParcelsPublic/FeatureServer/0\">County of Sonoma</a>, modified, <a href=\"https://creativecommons.org/licenses/by-sa/3.0/us/legalcode\">CC BY-SA 3.0 US</a>",
+      "scales": {
+        "year": {
+          "cells": {
+            "breaks": [15, 25, 35, 50, 70],
+            "ticks": ["15%", "25%", "35%", "50%", "70%"]
+          }
+        }
+      }
+    },
+    {
+      "id": "sj",
+      "label": "San Joaquin",
+      "home": [-121.5822, 37.49, -120.9215, 38.2969],
+      "attribution": "Parcels: San Joaquin County Assessor and Public Works GIS · Tax rates: San Joaquin County Auditor-Controller",
+      "scales": {
+        "year": {
+          "breaks": [2009, 2012, 2016, 2020, 2023],
+          "ticks": ["2009", "2012", "2016", "2020", "2023"],
+          "cells": {
+            "breaks": [40, 50, 60, 75, 90],
+            "ticks": ["40%", "50%", "60%", "75%", "90%"]
+          }
         }
       }
     }

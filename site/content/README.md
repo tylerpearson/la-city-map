@@ -5,15 +5,18 @@ live here (tracked) instead of in generated `site/data/`.
 
 - `regions.json`: how each region shows, `{ regions: [{ id, label, home, attribution, scales? }] }`,
   in the pipeline's region order (`meta.regions`; `tools/check_build.py` refuses a mismatch). `label`
-  is the region switch's button: short, so four regions fit one row on a 390 px phone. `home` is the
+  is the region's name in the region switch (a select): short, at most 14 characters. `home` is the
   `[w, s, e, n]` the region switch flies to and an empty or `#<id>` URL opens on; LA's keeps the
   mainland county (south edge 33.7, clear of Catalina and San Clemente); San Diego's keeps the
   coast and inland valleys, west of the desert. `attribution` is the region's credit on the map, shown at every zoom while
-  the region is in view; San Diego's carries SanGIS's required "derived from SanGIS data". `scales[mode]` replaces a mode's `breaks`/`ticks` (and `cells.breaks`/
+  the region is in view; MapLibre renders it as HTML, so it can link. San Diego's carries SanGIS's
+  required "derived from SanGIS data". Sonoma's names the County of Sonoma, linked to its parcel
+  layer, the change, and the CC BY-SA 3.0 US license, linked to its legal code, as the license
+  requires (method.html carries the full notice). `scales[mode]` replaces a mode's `breaks`/`ticks` (and `cells.breaks`/
   `cells.ticks`) for that region only; see Scales below.
 - `history.json`: Prop 13 timeline. Sources are in each entry.
 - `states.json`: average effective property tax rates, with the sources below.
-- `<id>/revenue.json`, one per region: the region-wide split of the 1% levy. LA's is from the LA
+- `<id>/revenue.json`, one per region that publishes a split (San Joaquin doesn't): the region-wide split of the 1% levy. LA's is from the LA
   County Auditor-Controller's Revenue Allocation Summary (FY 2025-26), county-wide only; each tax
   rate area splits differently. San Diego's and San Francisco's sources are in their `note` and
   `source`.
@@ -57,6 +60,24 @@ color.
   64,464 … 175,965. On the shared steps no step holds more than 28% of the county's houses or
   tracts with a reliable income, and no tract mode puts more than 42% of its tracts in one step
   (Owners <1990, 22–30%).
+
+- **Contra Costa County, Income.** Tract income deciles (`data/build/cc/validation.json`, build
+  20261204T224711Z): 75,083, 86,456, 100,439, 116,269, 134,302, 146,361, 160,717, 182,674,
+  230,657: on the shared steps about 45% of tracts fall in the top one ($140k and up). SF's steps,
+  $100k … $200k, split them about evenly. No other override: house base-year deciles run 1981 …
+  2024 and z10 cell `pre` 0 … 33, inside the shared steps.
+- **Sonoma County, Year tax set over cells.** Deciles of cell `pre` (before 1990;
+  `data/build/son/validation.json`, build 20261204T224235Z): z10 0, 0, 0, 20, 33, 50, 83, 100, 100;
+  z6 16, 27, 33, 40, 47, 52, 67, 80, 100. On the shared 10 … 35% steps most cells take the end
+  colors; steps 15, 25, 35, 50, 70 spread them. Houses' years (1988 … 2022) need no parcel override.
+- **San Joaquin County, Year tax set.** Its base years are read back to a floor of 2008, so 40% of
+  houses sit at the floor and on the shared steps every house falls in the three lightest. House
+  year deciles (`data/build/sj/validation.json`, build 20261204T225835Z): 2008 (four deciles),
+  2011, 2014, 2017, 2020, 2022; parcel steps 2009, 2012, 2016, 2020, 2023. Cell `pre` (2008 or
+  earlier) at z10: 0, 39, 50, 67, then 100 for half the cells; steps 40, 50, 60, 75, 90. No other
+  override: house gap −38 … 4,569 and tax per sq ft 1.01 … 3.60 leave at most about half the
+  county's houses in one shared step.
+- **San Bernardino County.** No overrides: its base years are on the roll, as LA's are.
 
 ## states.json, fetched 2026-11-29
 

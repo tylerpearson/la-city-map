@@ -12,7 +12,7 @@
 
 ## Status
 
-- **State**: TODO
+- **State**: DONE
 - **Priority**: P1
 - **Effort**: M
 - **Risk**: LOW (adds checks; the one pipeline change keeps today's block output byte-identical)

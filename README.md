@@ -1,11 +1,12 @@
 # Same Street, Different Bill
 
-Prop 13 property tax across LA County, San Diego County and San Francisco, house by house:
+Prop 13 property tax across seven California counties (LA, San Diego, San Bernardino, San Francisco,
+Contra Costa, Sonoma and San Joaquin), house by house:
 https://prop13.typearson.dev
 
 ## Build the data
 
-Each county has an adapter under `pipeline/counties/<id>/` (`la`, `sd`, `sf`). A county stage turns its
+Each county has an adapter under `pipeline/counties/<id>/` (`la`, `sd`, `sb`, `sf`, `cc`, `son`, `sj`). A county stage turns its
 roll into region outputs under `data/build/<id>/`; the merge combines every region into `site/data/`.
 
 ```bash
@@ -14,17 +15,17 @@ python3 -I pipeline/fetch.py --county la --only fires   # 2025 fire perimeters -
 python3 -I pipeline/fetch.py --county la --only areas   # statistical areas -> data/raw/areas/
 python3 -I pipeline/fetch.py --county sd --only TARGET  # SD sources -> data/raw/sd/ (parcels, rates, areas)
 python3 -I pipeline/fetch.py --county sf --only TARGET  # SF sources -> data/raw/sf/ (targets: --help)
+python3 -I pipeline/fetch.py --county sb   # SB roll, characteristics, parcels, rates, areas -> data/raw/sb/
+python3 -I pipeline/fetch.py --county cc   # CC layer snapshot, rates, areas -> data/raw/cc/
+python3 -I pipeline/fetch.py --county son  # Sonoma parcels, ZIPs, rates -> data/raw/son/
+python3 -I pipeline/fetch.py --county sj   # SJ parcels, 2021-22 history, rates, areas -> data/raw/sj/
+                                           # (each takes --only TARGET for one source)
 
-python3 -I pipeline/build.py --county la   # LA stage -> data/build/la/
-python3 -I pipeline/build.py --county sd   # SD stage -> data/build/sd/
-python3 -I pipeline/build.py --county sf   # SF stage -> data/build/sf/
+python3 -I pipeline/build.py --county ID   # one stage -> data/build/<id>/ (la, sd, sb, sf, cc, son, sj)
 python3 -I pipeline/build.py --merge       # meta, blocks, search -> site/data/; manifest -> data/build/build.json
 pipeline/tiles.sh                          # every region -> site/data/cells.pmtiles, site/data/parcels/*.pmtiles
-python3 -I pipeline/census.py --county la  # LA tracts -> data/build/la/tracts.geojson
-python3 -I pipeline/census.py --county sd  # SD tracts -> data/build/sd/tracts.geojson
-python3 -I pipeline/census.py --county sf  # SF tracts -> data/build/sf/tracts.geojson
-python3 -I pipeline/counties/sd/validate.py  # SD figures -> data/build/sd/validation.json (needs SD tracts)
-python3 -I pipeline/counties/sf/validate.py  # SF figures -> data/build/sf/validation.json (needs SF tracts)
+python3 -I pipeline/census.py --county ID  # that county's tracts -> data/build/<id>/tracts.geojson
+python3 -I pipeline/counties/ID/validate.py  # sd, sf, cc, son, sj figures -> data/build/<id>/validation.json (needs its tracts)
 python3 -I pipeline/fairness.py            # site/data/{tracts.geojson, tracts.meta.json, fairness.json}
 python3 -I tools/check_build.py site/data "$(cat DATA_VERSION)"
 ```
@@ -115,5 +116,10 @@ accepts a region's figures after checking them.
 - Damage inspections: CAL FIRE DINS, Eaton and Palisades 2025 (`pipeline/fetch.py --county la --only dins`, `tools/check_fire.py`)
 - San Diego County: parcels, assessed values, recorded document dates, land use, tax rate areas, cities and community plan areas derived from SanGIS data (SanGIS PARCELS_ALL, hosted by SANDAG; SanGIS GIS Data End User Use Agreement); tax rates and the 1% levy split from the San Diego County Auditor and Controller, Tax Rate Book FY 2025-26; inflation factors from the State Board of Equalization
 - San Francisco: Assessor-Recorder secured roll 2026-27; DataSF historical secured rolls 2007-2025, parcels, addresses and Analysis Neighborhoods; Board of Supervisors Resolution No. 524-26
+- San Bernardino County: Assessor 2026 annual secured roll and property characteristics; county GIS Parcels with Property Addresses, and Cities and Communities; Auditor-Controller/Treasurer/Tax Collector rates by tax rate area and 1% levy split, FY 2025-26
+- Contra Costa County: Assessor public parcel layer (snapshot of December 4, 2026; base years estimated from deeds and values, `counties/cc/deeds.py`, `base_year.py`); Auditor-Controller Detail of Tax Rates FY 2024-25 and Where Your Taxes Go; county city limits and Census designated places
+- Sonoma County: County of Sonoma public parcel layer (November 2026 update), licensed CC BY-SA 3.0 US (https://creativecommons.org/licenses/by-sa/3.0/us/legalcode); the Sonoma data this repo publishes derive from it and are offered under the same license. Base years estimated from recorded sale prices back to 1988 (fit, sale, floor, and three reset signs; `counties/son/base_year.py`): 57% of houses match a sale's trended price exactly, 18% keep their last sale's year without a match, about 4% show no year, and 21% read "1988 or earlier"; rates and levy split from the Auditor-Controller-Treasurer-Tax Collector, FY 2026-27
+- San Joaquin County: county parcel layer (Assessor values, Public Works GIS) and 2021-22 copies of it (base years read back from round values, `counties/sj/base_year.py`); Auditor-Controller Multi-Year Tax Rates 2026; city limits and Census designated places
+- Inflation factors for every county: State Board of Equalization, Letter to Assessors No. 2026/002 (`pipeline/boe.py`)
 - Basemap: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors
 - Hillshade: Terrain Tiles (Mapzen, AWS Open Data)

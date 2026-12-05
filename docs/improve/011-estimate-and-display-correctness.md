@@ -12,7 +12,7 @@
 
 ## Status
 
-- **State**: TODO
+- **State**: DONE
 - **Priority**: P1
 - **Effort**: M (four small changes, one data version)
 - **Risk**: MED (published totals move about 0.6%; 1,063 LA houses lose an estimate; 119 block headers change)

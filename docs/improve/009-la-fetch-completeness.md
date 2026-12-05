@@ -12,7 +12,7 @@
 
 ## Status
 
-- **State**: TODO
+- **State**: DONE
 - **Priority**: P1
 - **Effort**: M
 - **Risk**: LOW (adds checks; one behaviour change: an LA stage refuses a store until `fetch.py --county la` has checked it once)

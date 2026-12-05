@@ -89,7 +89,7 @@ BUCKETS = (
 
 COUNTY = CountyConfig(
     id="cc",
-    name="Contra Costa",
+    name="Contra Costa County",
     roll_year=ROLL_YEAR,
     fiscal_year=FISCAL_YEAR,
     recent_sale_from=2024,
