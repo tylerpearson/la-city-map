@@ -7,8 +7,8 @@ import { renderParcel } from "./parcelcard.js";
 import { houseMode, isTractMode } from "./scales.js";
 import { changed } from "./state.js";
 
-// `page` gets the "block-open" class while the panel shows. `blockFor(key)` resolves to a block
-// (data.block). `onClose` is the panel's own close (×). `drawn()` settles once the panel shows
+// `page` gets the "block-open" class while the panel shows. `blockFor(ref)` resolves a block
+// reference (blockref.js) to its block (data.block). `onClose` is the panel's own close (×). `drawn()` settles once the panel shows
 // the current block or place.
 export function createPanel(el, { page, blockFor, regions, store, onClose }) {
   let drawn = Promise.resolve();
@@ -19,11 +19,11 @@ export function createPanel(el, { page, blockFor, regions, store, onClose }) {
     draw?.();
   };
 
-  const drawBlock = async ({ block: key, focus }) => {
-    if (!key) return show(null);
-    const block = await blockFor(key); // blocks are loaded before they're opened: from the cache
+  const drawBlock = async ({ block: ref, focus }) => {
+    if (!ref) return show(null);
+    const block = await blockFor(ref); // blocks are loaded before they're opened: from the cache
     const now = store.get();
-    if (now.block !== key || now.focus !== focus || now.place) return; // superseded meanwhile
+    if (now.block !== ref || now.focus !== focus || now.place) return; // superseded meanwhile
     show(block && (() => renderBlock(el, block, {
       onClose, focus, mode: houseMode(now.mode), region: regions.get(block.rg) })));
   };
@@ -31,7 +31,7 @@ export function createPanel(el, { page, blockFor, regions, store, onClose }) {
   const draw = (state) => {
     const { place } = state;
     if (!place) return drawBlock(state);
-    const region = regions.get(regions.at([place.lon, place.lat]) ?? state.region);
+    const region = regions.get(place.rg ?? state.region);
     show(() => renderParcel(el, place, { onClose, region }));
     return Promise.resolve();
   };

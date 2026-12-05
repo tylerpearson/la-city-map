@@ -26,10 +26,8 @@ test("San Diego's attribution credits SanGIS", () => {
   assert.match(regions.byId("sd").attribution, /derived from SanGIS data/);
 });
 
-test("the regions' boxes are disjoint, so a point names one region", () => {
-  assert.equal(regions.at([-117.16, 32.72]), "sd");
-  assert.equal(regions.at([-118.24, 34.05]), "la");
-  assert.equal(regions.at([-122.42, 37.77]), "sf");
+test("a point names no region: county boxes overlap, so places take theirs from data", () => {
+  assert.equal(regions.at, undefined);
 });
 
 test("LA's home is the mainland county the page opened on before regions", () => {
@@ -37,14 +35,16 @@ test("LA's home is the mainland county the page opened on before regions", () =>
 });
 
 test("presentation order follows meta's region order", () => {
-  assert.deepEqual(REGIONS_JSON.regions.map((r) => r.id), META.regions.map((r) => r.id));
+  const ids = REGIONS_JSON.regions.map((r) => r.id);
+  const at = META.regions.map((r) => ids.indexOf(r.id));
+  assert.ok(at.every((i) => i >= 0));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
 });
 
 test("a build with one region has only that region, and content for others is ignored", () => {
   const one = createRegions(LA_ONLY, REGIONS_JSON, { sf: { tour: { stops: [] } } });
   assert.deepEqual(one.ids, ["la"]);
   assert.equal(one.byId("sf"), null);
-  assert.equal(one.at([-122.42, 37.77]), null);
 });
 
 test("a region missing from regions.json gets its bbox as home", () => {
@@ -52,14 +52,6 @@ test("a region missing from regions.json gets its bbox as home", () => {
   assert.deepEqual(bare.byId("sf").home, META.regions[2].bbox);
   assert.equal(bare.byId("sf").attribution, "");
   assert.equal(bare.byId("sf").label, "San Francisco");
-});
-
-test("at: the region whose box holds a point, exactly", () => {
-  assert.equal(regions.at([-118.25, 34.05]), "la");
-  assert.equal(regions.at([-122.42, 37.77]), "sf");
-  assert.equal(regions.at([-120, 36]), null);
-  assert.equal(regions.at([-122.5149, 37.7081]), "sf");
-  assert.equal(regions.at([-122.5150, 37.7081]), null);
 });
 
 test("get falls back to the default region; byId does not", () => {

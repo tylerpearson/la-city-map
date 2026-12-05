@@ -26,7 +26,7 @@ export function match(entries, q) {
 }
 
 // Returns { clear() }, which empties the field and closes its suggestions.
-export function createSearch(input, list, entriesFor, onPick, { areas = [] } = {}) {
+export function createSearch(input, list, entriesFor, onPick, { names = {} } = {}) {
   let active = -1;
   let matches = [];
   let latest = 0; // only the newest query's results are shown
@@ -79,7 +79,7 @@ export function createSearch(input, list, entriesFor, onPick, { areas = [] } = {
     matches = [];
     close();
     input.blur();
-    onPick(parseEntry(entry, areas));
+    onPick(parseEntry(entry, names));
   };
 
   input.addEventListener("input", async () => {

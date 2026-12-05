@@ -7,10 +7,10 @@ NEW_ROOT holds the region build (data/build/la/, site/data). Each check prints i
 first failure; the exit status is 1 when any check failed. Checks (docs/county-architecture.md):
   1 parcels   every line is the reference line plus "rg":"la" as its last prop
   2 cells     the same, for cells.ndjson
-  3 blocks    the same block keys per reference ZIP file; each block is the reference block (key
-              order too) plus "rg":"la"; ZIP files the reference lacks hold only "rg":"sf" blocks
-  4 search    the entries inside LA's bbox are the reference entries (areas resolved to names),
-              and each reference entry is in the shard find_shard names for its label
+  3 blocks    blocks/la/ has the reference's ZIP files and block keys; each block is the reference
+              block (key order too) plus "rg":"la"
+  4 search    LA's entries, without their region field, are the reference entries (areas resolved
+              to names), and each reference entry is in the shard find_shard names for its label
   5 meta      meta.regions[0] carries the reference's top-level LA figures
   6 fairness  LA's quintiles and minHouses, and LA's tracts, equal the reference's
   7 tiles     the parcel archives are a superset of the reference's
@@ -58,7 +58,7 @@ def dumps(obj):
 
 
 def check_blocks(ref, new):
-    ref_dir, new_dir = ref / "site/data/blocks", new / "site/data/blocks"
+    ref_dir, new_dir = ref / "site/data/blocks", new / "site/data/blocks/la"
     ref_names = {p.name for p in ref_dir.glob("*.json")}
     files = blocks = 0
     for name in sorted(ref_names):
@@ -75,49 +75,44 @@ def check_blocks(ref, new):
                 raise Failed(f"blocks/{name} {key} differs from the reference")
             blocks += 1
         files += 1
-    other = 0
-    for path in sorted(new_dir.glob("*.json")):
-        if path.name in ref_names:
-            continue
-        bad = [k for k, b in json.loads(path.read_text()).items() if b.get("rg") != "sf"]
-        if bad:
-            raise Failed(f"blocks/{path.name} is not in the reference but holds non-sf block {bad[0]}")
-        other += 1
-    return f"{files:,} ZIP files, {blocks:,} blocks equal; {other:,} other ZIP files, all sf"
+    extra = sorted({p.name for p in new_dir.glob("*.json")} - ref_names)
+    if extra:
+        raise Failed(f"blocks/la/{extra[0]} is not in the reference")
+    return f"{files:,} ZIP files, {blocks:,} blocks equal"
 
 
-def resolved_entries(root):
-    """{shard: [entry with its area as a name, ...]} of a build's search."""
+def resolved_entries(root, region="la"):
+    """{shard: [entry with its area as a name, ...]} of a build's search: in a build whose
+    entries carry a region (index.json "regions"), only `region`'s, with that field dropped, so
+    they read as the LA-only reference's."""
     search = root / "site/data/search"
     index = json.loads((search / "index.json").read_text())
     areas = index.get("areas", [])
+    regions = index.get("regions")
+    area_at = search_index.AREA if regions else search_index.AREA - 1  # the reference had no region field
     out = {}
     for shard in index["shards"]:
         rows = []
         for e in json.loads((search / f"{shard}.json").read_text()):
             e = list(e)
-            if len(e) > search_index.AREA and e[search_index.AREA] is not None:
-                e[search_index.AREA] = areas[e[search_index.AREA]]
+            if len(e) > area_at and e[area_at] is not None:
+                e[area_at] = areas[e[area_at]]
+            if regions:
+                if regions[e[search_index.RG]] != region:
+                    continue
+                del e[search_index.RG]
             rows.append(dumps(e))
         out[shard] = rows
     return out
 
 
 def check_search(ref, new):
-    meta = json.loads((new / "site/data/meta.json").read_text())
-    la = next(r for r in meta["regions"] if r["id"] == "la")
-    w, s, e, n = la["bbox"]
     ref_shards, new_shards = resolved_entries(ref), resolved_entries(new)
     ref_all = Counter(x for rows in ref_shards.values() for x in rows)
-    new_la = Counter()
-    for rows in new_shards.values():
-        for x in rows:
-            lon, lat = json.loads(x)[1:3]
-            if w <= lon <= e and s <= lat <= n:
-                new_la[x] += 1
+    new_la = Counter(x for rows in new_shards.values() for x in rows)
     if ref_all != new_la:
         missing, extra = ref_all - new_la, new_la - ref_all
-        raise Failed(f"entries in LA's bbox differ: {sum(missing.values()):,} missing, {sum(extra.values()):,} extra"
+        raise Failed(f"LA's entries differ: {sum(missing.values()):,} missing, {sum(extra.values()):,} extra"
                      f" (e.g. {next(iter(missing or extra))})")
     names = set(new_shards)
     homes = {(shard, x) for shard, rows in new_shards.items() for x in rows}

@@ -1,8 +1,8 @@
 // The share link: the URL hash that names the open block or region, and how history follows it.
 
 // A hash as location.hash gives it (with or without its "#", escapes and all): "" opens the
-// default view, a region id that region, and anything else a block key ("b=<key>" from older
-// links). Block keys always hold a "-". A hash with a broken %-escape (a link cut or garbled
+// default view, a region id that region, and anything else a block (a blockref.js reference,
+// "<region>/<key>"; a bare key or "b=<key>" from older links). Block keys always hold a "-". A hash with a broken %-escape (a link cut or garbled
 // in transit) opens the default view.
 export function parseHash(hash, ids) {
   let text;
@@ -17,7 +17,8 @@ export function parseHash(hash, ids) {
   return { block: text };
 }
 
-// The hash that names a view: the open block, or else a region other than the default, or "".
+// The hash that names a view: the open block's reference, or else a region other than the
+// default, or "".
 export function hashFor({ block, region }, defaultId) {
   return block ? `#${block}` : region !== defaultId ? `#${region}` : "";
 }

@@ -1,6 +1,7 @@
 // "Places to start": a short tour of blocks worth opening first, one per region, from
-// content/<id>/tour.json ({ stops: [{ block, line }] }). A stop is a plain #block-key link, so the
-// browser keeps the history and main.js opens it like any shared link. The block panel names the
+// content/<id>/tour.json ({ stops: [{ block, line }] }), each stop's block given to it as a
+// reference (blockref.js). A stop is a plain #<reference> link, so the browser keeps the history
+// and main.js opens it like any shared link. The block panel names the
 // stop's area (block.js), so the card doesn't. The card holds no state of its own: it shows the
 // region in view's tour (store.region), a stop whenever the open block is one, however it was
 // opened, and the start link otherwise.
@@ -8,9 +9,9 @@ import { h } from "./dom.js";
 import { changed } from "./state.js";
 
 // Where the open block sits in the tour: { index, stop, prev, next }, prev and next being the
-// neighboring stops' block keys (null at either end). Null when the block is not a stop.
-export function tourStep(stops, blockKey) {
-  const index = stops.findIndex((stop) => stop.block === blockKey);
+// neighboring stops' block references (null at either end). Null when the block is not a stop.
+export function tourStep(stops, ref) {
+  const index = stops.findIndex((stop) => stop.block === ref);
   if (index < 0) return null;
   return { index, stop: stops[index], prev: stops[index - 1]?.block ?? null, next: stops[index + 1]?.block ?? null };
 }

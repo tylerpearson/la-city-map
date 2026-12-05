@@ -143,4 +143,6 @@ COUNTY = CountyConfig(
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),
     min_parcels=780_000,  # the 2026 build draws 837,988
+    # APN 0123-456-78; with its type and sequence, 0123-456-78-0-000
+    pid_shape=r"[0-9]{4}-?[0-9]{3}-?[0-9]{2}(?:-?[0-9]-?[0-9]{3})?",
 )

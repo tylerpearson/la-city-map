@@ -6,7 +6,7 @@ Writes (docs/county-architecture.md):
   parcels.ndjson      one Feature per drawn parcel, tiled by tiles.sh; props end in "rg"
   cells.ndjson        grid cells for low zooms (grid.GRIDS); props end in "rg"
   blocks/<zip>.json   block faces, one file per ZIP; each block ends in "rg"
-  search.ndjson       one search entry per line, [street chars, *search_index.entry], area as a name
+  search.ndjson       one search entry per line, [street chars, *search_index.entry], region and area as names
   region.json         the region's meta.regions[] fields plus "areas" ({name: parcel count})
 """
 import json
@@ -238,7 +238,7 @@ def run_stage(county, bbox=None, store=None):
 
     entries = 0
     with (out_dir / "search.ndjson").open("w") as out:
-        for chars, entry in search_index.keyed(ordered):
+        for chars, entry in search_index.keyed(ordered, cfg.id):
             out.write(json.dumps([chars, *entry], **COMPACT) + "\n")
             entries += 1
     log(start, f"search: {entries:,} addresses")

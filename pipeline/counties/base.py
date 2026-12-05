@@ -33,6 +33,9 @@ class CountyConfig:
     non_market_share: float    # 0.25 | 0.25 until S2's evidence says otherwise (comment with the trough)
     census: CensusSource
     min_parcels: int = 0       # 2_000_000 | 140_000: a full stage with fewer drawn parcels stops (a short fetch)
+    # The county's parcel number as a regex (no anchors), dashes optional: LA "[0-9]{4}-?[0-9]{3}-?[0-9]{3}".
+    # tools/check_build.py refuses any public string of the region that holds one.
+    pid_shape: str = ""
 
 
 @dataclass(frozen=True, slots=True)

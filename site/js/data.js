@@ -2,10 +2,11 @@
 // hand-built, cited content lives in content/, per region under content/<id>/. meta and the
 // search index load up front, and the optional files (content, the tours among them, and
 // fairness) resolve to null when missing. Regions (regions.js) join meta with their content.
-// Blocks load one ZIP file at a time and search one shard at a time, each fetched on first need
-// and cached.
+// Blocks load one region's ZIP file at a time (data/blocks/<region>/<zip>.json) and search one
+// shard at a time, each fetched on first need and cached.
 // Parcel and cell shapes stream as tiles in the map.
 import { parseEntry } from "./entry.js";
+import { blockRef, parseRef } from "./blockref.js";
 import { createRegions } from "./regions.js";
 
 const getJSON = (url) => fetch(url).then((r) => {
@@ -81,8 +82,10 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
   })));
   const regions = createRegions(meta, regionsJson, perRegion);
   const shards = new Set(searchIndex.shards);
+  // What a search entry's indexes name (entry.js).
+  const names = { areas: searchIndex.areas ?? [], regions: searchIndex.regions ?? [] };
 
-  const zipBlocks = cached((zip) => getJSON(`${dataDir}/blocks/${zip}.json`));
+  const zipBlocks = cached((path) => getJSON(`${dataDir}/blocks/${path}.json`));
   const shardEntries = cached((shard) => getJSON(`${dataDir}/search/${shard}.json`));
 
   // Search entries (entry.js) that could match `text`, or [] when no shard does.
@@ -91,21 +94,31 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
     return shard ? shardEntries(shard) : Promise.resolve([]);
   };
 
-  // One side of one hundred-block, or null when the key names none (or its ZIP won't load).
-  // The block's own `key` can differ from the one asked for (findBlock).
-  const block = async (key) => {
-    if (!key) return null;
-    return zipBlocks(zipOf(key)).then((blocks) => findBlock(blocks, key), () => null);
+  // One region's block for `key` in its ZIP file, or null (none, or the file won't load).
+  const regionBlock = (rg, key) =>
+    zipBlocks(`${encodeURIComponent(rg)}/${zipOf(key)}`).then((blocks) => findBlock(blocks, key), () => null);
+
+  // One side of one hundred-block, as { ref, key, ...block }, or null when the reference
+  // (blockref.js) names none. A bare key opens the first region, in order, that has it. The
+  // block's own `key` can differ from the one asked for (findBlock).
+  const block = async (ref) => {
+    if (!ref) return null;
+    const { rg, key } = parseRef(ref);
+    const [where, name] = regions.byId(rg) ? [[rg], key] : [regions.ids, ref];
+    for (const id of where) {
+      const found = await regionBlock(id, name);
+      if (found) return { ref: blockRef(id, found.key), ...found };
+    }
+    return null;
   };
 
   // [lon, lat] of each house on a block, from the search entries that point at it.
-  const blockPoints = async (key) => {
-    const b = await block(key);
+  const blockPoints = async (ref) => {
+    const b = await block(ref);
     if (!b) return [];
-    return (await searchEntries(b.street)).map((e) => parseEntry(e)).filter((e) => e.block === b.key)
-      .map((e) => [e.lon, e.lat]);
+    return (await searchEntries(b.street)).map((e) => parseEntry(e, names))
+      .filter((e) => e.block === b.key && e.rg === b.rg).map((e) => [e.lon, e.lat]);
   };
 
-  return { meta, regions, tiles: tileUrls(dataDir, meta.build), areas: searchIndex.areas ?? [], block, blockPoints,
-    searchEntries };
+  return { meta, regions, tiles: tileUrls(dataDir, meta.build), names, block, blockPoints, searchEntries };
 }

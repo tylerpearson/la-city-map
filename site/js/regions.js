@@ -1,4 +1,4 @@
-// The map's regions (LA County, San Diego County, San Francisco). A region joins its data,
+// The map's regions (the counties config.REGIONS lists). A region joins its data,
 // `meta.regions[i]` from the pipeline (docs/county-architecture.md), with its presentation,
 // `content/regions.json`: `label` (the switch's short name), `home` (the bounds the switch flies
 // to), `attribution` and `scales` (per-mode break overrides, see scales.js). Its per-region content
@@ -25,9 +25,9 @@ export function createRegions(meta, regionsJson, perRegion = {}) {
     default: list[0].id,
     byId,
     // A feature's region: its own `rg`, or the default region for tiles cached before they had one.
+    // A place or block takes its region from its data, never from its point: county boxes
+    // overlap (San Bernardino's holds part of LA County, Contra Costa's part of San Francisco).
     get: (id) => byId(id) ?? list[0],
-    // The region whose box holds [lon, lat], or null. The boxes are disjoint.
-    at: (pt) => list.find((r) => inBox(r.bbox, pt))?.id ?? null,
   };
 }
 

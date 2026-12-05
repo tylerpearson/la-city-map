@@ -1,7 +1,7 @@
 // One shared state object. Views subscribe and re-render from it; nothing else holds UI state.
 //   mode   color mode key from scales.MODES
 //   level  what the map draws at its zoom: "cells" or "parcels" (set by map.syncLevel)
-//   block  open block key, or null
+//   block  open block's reference (blockref.js: "<region>/<key>"), or null
 //   focus  searched address inside the open block, or null
 //   place  searched address outside any block (an entry.parseEntry result), or null
 //   range  [lo, hi] base-year range highlighted on the map (chart hover or pin), or null

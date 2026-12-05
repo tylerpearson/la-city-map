@@ -13,6 +13,7 @@ import { createSearch } from "./search.js";
 import { createTour } from "./tour.js";
 import { createRegionSwitch } from "./regionswitch.js";
 import { followRegion } from "./regions.js";
+import { blockRef } from "./blockref.js";
 import { parseHash, hashFor, urlStep } from "./hash.js";
 import { tipContent } from "./maptip.js";
 import { tipCorner, coverOf } from "./place.js";
@@ -34,7 +35,7 @@ const { regions } = data;
 // The page opens on the default region; a shared link opens on its block or region instead.
 const opened = parseHash(location.hash, regions.ids);
 const sharedBlock = await data.block(opened.block);
-const sharedCenter = sharedBlock && await blockCenter(sharedBlock.key);
+const sharedCenter = sharedBlock && await blockCenter(sharedBlock.ref);
 const startRegion = sharedBlock ? regions.get(sharedBlock.rg).id : opened.region ?? regions.default;
 
 const store = createStore({ mode: DEFAULT_MODE, level: "cells", block: null, focus: null, place: null,
@@ -96,9 +97,9 @@ function syncUrl(state, prev) {
 }
 
 // Frames the open block once the panel is up, so the fit clears the part of the map it covers.
-async function fitToBlock(key, { animate }) {
-  const [coords] = await Promise.all([data.blockPoints(key), blockPanel.drawn()]);
-  if (map && coords.length && store.get().block === key) {
+async function fitToBlock(ref, { animate }) {
+  const [coords] = await Promise.all([data.blockPoints(ref), blockPanel.drawn()]);
+  if (map && coords.length && store.get().block === ref) {
     fitBlock(map, coords, mapCover(map), store.get().cliffs, { animate });
   }
 }
@@ -112,8 +113,8 @@ function mapCover(map) {
   return coverOf(map.getContainer().getBoundingClientRect(), rects);
 }
 
-async function blockCenter(key) {
-  const coords = await data.blockPoints(key);
+async function blockCenter(ref) {
+  const coords = await data.blockPoints(ref);
   if (!coords.length) return null;
   const mid = (i) => coords.reduce((sum, c) => sum + c[i], 0) / coords.length;
   return [mid(0), mid(1)];
@@ -127,7 +128,7 @@ map?.on("load", () => {
   syncLevel(map, store);
   onFeatureHover(map, showMapTip);
   map.on("movestart", () => showMapTip(null)); // a pan or zoom under a still pointer leaves no stale tip
-  onParcelClick(map, (p) => p.blk && openBlock(p.blk));
+  onParcelClick(map, (p) => p.blk && openBlock(blockRef(regions.get(p.rg).id, p.blk)));
   // A cell zooms in two levels (two finer grids, or parcels), never past the first parcel zoom.
   onCellClick(map, (center) => map.easeTo({ center, zoom: Math.min(map.getZoom() + 2, PARCEL_ZOOM + 0.5) }));
 });
@@ -146,13 +147,15 @@ map?.on("moveend", ({ steered }) => {
 
 // The field keeps a picked address while the panel shows what the pick opened, and empties once
 // it shows anything else.
-let searched = null; // the block key or place the last pick opened
+// A pick opens in the region its entry names: county boxes overlap, so its point can't tell.
+let searched = null; // the block reference or place the last pick opened
 const search = createSearch($("#q"), $("#q-list"), data.searchEntries, (entry) => {
-  searched = entry.block ?? entry;
-  if (entry.block) openBlock(entry.block, { focus: entry.addr });
+  const ref = entry.block && entry.rg ? blockRef(entry.rg, entry.block) : null;
+  searched = ref ?? entry;
+  if (ref) openBlock(ref, { focus: entry.addr });
   else showPlace(entry);
   bringUp($(".stage"));
-}, { areas: data.areas });
+}, { names: data.names });
 store.subscribe((state, prev) => {
   if (searched && changed(state, prev, "block", "place") && (state.block ?? state.place) !== searched) {
     searched = null;
@@ -162,10 +165,13 @@ store.subscribe((state, prev) => {
 
 createRegionSwitch($("#region"), { regions, store, onPick: (region) => goToRegion(region, { push: true }) });
 
-// Tour stops are plain #block-key links: the browser adds the history entry and the hashchange
-// handler below opens the block, so stepping, Back and a shared link all take one path.
+// Tour stops are plain #<region>/<block-key> links: the browser adds the history entry and the
+// hashchange handler below opens the block, so stepping, Back and a shared link all take one path.
+// A region's tour.json names its stops by key alone.
 const tour = $("#tour");
-createTour(tour, { stopsFor: (id) => regions.get(id).tour?.stops ?? [], store, onStep: () => bringUp(tour) });
+const stops = new Map(regions.list.map((r) =>
+  [r.id, (r.tour?.stops ?? []).map((stop) => ({ ...stop, block: blockRef(r.id, stop.block) }))]));
+createTour(tour, { stopsFor: (id) => stops.get(id) ?? [], store, onStep: () => bringUp(tour) });
 
 // The hash names a block, a region, or (empty) the default region.
 window.addEventListener("hashchange", () => {
@@ -195,15 +201,15 @@ async function goToRegion(region, { push = false } = {}) {
     duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : REGION_FLIGHT_MS }, STEERED);
 }
 
-// Opens a block once its ZIP file has loaded and frames it; a later call wins over one still
-// loading. The page follows the block's region at once.
+// Opens a block (a blockref.js reference) once its ZIP file has loaded and frames it; a later call
+// wins over one still loading. The page follows the block's region at once.
 let opening = 0;
-async function openBlock(key, { focus = null, animate = true } = {}) {
+async function openBlock(ref, { focus = null, animate = true } = {}) {
   const ticket = ++opening;
-  const block = await data.block(key);
+  const block = await data.block(ref);
   if (!block || ticket !== opening) return;
-  store.set({ block: block.key, focus, place: null, region: regions.get(block.rg).id });
-  fitToBlock(block.key, { animate });
+  store.set({ block: block.ref, focus, place: null, region: regions.get(block.rg).id });
+  fitToBlock(block.ref, { animate });
 }
 
 // Closes the panel, block or searched place, with any state in `also` in the same update;
@@ -223,10 +229,10 @@ function dismissPanel() {
   (lead ?? $("#q")).focus();
 }
 
-// A searched address outside any block: close the open block and pin the address.
+// A searched address outside any block: close the open block and pin the address, in its region.
 function showPlace(place) {
   opening++; // supersedes a block still loading
-  store.set({ block: null, focus: null, place, region: regions.at([place.lon, place.lat]) ?? store.get().region });
+  store.set({ block: null, focus: null, place, region: regions.byId(place.rg)?.id ?? store.get().region });
   map?.flyTo({ center: [place.lon, place.lat], zoom: PLACE_ZOOM }, STEERED);
 }
 
@@ -244,4 +250,4 @@ function showMapTip(f, point) {
   mapTip.style.transform = `translate(${x}px, ${y}px)`;
 }
 
-if (sharedBlock) openBlock(sharedBlock.key, { animate: false });
+if (sharedBlock) openBlock(sharedBlock.ref, { animate: false });

@@ -2,7 +2,7 @@
 its regions are the site's (site/content/regions.json), and that each region's tour
 (site/content/<id>/tour.json) names only that region's blocks; that each region's figures are
 plausible and each county with a validate.py passed it for the deployed stage; and that public
-block and search files hold only allowlisted keys and nothing shaped like an AIN.
+block and search files hold only allowlisted keys and nothing shaped like a parcel number.
 
 Usage: python3 -I tools/check_build.py <site/data dir> <DATA_VERSION at HEAD> [--accept ID[,ID]]
        [--build-dir DIR]
@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
 import blocks  # noqa: E402
 import config  # noqa: E402
+import counties  # noqa: E402
 import search_index  # noqa: E402
 
 BUILD_DIR = Path(__file__).resolve().parent.parent / config.BUILD_DIR
@@ -30,9 +31,16 @@ BUILD_DIR = Path(__file__).resolve().parent.parent / config.BUILD_DIR
 # fairness.json is checked below, with its build id.
 REQUIRED = ("meta.json", "cells.pmtiles", "parcels/index.json", "search/index.json", "tracts.geojson")
 
-# An LA AIN, with or without dashes (1234-567-890). SF parcel numbers (7 digits) also match real
-# LA addresses, so SF's are checked exactly by counties/sf/validate.py (pidScan), required below.
-AIN = re.compile(r"(?<![0-9])[0-9]{4}-?[0-9]{3}-?[0-9]{3}(?![0-9])")
+# Each county declares its parcel number's shape (CountyConfig.pid_shape), and a region's public
+# strings are checked against its own: an LA unit number of eight digits is not an SJ parcel
+# number, and SF's 7-character block-lot numbers would match LA addresses. SF is also checked
+# exactly by counties/sf/validate.py (pidScan), required below. Area names, shared by every region
+# in search/index.json, are checked against every region's shape.
+# An integer of 8 digits or more is parcel-number-shaped in any region, except in a dollar field:
+# a large building's taxable value runs to 10 digits. Feature ids (up to 9 digits) live only in
+# the tiles.
+DOLLAR_FIELDS = frozenset({"tax", "tv", "mktTax", "gap"})
+PARCEL_DIGITS = 8
 
 # Bands for a region's published figures (meta.regions[]), as ratios that hold for any California
 # county; meanValue is the one absolute, a statewide band that catches every dollar figure being
@@ -80,7 +88,7 @@ def tour_errors(data, region_id):
         return [f"{rel} is missing or is not {{stops: [{{block, ...}}]}}"]
     errors = []
     for key in keys:
-        name = f"blocks/{key.rsplit('-', 1)[-1]}.json"
+        name = f"blocks/{region_id}/{key.rsplit('-', 1)[-1]}.json"
         zip_file = data / name
         block = json.loads(zip_file.read_text()).get(key) if zip_file.is_file() else None
         if block is None:
@@ -122,6 +130,9 @@ def region_errors(data, meta):
                      for f in json.loads((data / "tracts.geojson").read_text()).get("features", []))
     errors += [f"tracts.geojson has no {rid} tract; rerun census.py --county {rid} and fairness.py"
                for rid in want if not tracts[rid]]
+    searched = json.loads((data / "search/index.json").read_text()).get("regions")
+    if searched != want:
+        errors.append(f"search/index.json regions are {searched}, meta.json lists {want}; rerun build.py --merge")
     for rid in want:
         errors += tour_errors(data, rid)
     return errors
@@ -200,42 +211,91 @@ def _listed(problems):
     return problems[:LIST_MAX] + more
 
 
-def published_errors(data):
-    """Problems with what public block and search files hold: block keys outside
-    blocks.FACE_KEYS, house keys outside blocks.HOUSE_PROPS, search entries longer than
-    search_index.ENTRY_FIELDS, and any string shaped like an AIN (never printed)."""
-    problems = []
-    shaped = lambda value: isinstance(value, str) and AIN.search(value) is not None
-    for path in sorted((data / "blocks").glob("*.json")):
-        name = f"blocks/{path.name}"
+def scalars(value, field=None):
+    """(field, scalar) for every string, number and dict key in `value`, however deeply nested: a
+    dict's values take their key as their field, a list's items their list's field."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield field, k
+            yield from scalars(v, k)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from scalars(v, field)
+    else:
+        yield field, value
+
+
+def pid_pattern(region_ids):
+    """A regex for the parcel numbers of `region_ids`' counties, in a string; SystemExit for a
+    region with no county adapter or no pid_shape."""
+    shapes = []
+    for rid in region_ids:
+        shape = counties.get(rid).config.pid_shape
+        if not shape:
+            raise SystemExit(f"counties/{rid}/config.py declares no pid_shape")
+        shapes.append(shape)
+    return re.compile(rf"(?<![0-9-])(?:{'|'.join(shapes)})(?![0-9])")
+
+
+def parcel_shaped(field, value, pattern):
+    """A string holding a `pattern` match, or an integer of PARCEL_DIGITS digits or more outside
+    DOLLAR_FIELDS."""
+    if isinstance(value, str):
+        return pattern.search(value) is not None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return field not in DOLLAR_FIELDS and len(str(abs(value))) >= PARCEL_DIGITS
+    return False
+
+
+def any_parcel_shaped(value, pattern, field=None):
+    return any(parcel_shaped(f, v, pattern) for f, v in scalars(value, field))
+
+
+def published_errors(data, region_ids):
+    """Problems with what public block and search files hold: a block file outside the build's
+    region directories, block keys outside blocks.FACE_KEYS, house keys outside
+    blocks.HOUSE_PROPS, search entries longer than search_index.ENTRY_FIELDS or citing no region
+    of search/index.json, and any value shaped like a parcel number of its region (never printed)."""
+    patterns = {rid: pid_pattern([rid]) for rid in region_ids}
+    problems = [f"blocks/{p.name} is outside a region's directory; rerun build.py --merge"
+                for p in sorted((data / "blocks").glob("*.json"))]
+    for path in sorted((data / "blocks").glob("*/*.json")):
+        rid = path.parent.name
+        name = f"blocks/{rid}/{path.name}"
+        if rid not in patterns:
+            problems.append(f"{name}: {rid} is not a region of this build; rerun build.py --merge")
+            continue
         for key, block in json.loads(path.read_text()).items():
-            strings = [key, block.get("street"), block.get("area")]
             problems += [f"{name}: {key} has key {k!r}, not in blocks.FACE_KEYS"
                          for k in block if k not in blocks.FACE_KEYS]
             for house in block.get("houses") or []:
                 problems += [f"{name}: {key} has house key {k!r}, not in blocks.HOUSE_PROPS"
                              for k in house if k not in blocks.HOUSE_PROPS]
-                strings += house.values()
-            if any(shaped(s) for s in strings):
-                problems.append(f"{name}: an AIN-shaped string in {key}")
+            if parcel_shaped(None, key, patterns[rid]) or any_parcel_shaped(block, patterns[rid]):
+                problems.append(f"{name}: a parcel-number-shaped value in {key}")
     index = json.loads((data / "search/index.json").read_text())
-    if any(shaped(a) for a in index.get("areas") or []):
-        problems.append("search/index.json: an AIN-shaped area name")
+    if region_ids and any_parcel_shaped(index.get("areas") or [], pid_pattern(region_ids)):
+        problems.append("search/index.json: a parcel-number-shaped area name")
+    cited = [patterns.get(rid) for rid in index.get("regions") or []]
     width = len(search_index.ENTRY_FIELDS)
     for shard in index["shards"]:
         name = f"search/{shard}.json"
         for entry in json.loads((data / name).read_text()):
             if len(entry) > width:
                 problems.append(f"{name}: an entry has {len(entry)} fields; search_index.ENTRY_FIELDS has {width}")
-            if any(shaped(s) for s in entry):
-                problems.append(f"{name}: an AIN-shaped string in an entry")
+            at = entry[search_index.RG] if len(entry) > search_index.RG else None
+            pattern = cited[at] if isinstance(at, int) and 0 <= at < len(cited) else None
+            if pattern is None:
+                problems.append(f"{name}: an entry cites no region of this build")
+            elif any(any_parcel_shaped(v, pattern, f) for f, v in zip(search_index.ENTRY_FIELDS, entry)):
+                problems.append(f"{name}: a parcel-number-shaped value in an entry")
     return _listed(problems)
 
 
 def check(data, want, build_dir=BUILD_DIR, accept=()):
     """(errors, warnings) for the site/data directory `data` against DATA_VERSION `want`, with
     county validations under `build_dir`. A region in `accept` has its figure and validation
-    failures as warnings ("accepted: ..."); key and AIN failures are always errors."""
+    failures as warnings ("accepted: ..."); key and parcel-number failures are always errors."""
     errors, warnings = [], []
     missing = missing_files(data)
     if missing:
@@ -263,7 +323,7 @@ def check(data, want, build_dir=BUILD_DIR, accept=()):
     for name, fix in (("cells.pmtiles", "pipeline/tiles.sh"), ("tracts.geojson", "pipeline/fairness.py")):
         if mtime(name) <= built:
             errors.append(f"{name} is older than meta.json; rerun {fix}")
-    errors += published_errors(data)
+    errors += published_errors(data, [r.get("id") for r in meta.get("regions") or [] if r.get("id") in counties.REGISTRY])
     listed = region_list_error(data, meta)
     if listed:
         errors.append(listed)

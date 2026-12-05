@@ -243,21 +243,23 @@ class StageAndMerge(unittest.TestCase):
         self.assertNotIn("areas", meta["regions"][0])
         self.assertEqual(set(meta["build"]["regions"]), {"aa", "bb"})
         self.assertIsNone(meta["build"]["bbox"])
-        self.assertEqual(sorted(p.name for p in (self.site / "blocks").glob("*.json")),
-                         ["11111.json", "22222.json"])
+        self.assertEqual(sorted(str(p.relative_to(self.site / "blocks")) for p in (self.site / "blocks").rglob("*.json")),
+                         ["aa/11111.json", "bb/22222.json"])
         index = json.loads((self.site / "search/index.json").read_text())
         self.assertEqual(index["areas"], ["Eastside", "Westside"])  # tie on count: by name
+        self.assertEqual(index["regions"], ["aa", "bb"])
         entries = json.loads((self.site / "search/el.json").read_text())
         self.assertEqual(len(entries), 18)
         self.assertEqual(entries, sorted(entries, key=lambda e: e[0]))
-        self.assertEqual(Counter(e[3] for e in entries), Counter({0: 11, 1: 7}))  # Eastside: 9 in bb, 2 in aa
+        self.assertEqual(Counter(e[3] for e in entries), Counter({0: 9, 1: 9}))  # each entry's region
+        self.assertEqual(Counter(e[4] for e in entries), Counter({0: 11, 1: 7}))  # Eastside: 9 in bb, 2 in aa
         self.assertEqual(search_index.find_shard("101 Elm St", set(index["shards"])), "el")
         manifest = json.loads((self.build / "build.json").read_text())
         self.assertEqual(manifest["id"], meta["build"]["id"])
 
     def test_blocks_are_linked_not_rewritten(self):
         self.merged()
-        a, b = self.build / "aa/blocks/11111.json", self.site / "blocks/11111.json"
+        a, b = self.build / "aa/blocks/11111.json", self.site / "blocks/aa/11111.json"
         self.assertEqual(a.read_text(), b.read_text())
         with patch("sys.stderr"):
             stage.run_stage(self.aa)  # a rebuilt stage leaves the merged copy alone until the next merge
@@ -273,11 +275,33 @@ class StageAndMerge(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.merged()
 
-    def test_merge_refuses_a_shared_zip_file(self):
-        (self.build / "bb/blocks/11111.json").write_text("{}")
+    def test_regions_can_share_a_zip_and_a_block_key(self):
+        with patch("sys.stderr"):
+            stage.run_stage(County(make_config("bb", 1000), 1.0, "11111"))
+        self.merged()
+        a, b = (json.loads((self.site / f"blocks/{rid}/11111.json").read_text()) for rid in ("aa", "bb"))
+        self.assertEqual(list(a), ["elm-st-100-odd-11111"])
+        self.assertEqual(list(a), list(b))
+        self.assertEqual((a["elm-st-100-odd-11111"]["rg"], b["elm-st-100-odd-11111"]["rg"]), ("aa", "bb"))
+
+    def test_merge_drops_old_block_files(self):
+        stale = self.site / "blocks/99999.json"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("{}")
+        self.merged()
+        self.assertFalse(stale.exists())
+
+    def test_merge_refuses_a_block_in_another_regions_file(self):
+        path = self.build / "bb/blocks/22222.json"
+        path.write_text(json.dumps({k: {**v, "rg": "aa"} for k, v in json.loads(path.read_text()).items()}))
         with self.assertRaises(SystemExit) as err:
             self.merged()
-        self.assertIn("11111.json", str(err.exception))
+        self.assertIn("blocks/bb/22222.json", str(err.exception))
+
+    def test_merge_refuses_a_region_twice(self):
+        with self.assertRaises(SystemExit) as err:
+            self.merged(("aa", "aa"))
+        self.assertIn("more than once", str(err.exception))
 
     def test_merge_refuses_overlapping_ids(self):
         with patch("sys.stderr"):

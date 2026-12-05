@@ -51,22 +51,22 @@ class Gate(unittest.TestCase):
         self.data = site / "data"
         self.content = site / "content"
         self.tour = self.content / "la" / "tour.json"
-        for d in (self.data / "parcels", self.data / "blocks", self.data / "search", self.tour.parent,
+        for d in (self.data / "parcels", self.data / "blocks/la", self.data / "blocks/sf", self.data / "search", self.tour.parent,
                   self.content / "sf"):
             d.mkdir(parents=True)
         (self.content / "regions.json").write_text(json.dumps({"regions": [{"id": "la"}, {"id": "sf"}]}))
         self.clock = 1_000_000
         # The documented order: build, tiles, census, fairness.
         self.write("meta.json", META)
-        self.write("search/index.json", {"shards": ["elm"]})
+        self.write("search/index.json", {"shards": ["elm"], "regions": ["la", "sf"]})
         self.write("search/elm.json", [])
         self.write("parcels/1-2.pmtiles", b"x")
         self.write("parcels/index.json", {"build": BID, "archives": ["1-2"]})
         self.write("cells.pmtiles", b"x")
         self.write("tracts.geojson", {"features": [{"properties": {"rg": "la"}}, {"properties": {"rg": "sf"}}]})
         self.write("fairness.json", {"build": BID, "regions": {"la": {}, "sf": {}}})
-        self.write("blocks/90001.json", {STOP: {"rg": "la"}})
-        self.write("blocks/94109.json", {SF_STOP: {"rg": "sf"}})
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la"}})
+        self.write("blocks/sf/94109.json", {SF_STOP: {"rg": "sf"}})
         self.write_tour([STOP])
         (self.content / "sf" / "tour.json").write_text(json.dumps({"stops": [{"block": SF_STOP}]}))
 
@@ -111,7 +111,7 @@ class Gate(unittest.TestCase):
         self.assertEqual(self.check(), ([], []))
 
     def test_tour_stop_with_a_burned_lot(self):
-        self.write("blocks/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1 Elm St"},
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1 Elm St"},
                                                                          {"addr": "3 Elm St", "burned": "Eaton"}]}})
         self.assertRefused(f"tour stop {STOP} has a burned lot")
 
@@ -174,6 +174,8 @@ class Gate(unittest.TestCase):
 
     def test_tour_stop_in_another_region(self):
         (self.content / "sf" / "tour.json").write_text(json.dumps({"stops": [{"block": STOP}]}))
+        self.assertRefused(f"tour stop {STOP} is not in blocks/sf/90001.json")
+        self.write("blocks/sf/90001.json", {STOP: {"rg": "la"}})
         self.assertRefused(f"tour stop {STOP} is in region 'la', not sf")
 
     def test_each_region_needs_a_tour(self):
@@ -189,16 +191,16 @@ class Gate(unittest.TestCase):
         self.assertIn("uncommitted pipeline changes on abc", warnings[0])
 
     def test_tour_stop_not_in_its_zip_file(self):
-        self.write("blocks/90001.json", {"s-elm-st-100-even-90001": {"rg": "la"}})
-        self.assertRefused(f"tour stop {STOP} is not in blocks/90001.json")
+        self.write("blocks/la/90001.json", {"s-elm-st-100-even-90001": {"rg": "la"}})
+        self.assertRefused(f"tour stop {STOP} is not in blocks/la/90001.json")
 
     def test_tour_stop_needs_its_exact_key(self):
         self.write_tour(["elm-st-100-even-90001"])
-        self.assertRefused("tour stop elm-st-100-even-90001 is not in blocks/90001.json")
+        self.assertRefused("tour stop elm-st-100-even-90001 is not in blocks/la/90001.json")
 
     def test_tour_stop_in_a_zip_with_no_file(self):
         self.write_tour(["n-elm-st-100-even-90002"])
-        self.assertRefused("is not in blocks/90002.json")
+        self.assertRefused("is not in blocks/la/90002.json")
 
     def test_tour_missing_or_malformed(self):
         for body in ("{", "[]", '{"stops": [{}]}'):
@@ -212,27 +214,104 @@ class Gate(unittest.TestCase):
     # What public block and search files may hold.
 
     def test_unlisted_house_key(self):
-        self.write("blocks/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1 Elm St", "pid": "x"}]}})
-        self.assertRefused(f"blocks/90001.json: {STOP} has house key 'pid', not in blocks.HOUSE_PROPS")
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1 Elm St", "pid": "x"}]}})
+        self.assertRefused(f"blocks/la/90001.json: {STOP} has house key 'pid', not in blocks.HOUSE_PROPS")
 
     def test_unlisted_block_key(self):
-        self.write("blocks/90001.json", {STOP: {"rg": "la", "debug": 1}})
-        self.assertRefused(f"blocks/90001.json: {STOP} has key 'debug', not in blocks.FACE_KEYS")
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "debug": 1}})
+        self.assertRefused(f"blocks/la/90001.json: {STOP} has key 'debug', not in blocks.FACE_KEYS")
 
     def test_long_search_entry(self):
-        self.write("search/elm.json", [["1 Elm St", 0, 0, 1, None, "h", 1, 2, 3, 4, 5, 6, 7, 8]])
-        self.assertRefused("search/elm.json: an entry has 14 fields; search_index.ENTRY_FIELDS has 13")
+        self.write("search/elm.json", [["1 Elm St", 0, 0, 0, 1, None, "h", 1, 2, 3, 4, 5, 6, 7, 8]])
+        self.assertRefused("search/elm.json: an entry has 15 fields; search_index.ENTRY_FIELDS has 14")
 
-    def test_ain_shaped_string_is_refused_unprinted(self):
-        self.write("blocks/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1234-567-890 Elm St"}]}})
-        self.assertRefused(f"blocks/90001.json: an AIN-shaped string in {STOP}")
+    def test_parcel_number_in_a_string_is_refused_unprinted(self):
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1234-567-890 Elm St"}]}})
+        self.assertRefused(f"blocks/la/90001.json: a parcel-number-shaped value in {STOP}")
         self.assertFalse(any("1234" in e for e in self.errors()))
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la"}})
+        self.write("search/elm.json", [["1234567890 Elm St", 0, 0, 0]])
+        self.assertRefused("search/elm.json: a parcel-number-shaped value in an entry")
+
+    def test_every_county_parcel_number_shape(self):
+        pids = {"la": ("1234-567-890", "1234567890"), "sf": ("3512-001", "3512A-001B", "3512001"),
+                "sd": ("498-260-39-00", "4982603900"),
+                "sb": ("0108-291-07", "010829107", "0108-291-07-0-000", "0108291070000"),
+                "cc": ("123-456-789", "123456789"), "son": ("010-123-045", "010123045"),
+                "sj": ("123-456-78", "12345678")}
+        self.assertEqual(set(pids), set(check_build.counties.REGISTRY))
+        for rid, shapes in pids.items():
+            pattern = check_build.pid_pattern([rid])
+            for pid in shapes:
+                with self.subTest(rid=rid, pid=pid):
+                    self.assertTrue(check_build.parcel_shaped("addr", f"10 Elm St #{pid}", pattern))
+                    self.assertTrue(check_build.parcel_shaped("addr", pid, pattern))
+
+    def test_legit_strings_pass(self):
+        every = check_build.pid_pattern(check_build.counties.REGISTRY)
+        for text in ("12345 Ventura Blvd, Los Angeles", "1640 Chase Ln B, El Cajon", "92020-8306",
+                     "n-elm-st-12300-even-91709", "hwy-395-12300-odd-92301", "2024-01-15",
+                     "1 1/2 Main St", "Near Fontana", "123456 Rd 7"):
+            with self.subTest(text=text):
+                self.assertFalse(check_build.parcel_shaped("addr", text, every))
+
+    def test_a_number_is_checked_by_its_own_countys_shape(self):
+        # An eight-digit unit number reads as an SJ parcel number, not an LA one.
+        self.assertFalse(check_build.parcel_shaped("addr", "1 Mayfield Ave #12345678", check_build.pid_pattern(["la"])))
+        self.assertTrue(check_build.parcel_shaped("addr", "1 Mayfield Ave #12345678", check_build.pid_pattern(["sj"])))
+
+    def test_long_integers_outside_dollar_fields(self):
+        la = check_build.pid_pattern(["la"])
+        self.assertTrue(check_build.parcel_shaped("sqft", 4982603900, la))
+        self.assertTrue(check_build.parcel_shaped(None, 12345678, la))
+        self.assertFalse(check_build.parcel_shaped("tv", 1_990_702_332, la))  # a tower's taxable value
+        self.assertFalse(check_build.parcel_shaped("tax", 123_456_789, la))   # a bill in cents would pass too
+        self.assertFalse(check_build.parcel_shaped("hundred", 41700, la))
+        self.assertFalse(check_build.parcel_shaped("lon", -118.123456, la))
+        self.assertFalse(check_build.parcel_shaped("hox", True, la))
+
+    def test_nested_and_integer_parcel_numbers_are_refused(self):
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "premium": {"new": 1.0, "old": [4982603900]}}})
+        self.assertRefused(f"blocks/la/90001.json: a parcel-number-shaped value in {STOP}")
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1 Elm St", "yb": 123456789}]}})
+        self.assertRefused(f"blocks/la/90001.json: a parcel-number-shaped value in {STOP}")
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la"}})
+        self.write("search/elm.json", [["1 Elm St", 0, 0, 0, None, None, "h", 900, 75000, 1975, None, 12345678]])
+        self.assertRefused("search/elm.json: a parcel-number-shaped value in an entry")
+
+    def test_large_dollar_values_pass(self):
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "houses": [{"addr": "1 Elm St", "tv": 1_990_702_332,
+                                                                            "tax": 23_000_000, "gap": 10_000_000}]}})
+        self.write("search/elm.json", [["1 Elm Tower, Los Angeles", -118.25, 34.05, 0, 3, None, "c", 23_000_000,
+                                         1_990_702_332, 2019, 25_000_000]])
+        self.assertEqual(self.check(), ([], []))
+
+    def test_entry_citing_no_region(self):
+        self.write("search/elm.json", [["1 Elm St", 0, 0, 2]])
+        self.assertRefused("search/elm.json: an entry cites no region of this build")
+        self.write("search/elm.json", [["1 Elm St", 0, 0]])
+        self.assertRefused("search/elm.json: an entry cites no region of this build")
+
+    def test_block_directory_of_no_region(self):
+        (self.data / "blocks/sd").mkdir()
+        self.write("blocks/sd/92101.json", {})
+        self.assertRefused("blocks/sd/92101.json: sd is not a region of this build")
+
+    def test_block_file_outside_a_region_directory(self):
         self.write("blocks/90001.json", {STOP: {"rg": "la"}})
-        self.write("search/elm.json", [["1234567890 Elm St", 0, 0]])
-        self.assertRefused("search/elm.json: an AIN-shaped string in an entry")
+        self.assertRefused("blocks/90001.json is outside a region's directory")
+
+    def test_search_regions_must_be_the_builds(self):
+        self.write("search/index.json", {"shards": ["elm"], "regions": ["sf", "la"]})
+        self.assertRefused("search/index.json regions are ['sf', 'la'], meta.json lists ['la', 'sf']")
+
+    def test_tour_stop_in_another_regions_directory(self):
+        self.write("blocks/sf/90001.json", {STOP: {"rg": "sf"}})
+        (self.data / "blocks/la/90001.json").unlink()
+        self.assertRefused(f"tour stop {STOP} is not in blocks/la/90001.json")
 
     def test_listed_house_keys_pass(self):
-        self.write("blocks/90001.json", {STOP: {"rg": "la", "street": "N Elm St",
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "street": "N Elm St",
                                                  "houses": [{"addr": "101 N Elm St", "tv": 420000}]}})
         self.assertEqual(self.check(), ([], []))
 
@@ -267,7 +346,7 @@ class Gate(unittest.TestCase):
         meta = with_la(comps=1000)
         meta["regions"][1] = {**meta["regions"][1], "comps": 500}
         self.write_figures(meta)
-        self.write("blocks/90001.json", {STOP: {"rg": "la", "debug": 1}})
+        self.write("blocks/la/90001.json", {STOP: {"rg": "la", "debug": 1}})
         self.validate({"build": "S1", "checks": {"levyPct": False}})
         errors, warnings = self.check(accept=("la",))
         self.assertTrue(any(w.startswith("accepted: region la: comps") for w in warnings), warnings)

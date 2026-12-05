@@ -78,4 +78,5 @@ COUNTY = CountyConfig(
                         acs_cache="data/raw/census/acs_la_tracts_v2.json",
                         tiger_cache="data/raw/census/tiger_county_tracts.geojson"),
     min_parcels=2_000_000,  # the 2026 build draws 2,095,431
+    pid_shape=r"[0-9]{4}-?[0-9]{3}-?[0-9]{3}",  # AIN 1234-567-890
 )

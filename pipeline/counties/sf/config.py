@@ -137,4 +137,5 @@ COUNTY = CountyConfig(
                         acs_cache=f"{RAW}/census/acs_tracts_v2.json",
                         tiger_cache=f"{RAW}/census/tiger_tracts.geojson"),
     min_parcels=140_000,  # the 2026 build draws 154,174
+    pid_shape=r"[0-9]{4}[A-Z]?-?[0-9]{3}[A-Z]?",  # block and lot 1234-567, letters on some
 )

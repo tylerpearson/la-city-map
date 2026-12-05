@@ -5,6 +5,7 @@
 // the app changes what's drawn; `syncLevel` reports which of cells or parcels is showing.
 import { MODES, colorExpression, cellFilter } from "./scales.js";
 import { pmtilesSource, regionalSource, warmRegion } from "./tiles.js";
+import { parseRef } from "./blockref.js";
 
 const BASEMAP = "style/basemap.json";
 const PARCELS = "parcels";
@@ -175,7 +176,7 @@ export function render(map, state) {
     map.setFilter("cell-fill", cellFilter(state.mode));
     map.setPaintProperty("cell-fill", "fill-opacity", parcelOpacity(state, { kinds: false }));
   }
-  map.setFilter("block-outline", ["==", ["get", "blk"], state.block || ""]);
+  map.setFilter("block-outline", onBlock(state.block));
   drawPin(map, state.place);
   if (cliffs && !drawn?.cliffs) growth = reducedMotion() ? 1 : 0; // rise from the ground
   drawn = state;
@@ -183,6 +184,14 @@ export function render(map, state) {
 }
 
 const byYear = ["coalesce", ["get", "by"], 0];
+
+// Parcels on the block a reference (blockref.js) names: its key in its region, since regions can
+// share a key. None for no block.
+function onBlock(ref) {
+  if (!ref) return ["==", ["get", "blk"], ""];
+  const { rg, key } = parseRef(ref);
+  return ["all", ["==", ["get", "blk"], key], ["==", ["get", "rg"], rg]];
+}
 
 function drawPin(map, place) {
   if (!place) {
@@ -220,7 +229,7 @@ function paintCliffs(map, state) {
   const tpsf = ["coalesce", ["get", "tpsf"], 0];
   // Tax per sq ft at today's prices scales today's by (tax + gap) / tax.
   const atMarket = ["*", tpsf, ["/", ["+", ["get", "tax"], ["get", "gap"]], ["max", ["get", "tax"], 1]]];
-  const block = ["==", ["get", "blk"], state.block || ""];
+  const block = onBlock(state.block);
   const color = colorExpression(state.mode, "parcels", regionList);
   map.setFilter("cliffs", state.block ? ["!", block] : null);
   map.setFilter("cliffs-block", block);

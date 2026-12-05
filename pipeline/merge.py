@@ -2,9 +2,11 @@
 
 Writes:
   site/data/meta.json            {"build": the merged manifest, "regions": [region.json minus "areas"]}
-  site/data/blocks/<zip>.json    every stage's block files, hard-linked (copied when linking fails)
+  site/data/blocks/<rg>/<zip>.json  each stage's block files under its region, hard-linked (copied
+                                 when linking fails). Regions can share a ZIP (San Bernardino and
+                                 LA do), so a block is named by its region and key together.
   site/data/search/<shard>.json  every stage's search entries, sharded together (search_index)
-  site/data/search/index.json    the shard list and the area names entries cite
+  site/data/search/index.json    the shard list, and the region ids and area names entries cite
   data/build/build.json          the merged manifest, read by split_tiles.py, tiles.sh and fairness.py
 """
 import json
@@ -12,7 +14,6 @@ import os
 import shutil
 import sys
 from collections import Counter
-from pathlib import Path
 
 import config
 import search_index
@@ -59,15 +60,25 @@ def id_range(county_id):
     return lo, hi
 
 
+def block_files(region_ids):
+    """{(region, ZIP): its stage's block file} over the stages, in region order. Block files are
+    region-scoped, so two regions may each have a ZIP's file; each (region, ZIP) has one."""
+    return {(rid, path.stem): path for rid in region_ids
+            for path in sorted((stage.stage_dir(rid) / "blocks").glob("*.json"))}
+
+
 def check_disjoint(region_ids):
-    """Refuse stages that share a block ZIP file, a block key or a feature id range."""
-    files = {}
-    for rid in region_ids:
-        for path in sorted((stage.stage_dir(rid) / "blocks").glob("*.json")):
-            if path.name in files:
-                raise SystemExit(f"blocks/{path.name} is in both the {files[path.name]} and {rid} stages")
-            files[path.name] = rid
-    # A block key ends in its ZIP, so distinct ZIP files mean distinct keys.
+    """Refuse a region listed twice, a stage block file whose blocks are another region's, and
+    stages whose feature id ranges overlap. A block is named by (region, key), and its key ends in
+    its ZIP, so distinct (region, ZIP) files mean distinct blocks."""
+    repeated = sorted(r for r, n in Counter(region_ids).items() if n > 1)
+    if repeated:
+        raise SystemExit(f"regions listed more than once: {', '.join(repeated)}")
+    for (rid, zip5), path in block_files(region_ids).items():
+        for key, block in json.loads(path.read_text()).items():
+            if block.get("rg") != rid or not key.endswith(f"-{zip5}"):
+                raise SystemExit(f"{path}: block {key} (region {block.get('rg')!r}) does not belong in "
+                                 f"blocks/{rid}/{zip5}.json")
     ranges = [(id_range(rid), rid) for rid in region_ids]
     spans = sorted((r, rid) for r, rid in ranges if r[0] is not None)
     for (a, ra), (b, rb) in zip(spans, spans[1:]):
@@ -76,38 +87,43 @@ def check_disjoint(region_ids):
 
 
 def link_blocks(region_ids):
+    """Replace site/data/blocks/ with each stage's block files at blocks/<rg>/<zip>.json."""
     out = SITE_DATA / "blocks"
-    out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("*.json"):
-        old.unlink()
-    n = 0
-    for rid in region_ids:
-        for path in sorted((stage.stage_dir(rid) / "blocks").glob("*.json")):
-            try:
-                os.link(path, out / path.name)
-            except OSError:
-                shutil.copyfile(path, out / path.name)
-            n += 1
-    return n
+    if out.exists():
+        shutil.rmtree(out)
+    files = block_files(region_ids)
+    for (rid, zip5), path in files.items():
+        target = out / rid / f"{zip5}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(path, target)
+        except OSError:
+            shutil.copyfile(path, target)
+    return len(files)
 
 
 def merge_search(region_ids, regions):
-    """Shard every stage's search.ndjson together, in region order, with area names as ids."""
+    """Shard every stage's search.ndjson together, in region order, with region and area names
+    as ids: index.json "regions" lists the region ids in merge order, "areas" the area names."""
     counts = Counter()
     for region in regions:
         counts.update(region["areas"])
     names, area_ids = ids(counts)
+    region_index = {rid: i for i, rid in enumerate(region_ids)}
 
     def keyed():
         for rid in region_ids:
             with (stage.stage_dir(rid) / "search.ndjson").open() as f:
                 for line in f:
                     chars, *entry = json.loads(line)
-                    yield chars, search_index.to_ids(entry, area_ids)
+                    if entry[search_index.RG] != rid:
+                        raise SystemExit(f"the {rid} stage's search.ndjson has a {entry[search_index.RG]!r} entry")
+                    yield chars, search_index.to_ids(entry, region_index, area_ids)
 
     shards = search_index.shards(keyed())
     stage.write_json_dir(SITE_DATA / "search", shards)
-    (SITE_DATA / "search/index.json").write_text(json.dumps({"shards": sorted(shards), "areas": names}, **COMPACT))
+    index = {"shards": sorted(shards), "regions": list(region_ids), "areas": names}
+    (SITE_DATA / "search/index.json").write_text(json.dumps(index, **COMPACT))
     return sum(map(len, shards.values())), len(shards)
 
 
@@ -134,7 +150,7 @@ def merge(region_ids=config.REGIONS):
 
     build_info = merged_manifest(infos)
     blocks = link_blocks(region_ids)
-    print(f"blocks: {blocks:,} ZIP files", file=sys.stderr)
+    print(f"blocks: {blocks:,} region ZIP files", file=sys.stderr)
     entries, n_shards = merge_search(region_ids, regions)
     print(f"search: {entries:,} addresses in {n_shards} shards", file=sys.stderr)
 

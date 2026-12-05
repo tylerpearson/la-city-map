@@ -7,11 +7,22 @@ Field names here are exact. `DATA_VERSION` 6 is the first multi-region contract.
 
 ## Regions
 
-`pipeline/config.py` `REGIONS = ("la", "sd", "sf")` is the build order and the site's order
-(`meta.regions`, the region switch, `site/content/regions.json`). A region's id is written as `rg`
-on its parcel tile props, cell props, block objects and tract features. Search entries and block
-house records carry none: an entry's region follows from its lon/lat and the regions' disjoint
-`bbox`, and a house record from its block.
+`pipeline/config.py` `REGIONS = ("la", "sd", "sb", "sf", "cc", "son", "sj")` is the build order
+and the site's order (`meta.regions`, the region switch, `site/content/regions.json`): Southern
+California from the default region, LA, then San Diego and San Bernardino; then the Bay Area from
+San Francisco out (Contra Costa, Sonoma); then the Central Valley (San Joaquin). A region's id is
+written as `rg` on its parcel tile props, cell props, block objects and tract features, and as an
+index into `search/index.json`'s `regions` on each search entry. Block house records carry none: a
+house record's region is its block's.
+
+County boxes overlap (San Bernardino's holds Chino Hills' LA neighbors, Contra Costa's part of San
+Francisco), so nothing is placed in a region by its point: a block or address takes its region
+from its data. Boxes serve only `followRegion`, which picks the region the camera has moved into.
+
+**Feature ids.** `counties.ID_BASE` is the one table of id ranges: la 0, sf 100M, sd 300M, sb 400M,
+son 600M, sj 700M, cc 800M. A county's ids are `ID_BASE[id] + 1 …`, its config reads its base from
+the table, and a stage with `counties.ID_SPAN` (100M) parcels or more stops, so ranges never
+overlap (tests/test_counties.py checks each county's 2026 count; the merge checks the real ids).
 
 No shared module reads a county's raw fields or constants, and none contains a region test. County
 facts reach the shared code in two ways: per record (`RollRecord`) and per region (`CountyConfig`).
@@ -240,20 +251,24 @@ market estimate and the quality flags; parcels sorted by the public id order get
 | `parcels.ndjson` | one Feature per drawn parcel: `"id"` (opaque integer), geometry, the tile props with `"rg"` last |
 | `cells.ndjson` | one Feature per grid cell (below), props ending in `"rg"` |
 | `blocks/<zip>.json` | `{blockKey: block}`; each block ends in `"rg"` |
-| `search.ndjson` | one array per line, in id order: `[streetChars, label, lon, lat, areaName, blockKey, kind, tax, tv, by, mktTax, units, nq, burned]`, trailing nulls dropped |
+| `search.ndjson` | one array per line, in id order: `[streetChars, label, lon, lat, regionId, areaName, blockKey, kind, tax, tv, by, mktTax, units, nq, burned]`, trailing nulls dropped |
 | `region.json` | the region's `meta.regions[]` record plus `"areas": {name: parcel count}` |
 | `tracts.geojson`, `tracts.meta.json` | written by `census.py --county ID` |
 
 ### Merge (`merge.py`)
 
-Refuses a missing stage, a stage whose `dataVersion` isn't `DATA_VERSION`, two stages with the
-same block ZIP file (so the same block key), and overlapping feature id ranges.
+Refuses a missing stage, a stage whose `dataVersion` isn't `DATA_VERSION`, a region listed twice,
+a stage block file holding another region's block, and overlapping feature id ranges
+(`check_disjoint`). Regions may share a ZIP (San Bernardino and LA share 91709, 91759, 91766 and
+92397) and even a block key: a block is named by `(region, key)`, and its file by `(region, ZIP)`.
 
-- `site/data/blocks/`: every stage's files, hard-linked (copied when a link fails). A stage
-  unlinks before it rewrites, so a rebuilt stage never changes the merged copy.
+- `site/data/blocks/<rg>/<zip>.json`: each stage's files under its region, hard-linked (copied
+  when a link fails); the merge replaces the whole directory. A stage unlinks before it rewrites,
+  so a rebuilt stage never changes the merged copy.
 - `site/data/search/`: area names are counted over every region (`merge.ids`: most parcels first,
-  then by name) and replaced by their index; every region's entries are sharded together, LA
-  first, and each shard is sorted by label (stable).
+  then by name) and replaced by their index, and each entry's region id by its index in merge
+  order; every region's entries are sharded together, in region order, and each shard is sorted
+  by label (stable).
 - `site/data/meta.json`: `{"build": the merged manifest, "regions": [region.json minus "areas", …]}`
   in `REGIONS` order.
 - `data/build/build.json`: the merged manifest.
@@ -269,7 +284,7 @@ same block ZIP file (so the same block key), and overlapping feature id ranges.
  "byKind":{"h":{"label","count","prePct","tax"},...},"tpsfCap":0.0}
 ```
 
-- `bbox`: over every parcel center, floored/ceiled to 4 decimals. The regions' boxes are disjoint.
+- `bbox`: over every parcel center, floored/ceiled to 4 decimals. Regions' boxes can overlap.
 - `parcels`: drawn features. `burned`: burned lots. `comps`: recent sales kept as comps.
 - `byKind[k].prePct`: the share of that kind's non-exempt parcels with `by < preYear` (was
   `pre1990Pct`).
@@ -303,25 +318,28 @@ tests a region's id: every difference comes from these fields.
 
 - **`state.region`** is the region the rail (headline, neighborhoods, money split, chart), the
   legend (scale, words, height cap, Burned key) and the tour describe. A switch press, a search pick
-  (`regions.at` of its point) and an opened block (`block.rg`) set it at once; otherwise it follows
+  (the entry's region) and an opened block (`block.rg`) set it at once; otherwise it follows
   the camera on `moveend` (`followRegion`: the current region while its box, padded 10%, holds the
   center, else the region whose padded box does). A region change clears the chart's range and pin,
   and never closes the panel by itself.
 - **The panel and the map tip use the feature's own region**, `block.rg`, the tile's `rg` (absent
-  on tiles cached before regions: the default region), or `regions.at` of a searched point, so they
-  never show another region's years or cutoffs.
+  on tiles cached before regions: the default region), or a searched entry's region, so they never
+  show another region's years or cutoffs.
 - **Years** are worded from the region's numbers (`yearLabels`, `format.taxYear`): at or below
   `yearFloor` "<floor> or earlier"; in a `baseYearEstimated` region "about <year>"; the long-held
   cutoff "before <preYear>", or the floor's words where `preYear - 1 == yearFloor`.
 - **Colors** (`scales.colorExpression(mode, level, regions)`): one expression where no region
   overrides the mode's breaks, else `["match", ["to-string", ["get", "rg"]], id, expr, …,
   default-region expr]`. The 3D cap matches `rg` the same way.
-- **URL**: `#<block-key>` for an open block, else `#<id>` for a region other than the default, else
-  none. A hash with no `-` that is a region id is a region (`parseHash` in `site/js/hash.js`); block
-  keys always hold a `-`. Closing a block pushes a history entry; a region change alone replaces it. A
+- **URL**: `#<id>/<block-key>` for an open block (its reference, `site/js/blockref.js`), else
+  `#<id>` for a region other than the default, else none. A hash with no `-` that is a region id is
+  a region (`parseHash` in `site/js/hash.js`); block keys always hold a `-`. A bare `#<block-key>`,
+  shared before blocks were region-scoped, opens the first region in order whose ZIP file has the
+  key (`data.block`), and the URL then names its region. Closing a block pushes a history entry; a region change alone replaces it. A
   hash with a broken %-escape opens the default view. A `#<id>` link opens on that region's `home`.
-- **Switch**: `.seg.region` in `.rail-head`, between the search and the tour. A press closes the
-  panel, sets the region and flies to its `home`.
+- **Switch**: a `<select>` (`.region`) in `.rail-head`, between the search and the tour, one
+  option per region named by its `label`; one control at every width. A pick closes the panel,
+  sets the region and flies to its `home`.
 
 ## Block key, search label and grid cells
 
@@ -332,11 +350,11 @@ have as few as 4 parts (`broadway-100-even-90012`).
 A key with no block, such as a link shared before keys carried the direction, opens the
 `n-`/`s-`/`e-`/`w-` key in the same ZIP file when exactly one exists (`findBlock` in `site/js/data.js`).
 
-**Search files.** `site/data/search/<shard>.json`: an array of `[label, lon, lat, area, blockKey,
-kind, tax, tv, by, mktTax, units, nq, burned]`, sorted by label, trailing nulls dropped; an exempt
-parcel has `tax`, `tv` and `by` null. `area` indexes `index.json`'s `areas`, null outside every area.
-`blockKey` is set only when that block face has a file. `search/index.json` is
-`{ "shards": [...], "areas": [...] }`.
+**Search files.** `site/data/search/<shard>.json`: an array of `[label, lon, lat, rg, area,
+blockKey, kind, tax, tv, by, mktTax, units, nq, burned]`, sorted by label, trailing nulls dropped;
+an exempt parcel has `tax`, `tv` and `by` null. `rg` indexes `index.json`'s `regions`, `area` its
+`areas` (null outside every area). `blockKey` is set only when that block face has a file, in the
+entry's region. `search/index.json` is `{ "shards": [...], "regions": [...], "areas": [...] }`.
 
 **Search label.**
 - Format: `"{address}, {City}"`. For example, `"4817 Lockhaven Ave, Los Angeles"`.
@@ -405,8 +423,8 @@ Disk is tight (about 12 GB free), so stream data and clean up as you go.
   below z13 (`PARCEL_ZOOM`) and parcel layers from z13. Each is colored by
   `colorExpression(mode, level, regions)` for its level, `"cells"` or `"parcels"`; the map keeps the
   store's `level` in step with its zoom (`syncLevel` in `site/js/map.js`).
-- **Blocks** load with `data.block(key)`, which becomes `async`. It fetches
-  `data/blocks/<zip>.json` once per ZIP and caches it.
+- **Blocks** load with `data.block(ref)` (a `blockref.js` reference, `<rg>/<key>`). It fetches
+  `data/blocks/<rg>/<zip>.json` once per region and ZIP and caches it.
 - **Search** loads `search/index.json` up front. Each shard file is fetched on first need and
   cached.
 - **Headline**: the region total from `meta.regions[i].totals` for the region in view; the
@@ -471,16 +489,21 @@ The gate (`tools/check_build.py`, run by `tools/deploy.sh`) refuses unless `meta
   parcels and a stage in `meta.build.regions`;
 - `fairness.json.regions` has every region, and `tracts.geojson` at least one tract of each;
 - every stop in `site/content/<id>/tour.json` names, by its exact key, a block in
-  `site/data/blocks/` whose `rg` is that region and which has no burned lot;
+  `site/data/blocks/<id>/` whose `rg` is that region and which has no burned lot;
+- `search/index.json` `regions` lists `meta.regions` in order, and every entry cites one;
 - each region's figures in `meta.regions` fall inside `PLAUSIBLE` in `tools/check_build.py`: rate,
   priced, paidShare, comps, over, noEstimate, premium, billRise and meanValue;
-- block files hold only `blocks.FACE_KEYS` and `blocks.HOUSE_PROPS`, search entries at most
-  `search_index.ENTRY_FIELDS`, and no public string is shaped like an AIN;
+- block files sit in a region's directory and hold only `blocks.FACE_KEYS` and
+  `blocks.HOUSE_PROPS`, search entries at most `search_index.ENTRY_FIELDS`, and no public value is
+  shaped like a parcel number: a string holding its county's `CountyConfig.pid_shape` (LA
+  1234-567-890, SD 123-456-78-90, SB 0123-456-78(-0-000), CC and Sonoma 123-456-789, SJ
+  123-456-78, SF block and lot; dashes optional), or, anywhere nested, an integer of 8 digits or
+  more outside the dollar fields (`tax`, `tv`, `mktTax`, `gap`);
 - a county with `counties/<id>/validate.py` has a `data/build/<id>/validation.json` for the
   deployed stage with every check true.
 
 `--accept ID` (`PROP13_ACCEPT` in `deploy.sh`) turns that region's figure and validation failures
-into warnings, once the owner has checked them; key and AIN failures can't be accepted.
+into warnings, once the owner has checked them; key and parcel-number failures can't be accepted.
 
 A dirty build only warns. `deploy.sh` also refuses when `site/`, `worker/` or `wrangler.jsonc`
 have uncommitted changes, and when `HEAD` is not on `origin/main` (`--allow-unpushed`
@@ -488,7 +511,7 @@ overrides), so the live code is always a pushed commit.
 
 **LA regression** (`tools/regress_la.py REF_ROOT NEW_ROOT`): checks a region build's LA outputs
 against an LA-only reference build: parcels and cells byte-equal but for the trailing `rg`, blocks
-equal but for `rg`, the same search entries, `meta.regions[0]` equal to the old top-level figures,
+(`blocks/la/`) equal but for `rg`, the same search entries once LA's are taken without their region, `meta.regions[0]` equal to the old top-level figures,
 the same fairness quintiles and tracts, and a superset of the parcel archives.
 
 ## History
@@ -775,3 +798,15 @@ net gap falls 0.63% ($9.367B → $9.308B); SF loses none and its gap falls 0.43%
 $992.7M); the typical LA share goes 49% → 50%. 119 block streets change (LA 116, SF 3).
 
 **meta.json:** `quality` gains `comps`. **Tiles, cells, search:** same fields.
+
+## Additions (round 9: seven regions, `DATA_VERSION` 9)
+
+**Region-scoped blocks.** The merge writes `site/data/blocks/<rg>/<zip>.json` (was
+`blocks/<zip>.json`): San Bernardino shares four ZIPs with LA. The site names a block by
+`<rg>/<key>` (`site/js/blockref.js`) in the store, the URL and tour links.
+
+**Search entries** gain `rg` (index 3, before `area`): the region's index in `search/index.json`'s
+new `regions`. A pick takes its region from it, never from its point.
+
+**Feature ids** come from `counties.ID_BASE`; each new county has a parcel floor (`min_parcels`)
+and a parcel number shape (`pid_shape`) for the deploy gate.
