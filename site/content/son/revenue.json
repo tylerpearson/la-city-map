@@ -1,0 +1,17 @@
+{
+  "title": "Who gets Sonoma County's 1% property tax",
+  "fiscalYear": "2026-27",
+  "levy": 1319200000,
+  "shares": [
+    { "key": "schools", "label": "Schools and colleges", "pct": 47.87 },
+    { "key": "county", "label": "Sonoma County", "pct": 26.96 },
+    { "key": "cities", "label": "Cities", "pct": 9.20 },
+    { "key": "special", "label": "Special districts", "pct": 8.22 },
+    { "key": "rda", "label": "Former redevelopment agencies", "pct": 7.75 }
+  ],
+  "note": "County-wide split of the 1% general levy as the Auditor-Controller-Treasurer-Tax Collector distributes it in FY2026-27: schools $631.5M, county $355.7M, cities $121.4M, special districts $108.4M, redevelopment activities $102.2M (levy is their sum, $1,319.2M; shares are of that sum). Residual redevelopment funds return to the taxing entities each year. Each tax rate area splits the levy differently, so apply it to county-wide totals only.",
+  "source": {
+    "name": "County of Sonoma ACTTC, Property Tax Accounting Division: Where Does Your Property Tax Dollar Go?",
+    "url": "https://sonomacounty.gov/administrative-support-and-fiscal-services/auditor-controller-treasurer-tax-collector/divisions/property-tax-accounting"
+  }
+}
