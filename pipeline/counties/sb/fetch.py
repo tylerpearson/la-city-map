@@ -16,18 +16,18 @@ import os
 import shutil
 import sys
 import time
-import urllib.parse
-import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import shapes
 
+import arcgis
+import net
+
 from . import config
 
 ROOT = Path(__file__).resolve().parents[3]
-UA = {"User-Agent": "prop13-map-pipeline/1.0"}
 TARGETS = ("roll", "characteristics", "parcels", "rates", "areas")
 PAGE = 1000           # the layers' maxRecordCount
 PARCEL_STRIPES = 3    # parallel OBJECTID stripes for the parcel layer: polite, and about 15 minutes
@@ -38,26 +38,9 @@ def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def http_get(url, params=None, timeout=300):
-    if params:
-        url = f"{url}?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(url, headers=UA)
-    for attempt in range(6):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.read()
-        except Exception as err:
-            if attempt == 5:
-                raise SystemExit(f"{url}: {err}") from err
-            log(f"  retry {attempt + 1}: {err}")
-            time.sleep(2 ** attempt)
-
-
 def get_json(url, params, timeout=300):
-    data = json.loads(http_get(url, {**params, "f": params.get("f", "json")}, timeout))
-    if "error" in data:
-        raise SystemExit(f"{url}: {data['error']}")
-    return data
+    """An ArcGIS answer (arcgis.query), as f=json unless `params` name another format."""
+    return arcgis.query(url, {"f": "json", **params}, timeout=timeout)
 
 
 def path(relative):
@@ -76,7 +59,7 @@ def download(url, relative):
     final = path(relative)
     if not final.exists():
         part = final.with_name(final.name + ".part")
-        part.write_bytes(http_get(url, timeout=900))
+        part.write_bytes(net.get(url, timeout=900))
         commit(part, final)
     return final
 

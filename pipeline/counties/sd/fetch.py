@@ -15,17 +15,16 @@ import json
 import os
 import shutil
 import sys
-import time
-import urllib.parse
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+import arcgis
+import net
+
 from . import config, rates
 
 ROOT = Path(__file__).resolve().parents[3]
-UA = {"User-Agent": "prop13-map-pipeline/1.0"}
 TARGETS = ("parcels", "rates", "areas")
 MIN_FREE_BYTES = 4e9  # stop before the disk fills
 
@@ -34,27 +33,12 @@ def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def http_get(url, params=None, timeout=300):
-    """The response body; retried with backoff. An ArcGIS JSON error body counts as a failure."""
-    if params:
-        url = f"{url}?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(url, headers=UA)
-    for attempt in range(7):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = resp.read()
-            if body[:1] == b"{" and b'"error"' in body[:200] and "error" in json.loads(body):
-                raise RuntimeError(json.loads(body)["error"])
-            return body
-        except Exception as err:
-            if attempt == 6:
-                raise SystemExit(f"{url}: {err}") from err
-            log(f"  retry {attempt + 1}: {err}")
-            time.sleep(2 ** attempt)
+TRIES = 7  # tries per request (net.TRIES is 6)
 
 
-def get_json(url, params=None):
-    return json.loads(http_get(url, params))
+def get_json(url, params, timeout=300):
+    """An ArcGIS answer (arcgis.query)."""
+    return arcgis.query(url, params, timeout=timeout, tries=TRIES)
 
 
 def path(relative):
@@ -98,11 +82,11 @@ def fetch_window(pages, lo):
             return sum(1 for _ in f)
     if shutil.disk_usage(ROOT).free < MIN_FREE_BYTES:
         raise SystemExit("parcels: under 4 GB of disk free; stopping (rerun to resume)")
-    page = json.loads(http_get(f"{config.PARCELS_URL}/query", {
+    page = get_json(f"{config.PARCELS_URL}/query", {
         "where": f"objectid>{lo} AND objectid<={lo + config.PARCELS_PAGE}",
         "outFields": ",".join(config.PARCEL_FIELDS), "orderByFields": "objectid",
         "resultRecordCount": config.PARCELS_PAGE, "outSR": 4326, "geometryPrecision": 6, "f": "geojson"},
-        timeout=60))
+        timeout=60)
     if page.get("exceededTransferLimit"):
         raise SystemExit(f"parcels: window {lo} was cut short")
     part = final.with_name(final.name + ".part")
@@ -166,7 +150,7 @@ def fetch_rates():
     final = path(config.RATES_XLSX)
     if not final.exists():
         part = final.with_name(final.name + ".part")
-        part.write_bytes(http_get(config.RATES_URL))
+        part.write_bytes(net.get(config.RATES_URL, timeout=300, tries=TRIES))
         commit(part, final)
     table = rates.load(final)  # refuses a workbook that isn't the expected table
     log(f"rates: {len(table):,} tax rate areas, FY{config.RATES_FISCAL_YEAR}")

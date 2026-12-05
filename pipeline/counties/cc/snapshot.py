@@ -18,15 +18,14 @@ import json
 import os
 import sys
 import time
-import urllib.parse
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+
+import arcgis
 
 from . import config
 
 ROOT = Path(__file__).resolve().parents[3]
-UA = {"User-Agent": "prop13-map-pipeline/1.0"}
 PAGE = 2000          # the layer's maxRecordCount
 PAUSE = 0.5          # seconds between requests
 RELATED = ("Searched 2026-12-04: CCMAP/Assessment_Parcels_ArcPro has only layer 0 and no tables. "
@@ -40,37 +39,15 @@ def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def http_get(url, params=None, timeout=300, check=None):
-    """The body of a GET, retried with backoff; `check(body)` raises to retry a bad answer."""
-    if params:
-        url = f"{url}?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(url, headers=UA)
-    for attempt in range(6):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = resp.read()
-            if check:
-                check(body)
-            return body
-        except Exception as err:
-            if attempt == 5:
-                raise SystemExit(f"{url}: {err}") from err
-            log(f"  retry {attempt + 1}: {err}")
-            time.sleep(2 ** attempt * 2)
+RETRY = {"timeout": 300, "wait": 2}  # net.get's: 2, 4, 8... s between tries
 
 
-def _arcgis_ok(body):
-    data = json.loads(body)
-    if "error" in data:
-        raise ValueError(data["error"])
-
-
-def http_json(url, params=None, timeout=300):
-    return json.loads(http_get(url, params, timeout, check=_arcgis_ok))
+def http_json(url, params):
+    return arcgis.query(url, params, **RETRY)
 
 
 def count(where):
-    return http_json(f"{config.LAYER_URL}/query", {"where": where, "returnCountOnly": "true", "f": "json"})["count"]
+    return arcgis.count(f"{config.LAYER_URL}/query", where, **RETRY)
 
 
 def page_path(lo):
@@ -86,9 +63,7 @@ def page_rows(p):
 
 
 def oid_range():
-    stats = [{"statisticType": s, "onStatisticField": "OBJECTID", "outStatisticFieldName": f"oid_{s}"} for s in ("min", "max")]
-    a = http_json(f"{config.LAYER_URL}/query", {"where": "1=1", "outStatistics": json.dumps(stats), "f": "json"})
-    a = a["features"][0]["attributes"]
+    a = arcgis.stats(f"{config.LAYER_URL}/query", [(s, "OBJECTID", f"oid_{s}") for s in ("min", "max")], **RETRY)
     return a["oid_min"], a["oid_max"]
 
 

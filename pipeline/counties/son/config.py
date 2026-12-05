@@ -19,7 +19,7 @@ CREDIT = "County of Sonoma"
 # ---------- sources (fetch.py --county son --only <target>) ----------
 
 # parcels: the County's public parcel layer (Clerk-Recorder-Assessor data, ISD-GIS steward): polygons
-# and the 2026 roll in one layer, one row per polygon. Archived whole by arcgis.snapshot().
+# and the 2026 roll in one layer, one row per polygon. Archived whole by snapshot.fetch().
 GIS = "https://socogis.sonomacounty.ca.gov/map/rest/services"
 PARCELS_URL = f"{GIS}/CRAPublic/ParcelsPublic/FeatureServer/0"
 PARCELS_DIR = f"{RAW}/parcels"

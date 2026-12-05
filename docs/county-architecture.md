@@ -37,8 +37,11 @@ facts reach the shared code in two ways: per record (`RollRecord`) and per regio
 - A county package holds `config.py` (its `CountyConfig` as `COUNTY`, plus its sources),
   `adapter.py` (`COUNTY`: fetch targets, `fetch(only, workers)`, `open(store)`), and whatever it
   needs to read its sources.
-- Downloads go through `pipeline/net.py` (GET with retry) and, for ArcGIS services,
-  `pipeline/arcgis.py` (error bodies, `exceededTransferLimit`, counts).
+- Every download goes through `pipeline/net.py` (GET or form POST, with retry; a county may ask
+  for more tries or longer waits) and, for ArcGIS services, `pipeline/arcgis.py` (error bodies,
+  `exceededTransferLimit`, counts, statistics, raw answers for an archive). Contra Costa, San
+  Joaquin and Sonoma each still page their own layer archive (`snapshot.py`) on top of these;
+  folding them into one is `docs/improve/012-shared-arcgis-snapshot.md`.
 
 **`CountyConfig`** (one per region; see `base.py` for the field comments):
 
@@ -289,7 +292,7 @@ before the year built). `market_reset` is a price-confirmed deed or new construc
 
 ### SON adapter (`counties/son/`)
 
-`config.py`, `adapter.py`, `arcgis.py` (the layer's paged archive), `sources.py`, `fetch.py`
+`config.py`, `adapter.py`, `snapshot.py` (the layer's paged archive), `sources.py`, `fetch.py`
 (targets `parcels`, `zips`, `rates`), `rates.py` and `pdf.py` (the Multi-Year Tax Rates book),
 `areas.py`, `base_year.py` and `validate.py` (`data/build/son/validation.json`).
 

@@ -17,11 +17,10 @@ import json
 import os
 import sys
 import time
-import urllib.parse
-import urllib.request
 from datetime import datetime, timezone
 
-UA = {"User-Agent": "prop13-map-pipeline/1.0"}
+import arcgis
+
 PAUSE = 0.5  # seconds between requests: one request at a time, politely
 
 
@@ -29,43 +28,19 @@ def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def http_get(url, params=None, timeout=300, check=None):
-    """The body of a GET, retried with backoff; `check(body)` raises to retry a bad answer."""
-    if params:
-        url = f"{url}?{urllib.parse.urlencode(params)}"
-    req = urllib.request.Request(url, headers=UA)
-    for attempt in range(7):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                body = resp.read()
-            if check:
-                check(body)
-            return body
-        except Exception as err:
-            if attempt == 6:
-                raise SystemExit(f"{url}: {err}") from err
-            log(f"  retry {attempt + 1}: {err}")
-            time.sleep(2 ** attempt * 2)
+RETRY = {"timeout": 300, "tries": 7, "wait": 2}  # net.get's: 2, 4, 8... s between tries
 
 
-def _arcgis_ok(body):
-    data = json.loads(body)
-    if isinstance(data, dict) and "error" in data:
-        raise ValueError(data["error"])
-
-
-def http_json(url, params=None, timeout=300):
-    return json.loads(http_get(url, params, timeout, check=_arcgis_ok))
+def http_json(url, params):
+    return arcgis.query(url, params, **RETRY)
 
 
 def count(layer_url, where="1=1"):
-    return http_json(f"{layer_url}/query", {"where": where, "returnCountOnly": "true", "f": "json"})["count"]
+    return arcgis.count(f"{layer_url}/query", where, **RETRY)
 
 
 def oid_range(layer_url, oid):
-    stats = [{"statisticType": s, "onStatisticField": oid, "outStatisticFieldName": f"oid_{s}"} for s in ("min", "max")]
-    a = http_json(f"{layer_url}/query", {"where": "1=1", "outStatistics": json.dumps(stats), "f": "json"})
-    a = a["features"][0]["attributes"]
+    a = arcgis.stats(f"{layer_url}/query", [(s, oid, f"oid_{s}") for s in ("min", "max")], **RETRY)
     return a["oid_min"], a["oid_max"]
 
 
@@ -127,9 +102,9 @@ def main(layer_url, out, label="snapshot"):
             if expected is None:
                 expected = count(layer_url, where)
                 time.sleep(PAUSE)
-            body = http_get(f"{layer_url}/query", {
+            body = arcgis.raw(f"{layer_url}/query", {
                 "where": where, "outFields": "*", "returnGeometry": "true", "outSR": 4326,
-                "orderByFields": oid, "f": "geojson"}, check=_arcgis_ok)
+                "orderByFields": oid, "f": "geojson"}, **RETRY)
             data = json.loads(body)
             got = len(data.get("features") or [])
             if data.get("properties", {}).get("exceededTransferLimit") or got != expected:

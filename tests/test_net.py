@@ -49,6 +49,19 @@ class Get(unittest.TestCase):
         self.assertEqual(net.get_json("https://example.test/q"), {"a": 1})
         self.assertEqual(urlopen.call_count, 2)
 
+    def test_tries_and_wait_can_be_set(self, urlopen, sleep, _):
+        urlopen.side_effect = OSError("down")
+        with self.assertRaises(SystemExit):
+            net.get("https://example.test/q", tries=3, wait=2)
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [2, 4])
+
+    def test_post_sends_a_form_body(self, urlopen, sleep, _):
+        urlopen.return_value = FakeResponse(b"ok")
+        self.assertEqual(net.post("https://example.test/q", {"where": "a = 1"}), b"ok")
+        req = urlopen.call_args.args[0]
+        self.assertEqual((req.full_url, req.data, req.get_method()), ("https://example.test/q", b"where=a+%3D+1", "POST"))
+
     def test_get_json_parses(self, urlopen, sleep, _):
         urlopen.return_value = FakeResponse(b'{"count": 3}')
         self.assertEqual(net.get_json("https://example.test/q", {"f": "json"}), {"count": 3})

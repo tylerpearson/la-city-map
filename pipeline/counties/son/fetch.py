@@ -4,7 +4,7 @@ serve its public map viewers.
 
 Targets (python3 -I pipeline/fetch.py --county son [--only TARGET]):
   parcels  the whole public parcel layer (config.PARCELS_URL): every field, every row, its polygon
-           in EPSG:4326, checked against returnCountOnly (arcgis.snapshot), with the layer's
+           in EPSG:4326, checked against returnCountOnly (snapshot.fetch), with the layer's
            description, metadata (Use Limitations) and field list as served
   zips     the County's ZIP code areas (config.ZIPS_URL), archived the same way
   rates    the FY2026-27 Multi-Year Tax Rates book (config.RATES_URL), checked by rates.load
@@ -13,7 +13,9 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import arcgis, config, rates
+import net
+
+from . import config, rates, snapshot
 
 ROOT = Path(__file__).resolve().parents[3]
 TARGETS = ("parcels", "zips", "rates")
@@ -24,12 +26,12 @@ def log(msg):
 
 
 def fetch_parcels():
-    arcgis.snapshot(config.PARCELS_URL, ROOT / config.PARCELS_DIR, edit_fields=config.PARCELS_EDIT_FIELDS,
-                    extra={"credit": config.CREDIT})
+    snapshot.fetch(config.PARCELS_URL, ROOT / config.PARCELS_DIR, edit_fields=config.PARCELS_EDIT_FIELDS,
+                   extra={"credit": config.CREDIT})
 
 
 def fetch_zips():
-    arcgis.snapshot(config.ZIPS_URL, ROOT / config.ZIPS_DIR, extra={"credit": config.CREDIT})
+    snapshot.fetch(config.ZIPS_URL, ROOT / config.ZIPS_DIR, extra={"credit": config.CREDIT})
 
 
 def fetch_rates():
@@ -37,7 +39,7 @@ def fetch_rates():
     if not final.exists():
         final.parent.mkdir(parents=True, exist_ok=True)
         part = final.with_name(final.name + ".part")
-        part.write_bytes(arcgis.http_get(config.RATES_URL))
+        part.write_bytes(net.get(config.RATES_URL, timeout=300))
         rates.load(part, config.RATES_TAX_YEAR)  # refuses a book that doesn't check out
         part.replace(final)
         log(f"wrote {final.relative_to(ROOT)}")

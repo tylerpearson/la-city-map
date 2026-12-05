@@ -5,21 +5,40 @@ import json
 import net
 
 
-def query(url, params, *, timeout=120):
-    """The JSON of one ArcGIS request; an "error" body is retried like a failure (net.get)."""
-    return net.get(url, params, timeout=timeout, parse=_checked)
+def query(url, params, *, post=False, **retry):
+    """The JSON of one ArcGIS request, sent as a form POST when `post` (a long where clause); an
+    "error" body is retried like a failure. `retry` is net.get's timeout, tries and wait."""
+    return (net.post if post else net.get)(url, params, parse=_checked, **retry)
+
+
+def raw(url, params, **retry):
+    """The body of one ArcGIS request as the server sent it (bytes), checked and retried as
+    query() does: for an archive that keeps the server's own answer."""
+    return net.get(url, params, parse=_checked_raw, **retry)
 
 
 def _checked(body):
     data = json.loads(body)
-    if "error" in data:
+    if isinstance(data, dict) and "error" in data:
         raise RuntimeError(data["error"])
     return data
 
 
-def count(url, where):
+def _checked_raw(body):
+    _checked(body)
+    return body
+
+
+def stats(url, specs, **retry):
+    """{out name: value} of outStatistics over every row of the layer's /query `url`; specs:
+    [(statistic type, field, out name)]."""
+    out = [{"statisticType": t, "onStatisticField": f, "outStatisticFieldName": n} for t, f, n in specs]
+    return query(url, {"where": "1=1", "outStatistics": json.dumps(out), "f": "json"}, **retry)["features"][0]["attributes"]
+
+
+def count(url, where="1=1", **retry):
     """returnCountOnly for `where` on the layer's /query url."""
-    return query(url, {"where": where, "returnCountOnly": "true", "f": "json"})["count"]
+    return query(url, {"where": where, "returnCountOnly": "true", "f": "json"}, **retry)["count"]
 
 
 def exceeded(page):

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import shapes
 
-from . import arcgis
+from . import snapshot
 
 # The layer's dates are local midnight in Sonoma, served as epoch ms. Its dateFieldsTimeReference is
 # "Pacific Standard Time" with respectsDaylightSaving, and the server applies TODAY's daylight rules
@@ -41,13 +41,13 @@ def parcels(directory):
     as several polygons (4 do, one per level) keeps its first row's attributes and joins its
     polygons into one MultiPolygon."""
     rows, polys = {}, {}
-    for f in arcgis.features(directory):
+    for f in snapshot.features(directory):
         a = f["attributes"]
         apn = (a.get("APN") or "").strip()
         if not apn:
             continue
         rows.setdefault(apn, a)
-        geom = arcgis.geojson_geometry(f.get("geometry"))
+        geom = snapshot.geojson_geometry(f.get("geometry"))
         if geom:
             polys.setdefault(apn, []).append(geom)
     geoms = {}
@@ -67,9 +67,9 @@ class Zips:
 
     def __init__(self, directory):
         regions = []
-        for f in arcgis.features(directory):
+        for f in snapshot.features(directory):
             z = (f["attributes"].get("ZIPCODE") or "").strip()
-            geom = arcgis.geojson_geometry(f.get("geometry"))
+            geom = snapshot.geojson_geometry(f.get("geometry"))
             if len(z) == 5 and z.isdigit() and geom:
                 regions.append(shapes.Region(z, geom))
         self.index = shapes.RegionIndex(regions)

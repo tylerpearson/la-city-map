@@ -11,8 +11,10 @@ import json
 import os
 import shutil
 import sys
-import urllib.parse
 from pathlib import Path
+
+import arcgis
+import net
 
 from . import config, snapshot, tra
 
@@ -49,16 +51,16 @@ def fetch_history():
 def fetch_rates():
     final = path(config.RATES_PDF)
     if not final.exists():
-        write_atomic(final, snapshot.http_get(config.RATES_URL, timeout=600))
+        write_atomic(final, net.get(config.RATES_URL, timeout=600))
     rates = tra.load_rates(final, config.RATES_TAX_YEAR)  # SystemExit on a short or garbled book
     log(f"rates: {len(rates):,} tax rate areas, {config.RATES_FISCAL_YEAR}")
 
 
 def geojson(url, params, expected=None):
     """Every feature of one query, in EPSG:4326; refuses a truncated or short answer."""
-    data = json.loads(snapshot.http_get(f"{url}/query?{urllib.parse.urlencode(params)}"))
+    data = arcgis.query(f"{url}/query", params, timeout=300)
     feats = data.get("features") or []
-    if data.get("exceededTransferLimit") or data.get("properties", {}).get("exceededTransferLimit"):
+    if arcgis.exceeded(data):
         raise SystemExit(f"{url}: truncated answer")
     if expected is not None and len(feats) != expected:
         raise SystemExit(f"{url}: {len(feats)} features, expected {expected}")

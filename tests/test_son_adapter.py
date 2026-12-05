@@ -6,7 +6,7 @@ from tests import _path  # noqa: F401
 import counties
 import parcels
 import stage
-from counties.son import adapter, arcgis, areas, base_year, config, pdf, rates, sources
+from counties.son import adapter, areas, base_year, config, pdf, rates, snapshot, sources
 
 JAN_2016 = 1451635200000  # 2016-01-01 08:00 UTC, midnight Pacific
 JUL_2020 = 1593586800000  # 2020-07-01 07:00 UTC, midnight Pacific daylight time
@@ -155,12 +155,12 @@ class Geometry(unittest.TestCase):
         outer = [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]                 # clockwise: outer (Esri)
         hole = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8], [0.2, 0.2]]  # counter-clockwise: hole
         other = [[5, 5], [5, 6], [6, 6], [6, 5], [5, 5]]
-        g = arcgis.geojson_geometry({"rings": [outer, hole]})
+        g = snapshot.geojson_geometry({"rings": [outer, hole]})
         self.assertEqual(g["type"], "Polygon")
         self.assertEqual(len(g["coordinates"]), 2)
-        self.assertGreater(arcgis.signed_area([tuple(p) for p in g["coordinates"][0]]), 0)  # RFC 7946
-        self.assertEqual(arcgis.geojson_geometry({"rings": [outer, other]})["type"], "MultiPolygon")
-        self.assertIsNone(arcgis.geojson_geometry({"rings": []}))
+        self.assertGreater(snapshot.signed_area([tuple(p) for p in g["coordinates"][0]]), 0)  # RFC 7946
+        self.assertEqual(snapshot.geojson_geometry({"rings": [outer, other]})["type"], "MultiPolygon")
+        self.assertIsNone(snapshot.geojson_geometry({"rings": []}))
 
 
 class Pdf(unittest.TestCase):
