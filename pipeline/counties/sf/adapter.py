@@ -2,13 +2,13 @@
 
 Sources (fetch.py): the FY2026-27 XLSX roll (current values and the new property-type taxonomy), the
 DataSF historical rolls 2007-2025 (sale dates and land values for the base-year estimate; the 2025
-roll's legacy class codes, centers and building areas), EAS addresses (ZIP codes), DataSF parcels
+roll's legacy class codes, centers, building areas and homeowner's exemptions), EAS addresses (ZIP codes), DataSF parcels
 (shapes) and the Analysis Neighborhoods (areas). Every field mapping lives here; the shared stage
 never reads an SF roll field. Records and shapes come in parcel-number order.
 
 Counts on the FY2026-27 roll (212,228 rows): use groups in config.USE_GROUPS; house_use 96,312
 "Single Family Residence" with no complex type, 94,968 of them class D on the 2025 roll
-(house_use), 94,394 comparable houses after the size, value, exemption and unit tests.
+(house_use), 94,414 comparable houses after the size, value, exemption and unit tests.
 """
 import sys
 import time
@@ -45,7 +45,13 @@ def history_of(hist, row):
                                        sources.yymmdd(row["RECURRSALD"]))}
 
 
-def record(pid, row, *, est, legacy_class, legacy_area, center, zip5):
+def owner_changed(row, hox_before):
+    """Whether the homeowner's exemption came on or went off since the last legacy roll (hox_before:
+    that roll's; None when the parcel wasn't on it): the mark of a new owner."""
+    return hox_before is not None and hox_before != (row["EXEMPTYPE"].strip() == config.HOX)
+
+
+def record(pid, row, *, est, legacy_class, legacy_area, center, zip5, hox_before=None):
     """One FY2026-27 roll row (sources.CURRENT_FIELDS) as a RollRecord."""
     n = sources.number
     land, imp = n(row["RP1LNDVAL"]), n(row["RP1IMPVAL"])
@@ -71,7 +77,7 @@ def record(pid, row, *, est, legacy_class, legacy_area, center, zip5):
         eff_yb=None,
         beds=n(row["BEDS"]) or None,  # 0 or blank: unknown, not "no bedrooms"
         baths=n(row["BATHS"]) or None,
-        base_year=base_year.base_year(est),
+        base_year=base_year.base_year(est, owner_changed(row, hox_before)),
         market_reset=base_year.market_reset(est, ownership(row["OWNRPRCNT"])),
         house_no=where.house_no,
         fraction="",
@@ -125,7 +131,8 @@ class Inputs:
             self.estimates[pid] = est
             self._records.append(record(
                 pid, row, est=est, legacy_class=legacy.klass.get(pid, ""), legacy_area=legacy.area.get(pid, 0),
-                center=legacy.center.get(pid) or centroids.get(pid), zip5=zips.get(pid)))
+                center=legacy.center.get(pid) or centroids.get(pid), zip5=zips.get(pid),
+                hox_before=legacy.hox.get(pid)))
         self.current = current
         self.legacy = legacy
         log(start, f"records: {len(self._records):,}")

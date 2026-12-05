@@ -29,9 +29,10 @@ def row(**over):
     return r
 
 
-def rec(r=None, est=NO_EVENT, legacy_class="D", legacy_area=0, center=(-122.43, 37.75), zip5="94110"):
+def rec(r=None, est=NO_EVENT, legacy_class="D", legacy_area=0, center=(-122.43, 37.75), zip5="94110",
+        hox_before=None):
     return adapter.record("9999001", r or row(), est=est, legacy_class=legacy_class, legacy_area=legacy_area,
-                          center=center, zip5=zip5)
+                          center=center, zip5=zip5, hox_before=hox_before)
 
 
 class Registry(unittest.TestCase):
@@ -106,6 +107,14 @@ class Mapping(unittest.TestCase):
         self.assertEqual(rec(est=est).base_year, 2025)
         self.assertFalse(rec(row(OWNRPRCNT="0.5"), est=est).market_reset)
         self.assertTrue(rec(row(OWNRPRCNT="1.0"), est=est).market_reset)
+
+    def test_a_pending_sale_shows_its_year_when_the_homeowners_exemption_changed(self):
+        est = base_year.Estimate(None, "none", False, 20250821)
+        self.assertEqual(rec(est=est).base_year, 2007)                       # no earlier roll to compare
+        self.assertEqual(rec(est=est, hox_before=True).base_year, 2007)      # kept it: not confirmed
+        self.assertEqual(rec(row(EXEMPTYPE=""), est=est, hox_before=True).base_year, 2026)   # lost it
+        self.assertEqual(rec(est=est, hox_before=False).base_year, 2026)     # gained it
+        self.assertFalse(rec(est=base_year.Estimate(2024, "jump+sale", False, 20250301)).market_reset)
 
     def test_history_adds_this_roll(self):
         h = adapter.history_of({2025: (1, 2, 0)}, row(RECURRSALD="250815"))

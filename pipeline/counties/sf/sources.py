@@ -77,10 +77,11 @@ def point(text):
 
 
 class Legacy:
-    """The last legacy roll's facts the 2026 roll lacks: class code, center and building area."""
+    """The last legacy roll's facts the 2026 roll lacks (class code, center and building area), and
+    whether it gave the homeowner's exemption."""
 
     def __init__(self):
-        self.klass, self.center, self.area = {}, {}, {}
+        self.klass, self.center, self.area, self.hox = {}, {}, {}, {}
 
 
 def history(rolls_dir, pids):
@@ -95,6 +96,7 @@ def history(rolls_dir, pids):
             last = year == config.LEGACY_ROLL
             if last:
                 klass, geom, area = col["property_class_code"], col["the_geom"], col["property_area"]
+                hox = col["homeowner_exemption_value"]
             for r in reader:
                 pid = r[p].strip()
                 if pid not in pids:
@@ -104,6 +106,7 @@ def history(rolls_dir, pids):
                     legacy.klass[pid] = r[klass].strip()
                     legacy.center[pid] = point(r[geom])
                     legacy.area[pid] = number(r[area])
+                    legacy.hox[pid] = number(r[hox]) > 0
     return hist, legacy
 
 

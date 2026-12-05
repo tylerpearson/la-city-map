@@ -38,7 +38,8 @@ PUBLISHED = {"totalNet": 361.1e9, "exemptions": 23.15e9, "unsecuredGross": 23.3e
 
 TARGETS = {
     "houses": (94_390, 0.01),          # comparable houses, +-1%
-    "floorPct": (50.8, 0.5),           # "2007 or earlier", parcels with land > 0, +-0.5 points
+    "floorPct": (49.6, 0.5),           # "2007 or earlier", parcels with land > 0, +-0.5 points (50.8
+                                       # before round 10's pending sales, reverts and recapture cap)
     "saleExactPct": 93.0,              # agreement with the latest sale year 2007-2024, minimum
     "zipPct": 99.0,                    # comparable houses with a ZIP, minimum
     "levyPct": 0.5,                    # secured gross within 0.5% of the published figure
@@ -50,8 +51,8 @@ WITH_SALE = frozenset({"jump+sale", "sale-down", "sale-change"})
 
 
 def latest_sale(h):
-    dates = [v[2] for v in h.values() if v[2]]
-    return base_year.sale_year(max(dates)) if dates else None
+    """The latest sale on any roll, yyyymmdd, or 0."""
+    return max((v[2] for v in h.values() if v[2]), default=0)
 
 
 def agreement(pairs):
@@ -110,6 +111,67 @@ def situs_agreement(current, seed):
             "sample200Pct": pct(sum(map(ok, sample)), 200)}
 
 
+def pending_report(records, houses, est, current, hox_before):
+    """Sales before the lien date no roll has reassessed (base_year.Estimate.pending): how many, by
+    sale year, how many the homeowner's exemption confirms (adapter.owner_changed: these show the
+    sale's year), and how often the exemption changed for them against houses with no event since."""
+    house_pids = {r.pid for r in houses}
+    pend = [r for r in records if est[r.pid].pending]
+    pend_houses = [r for r in pend if r.pid in house_pids]
+
+    def flips(group):
+        had = [r for r in group if hox_before.get(r.pid) is True]
+        lacked = [r for r in group if hox_before.get(r.pid) is False]
+        return {"had": len(had), "lostPct": pct(sum(not r.hox for r in had), len(had)),
+                "lacked": len(lacked), "gainedPct": pct(sum(r.hox for r in lacked), len(lacked))}
+    quiet = [r for r in houses if not est[r.pid].pending and est[r.pid].at is None]
+    confirmed = [r for r in pend_houses if adapter.owner_changed(current[r.pid], hox_before.get(r.pid))]
+    return {
+        "parcels": len(pend), "houses": len(pend_houses),
+        "housesBySaleYear": dict(sorted(Counter(str(base_year.sale_year(est[r.pid].pending))
+                                                for r in pend_houses).items())),
+        "housesConfirmed": len(confirmed),
+        "housesConfirmedByYear": dict(sorted(Counter(str(r.base_year) for r in confirmed).items())),
+        "housesUnconfirmedFloor": sum(r.base_year == base_year.FLOOR for r in pend_houses) - sum(
+            r.base_year == base_year.FLOOR for r in confirmed),
+        "hoxChange": {"pending": flips(pend_houses), "noEventHouses": flips(quiet)},
+    }
+
+
+def price_age_report(histories, est, house_pids):
+    """The price age (base_year.price_age) of every house whose base year is a reassessment with no
+    sale on record, by the roll it first shows on; and, to check that the age counts fiscal years,
+    a cross-tab over houses dated by a sale on the DataSF rolls: the sale's lag (first roll less its
+    base year) against the age its price shows."""
+    undated, check = {}, {}
+    for pid in house_pids:
+        e = est[pid]
+        if e.at is None:
+            continue
+        kind = base_year.event_kind(e.src)
+        if kind == "jump":
+            k = base_year.price_age(histories[pid], e.at)
+            undated.setdefault(str(e.at), Counter())[str(k)] += 1
+        elif kind == "jump+sale" and e.at < base_year.LAST and e.by is not None:
+            k = base_year.price_age(histories[pid], e.at)
+            check.setdefault(str(e.at - e.by), Counter())[str(k)] += 1
+    agree = sum(c[lag] for lag, c in check.items())
+    rounded = sum(n for c in check.values() for k, n in c.items() if k != "None")
+    return {"undatedByRoll": {y: dict(sorted(c.items())) for y, c in sorted(undated.items())},
+            "datedLagByAge": {lag: dict(sorted(c.items())) for lag, c in sorted(check.items(), key=lambda t: int(t[0]))},
+            "datedAgeIsLagPct": pct(agree, rounded)}
+
+
+def exemption_report(records):
+    """Exempt parcels (parcels.exempt_state: not taxable, or nothing left to tax), and those the roll
+    taxes with an exemption besides the homeowner's that leaves some value taxed, with their tax."""
+    taxed = [r for r in records if r.taxable and r.re_exempt]
+    partly = [r for r in taxed if parcel_records.exempt_state(r) is None]
+    return {"notTaxable": sum(not r.taxable for r in records),
+            "exempt": sum(parcel_records.exempt_state(r) is parcel_records.EXEMPT for r in records),
+            "partlyExempt": len(partly), "partlyExemptTax": round(sum(r.net_taxable * r.rate for r in partly))}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seed", type=int, default=20261130)
@@ -135,10 +197,12 @@ def main(argv=None):
     src = Counter(e.src for pid, e in est.items())
 
     def sale_pairs(keep, estimate=lambda pid: est[pid]):
+        """(estimated year, the base year of the latest sale dated 2007-2024), both in the roll-year
+        convention, leaving out a sale still pending."""
         for r in valued:
             s = latest_sale(histories[r.pid])
-            if s is not None and 2007 <= s <= 2024 and keep(r):
-                yield estimate(r.pid).by, s
+            if s and 2007 <= base_year.sale_year(s) <= 2024 and est[r.pid].pending != s and keep(r):
+                yield estimate(r.pid).by, base_year.roll_year_of(s)
     house_pids = {r.pid for r in houses}
     recent = [r for r in houses if r.base_year >= CFG.recent_sale_from and r.market_reset]
     held_out = {r.pid: base_year.estimate(masked(histories[r.pid])) for r in valued}
@@ -232,6 +296,12 @@ def main(argv=None):
         "blocks": {"faces": len(blocks), "withPremium": sum("premium" in b for b in blocks.values())},
         "premium": region["premium"],
     }
+    report["pending"] = pending_report(records, houses, est, current, inputs.legacy.hox)
+    report["priceAge"] = price_age_report(histories, est, house_pids)
+    report["exemptions"] = exemption_report(records)
+    report["hoxByYear"] = {str(y): pct(sum(r.hox for r in houses if r.base_year == y),
+                                       sum(r.base_year == y for r in houses))
+                           for y in (base_year.FLOOR, CFG.roll_year - 1, CFG.roll_year)}
     report["pidScan"] = pid_scan(OUT, ROOT, current.keys(), args.seed, spellings, SCAN_SHAPE)
 
     lo, tol = TARGETS["houses"]
