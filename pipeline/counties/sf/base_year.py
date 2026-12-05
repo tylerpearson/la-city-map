@@ -43,11 +43,6 @@ class Estimate(NamedTuple):
     prop8: bool      # a Prop 8 decline since FIRST
 
 
-def trend(p, y):
-    """The compounded inflation factor from roll p to roll y."""
-    return boe.growth(p + 1, y)
-
-
 def sale_year(d):
     return d // 10000
 
@@ -83,7 +78,7 @@ def estimate(h):
     low = staged = prop8 = False
     last_low = last_jump = undo = None  # undo: (ceiling before, by, src) to restore if a jump reverts
     for p, y in pairwise(ys):
-        f = trend(p, y)
+        f = boe.trend(p, y)
         T *= f
         if undo:
             undo = (undo[0] * f, undo[1], undo[2])
@@ -112,7 +107,7 @@ def estimate(h):
             used.add(s)
             T, low, last_jump = L, False, y
         elif land_up and total_up and above:  # reassessed, no sale on record
-            peak = max(h[q][0] * trend(q, y) for q in ys if q < y)
+            peak = max(h[q][0] * boe.trend(q, y) for q in ys if q < y)
             if last_low is not None and y - last_low <= RECAPTURE_WINDOW and L <= peak * RECAPTURE_PEAK:
                 T, low = L, False  # Prop 8 recapture above a mis-tracked ceiling
                 continue

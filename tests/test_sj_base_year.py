@@ -11,7 +11,7 @@ from counties.sj import base_year as by
 def trended(value, year, last=by.LAST):
     """A base value set in `year`, floor-trended roll by roll to `last` (the county's rule)."""
     for roll in range(year + 1, last + 1):
-        value = math.floor(value * by.FACTORS[roll])
+        value = math.floor(value * boe.FACTORS[roll])
     return value
 
 
@@ -21,10 +21,7 @@ def pair(land, imp, year):
 
 class Factors(unittest.TestCase):
     def test_every_roll_since_prop_13(self):
-        self.assertEqual(sorted(by.FACTORS), list(range(by.FIRST + 1, by.LAST + 1)))
-
-    def test_the_statewide_table(self):
-        self.assertIs(by.FACTORS, boe.FACTORS)
+        self.assertEqual(sorted(boe.FACTORS), list(range(by.FIRST + 1, by.LAST + 1)))
 
 
 class Walk(unittest.TestCase):
@@ -58,7 +55,7 @@ class Index(unittest.TestCase):
     def test_truncated_to_five_decimals_each_roll(self):
         self.assertEqual(by.INDEX[2016], 102_000)
         self.assertEqual(by.INDEX[2015], 101_525 * 102_000 // 100_000)  # 1.035555 -> 1.03555
-        self.assertLess(by.INDEX[2010], round(math.prod(by.FACTORS[r] for r in range(2011, 2018)) * 1e5))
+        self.assertLess(by.INDEX[2010], round(math.prod(boe.FACTORS[r] for r in range(2011, 2018)) * 1e5))
 
     def test_index_back_inverts_the_index(self):
         for value in (55_000, 168_000, 239_500):
@@ -95,7 +92,7 @@ class Estimate(unittest.TestCase):
     def test_plain_product_is_not_the_rule(self):
         # A 2010 base carried by the untruncated product of the factors lands a few dollars above
         # the index's value on 2017, and doesn't walk back round.
-        product = math.prod(by.FACTORS[r] for r in range(2011, by.EXACT_FROM + 1))
+        product = math.prod(boe.FACTORS[r] for r in range(2011, by.EXACT_FROM + 1))
         land, imp = (trended(round(v * product), by.EXACT_FROM) for v in (56_000, 168_000))
         self.assertNotEqual(by.match_year(land, imp), 2010)
         self.assertEqual(by.match_year(*county_pair(56_000, 168_000, 2010)), 2010)

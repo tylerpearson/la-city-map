@@ -11,7 +11,7 @@ IMP = 300_000
 
 def trended(start=500_000, first=2007, last=2026, skip=()):
     """Land on its Prop 13 trend from `first`, no sales."""
-    return {y: (round(start * by.trend(first, y)), IMP, 0) for y in range(first, last + 1) if y not in skip}
+    return {y: (round(start * boe.trend(first, y)), IMP, 0) for y in range(first, last + 1) if y not in skip}
 
 
 def with_sale(h, date):
@@ -53,7 +53,7 @@ class Estimate(unittest.TestCase):
 
     def test_reverted_jump_is_undone(self):
         h = reassess(trended(), 2018, 1.5)
-        h = {y: (round(500_000 * by.trend(2007, y)) if y >= 2019 else v[0], IMP, 0) for y, v in h.items()}
+        h = {y: (round(500_000 * boe.trend(2007, y)) if y >= 2019 else v[0], IMP, 0) for y, v in h.items()}
         est = by.estimate(h)
         self.assertEqual((est.by, est.src), (None, "none+reverted"))
         self.assertFalse(by.market_reset(est, 1))
@@ -96,7 +96,7 @@ class Estimate(unittest.TestCase):
         self.assertEqual(by.event_kind("jump+sale"), "jump+sale")
 
     def test_first_valued(self):
-        h = {y: ((0 if y < 2015 else round(400_000 * by.trend(2015, y))), 0, 0) for y in range(2007, 2027)}
+        h = {y: ((0 if y < 2015 else round(400_000 * boe.trend(2015, y))), 0, 0) for y in range(2007, 2027)}
         est = by.estimate(h)
         self.assertEqual((est.by, est.src), (2014, "valued"))
 

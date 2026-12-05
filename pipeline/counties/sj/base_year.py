@@ -3,7 +3,7 @@ base-year date, and no older roll covers the county.
 
 Prop 13 sets a base value when a property changes hands or is built (the price, split by the
 Assessor into land and improvements) and raises it on every later roll by the BOE inflation factor
-(FACTORS). The Assessor enrolls a new base value in round dollars (a price like $485,000 split into
+(boe.FACTORS). The Assessor enrolls a new base value in round dollars (a price like $485,000 split into
 $145,500 and $339,500), so the base year is the latest year at which both the land and the
 improvement value, walked back to it, hold a round number. Two rules carry a value from its base to
 the 2026 roll, and both are inverted exactly, to the range of whole-dollar values that produce it
@@ -56,7 +56,7 @@ built or FLOOR. validate.py measures all of this against the two older copies of
 import math
 from typing import NamedTuple
 
-from boe import FACTORS  # the BOE's factors by roll year (roll Y is fiscal year Y-(Y+1))
+import boe  # boe.FACTORS: the BOE's factors by roll year (roll Y is fiscal year Y-(Y+1))
 
 FIRST = 1975          # Prop 13's base year
 LAST = 2026           # the roll the layer holds
@@ -79,7 +79,7 @@ def _index(year):
     multiplied in roll by roll and truncated to 5 decimals at each."""
     i = _SCALE
     for roll in range(year + 1, EXACT_FROM + 1):
-        i = i * round(FACTORS[roll] * _SCALE) // _SCALE
+        i = i * round(boe.FACTORS[roll] * _SCALE) // _SCALE
     return i
 
 
@@ -96,7 +96,7 @@ def back(value, year, last=LAST):
     on roll `last`; None when none does (the value didn't come by the yearly step)."""
     lo, hi = value, value
     for roll in range(last, year, -1):
-        f = FACTORS[roll]
+        f = boe.FACTORS[roll]
         lo, hi = math.ceil(lo / f), math.ceil((hi + 1) / f) - 1
         if lo > hi:
             return None

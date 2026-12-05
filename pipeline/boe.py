@@ -7,7 +7,9 @@ current and prior years", https://www.boe.ca.gov/proptaxes/pdf/lta26002.pdf. SF 
 against its rolls, SD 2001 on against its layer, CC 1996 on against its deeds.
 
 What a county does with the factors (which rolls a sale carries, how its Assessor rounds or
-truncates each step) is its own; growth() and trend() are only the plain product.
+truncates each step) is its own; growth() and trend() are only the plain product. San Diego,
+San Francisco, Contra Costa, Sonoma and San Joaquin use the table; LA and San Bernardino read base
+years off their rolls.
 """
 import math
 
@@ -30,11 +32,7 @@ def growth(first, last):
     return math.prod(FACTORS[y] for y in range(first, last + 1))
 
 
-def trend(value, base_year, roll_year):
-    """A value set in `base_year` carried by every later factor to `roll_year`'s roll, unrounded."""
-    return value * growth(base_year + 1, roll_year)
-
-
-def untrend(value, base_year, roll_year):
-    """The value on `roll_year`'s roll walked back to `base_year`, unrounded: trend's inverse."""
-    return value / growth(base_year + 1, roll_year)
+def trend(base_year, roll_year):
+    """The factor that carries a value set in `base_year` to `roll_year`'s roll: the product of
+    every later roll's factor (1 when base_year >= roll_year)."""
+    return growth(base_year + 1, roll_year)

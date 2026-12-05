@@ -67,7 +67,7 @@ def sale_base_year(on):
 
 def trend(base, roll_year):
     """The compounded inflation factor from a base year (1975 at the earliest) to the roll year."""
-    return boe.growth(max(base, PROP13_BASE) + 1, roll_year)
+    return boe.trend(max(base, PROP13_BASE), roll_year)
 
 
 def trended(sale, roll_year):

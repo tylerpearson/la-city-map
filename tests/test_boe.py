@@ -28,10 +28,10 @@ class Trend(unittest.TestCase):
         with self.assertRaises(KeyError):
             boe.growth(1970, 1980)
 
-    def test_trend_and_back(self):
-        self.assertAlmostEqual(boe.trend(500_000, 2024, 2026), 500_000 * 1.02 * 1.02)
-        self.assertEqual(boe.trend(500_000, 2026, 2026), 500_000)
-        self.assertAlmostEqual(boe.untrend(boe.trend(812_000, 2008, 2026), 2008, 2026), 812_000)
+    def test_trend(self):
+        self.assertAlmostEqual(boe.trend(2024, 2026), 1.02 * 1.02)
+        self.assertEqual(boe.trend(2026, 2026), 1)
+        self.assertEqual(boe.trend(2009, 2011), boe.growth(2010, 2011))
 
 
 if __name__ == "__main__":
