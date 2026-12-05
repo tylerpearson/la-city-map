@@ -88,6 +88,15 @@ store.subscribe((state, prev) => {
 // An empty hash drops the "#" from the URL.
 const urlFor = (hash) => hash || location.pathname + location.search;
 
+// Replaces the URL with the one that names what the page shows, as when a hash names no block.
+function matchUrl() {
+  const hash = hashFor(store.get(), regions.default);
+  if (location.hash !== hash) history.replaceState(null, "", urlFor(hash));
+}
+
+// A shared link to a block this build doesn't have shows the region; the URL says so too.
+if (opened.block && !sharedBlock) matchUrl();
+
 // Closing a block is a step of its own, so Back reopens the block instead of landing on an entry
 // that looks the same as the one before it. A region the camera follows replaces the entry; the
 // switch pushes its own (goToRegion).
@@ -209,7 +218,8 @@ let opening = 0;
 async function openBlock(ref, { focus = null, animate = true } = {}) {
   const ticket = ++opening;
   const block = await data.block(ref);
-  if (!block || ticket !== opening) return;
+  if (ticket !== opening) return;
+  if (!block) return matchUrl(); // a hash that names no block
   store.set({ block: block.ref, focus, place: null, region: regions.get(block.rg).id });
   fitToBlock(block.ref, { animate });
 }

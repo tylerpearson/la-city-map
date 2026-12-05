@@ -45,7 +45,11 @@ function cached(load) {
   };
 }
 
-const zipOf = (blockKey) => blockKey.slice(blockKey.lastIndexOf("-") + 1);
+// A block key's ZIP, its last part, or null when that isn't five digits (a garbled link).
+const zipOf = (blockKey) => {
+  const zip = blockKey.slice(blockKey.lastIndexOf("-") + 1);
+  return /^[0-9]{5}$/.test(zip) ? zip : null;
+};
 
 // The block `key` names in one ZIP file's blocks, as { key, ...block }, or null. Keys carry the
 // street's direction (n-dianthus-st-...); a key without one, from a link shared before they did,
@@ -94,19 +98,23 @@ export async function loadData({ dataDir = "data", contentDir = "content" } = {}
     return shard ? shardEntries(shard) : Promise.resolve([]);
   };
 
-  // One region's block for `key` in its ZIP file, or null (none, or the file won't load).
-  const regionBlock = (rg, key) =>
-    zipBlocks(`${encodeURIComponent(rg)}/${zipOf(key)}`).then((blocks) => findBlock(blocks, key), () => null);
+  // One region's block for `key` in its ZIP file, or null (none, no ZIP, or the file won't load).
+  const regionBlock = (rg, key) => {
+    const zip = zipOf(key);
+    if (!zip) return Promise.resolve(null);
+    return zipBlocks(`${encodeURIComponent(rg)}/${zip}`).then((blocks) => findBlock(blocks, key), () => null);
+  };
 
   // One side of one hundred-block, as { ref, key, ...block }, or null when the reference
-  // (blockref.js) names none. A bare key opens the first region, in order, that has it. The
-  // block's own `key` can differ from the one asked for (findBlock).
+  // (blockref.js) names none. A bare key opens the first region, in order, that has it; a
+  // reference to a region the build lacks names none. The block's own `key` can differ from the
+  // one asked for (findBlock).
   const block = async (ref) => {
     if (!ref) return null;
     const { rg, key } = parseRef(ref);
-    const [where, name] = regions.byId(rg) ? [[rg], key] : [regions.ids, ref];
-    for (const id of where) {
-      const found = await regionBlock(id, name);
+    if (rg !== null && !regions.byId(rg)) return null;
+    for (const id of rg === null ? regions.ids : [rg]) {
+      const found = await regionBlock(id, key);
       if (found) return { ref: blockRef(id, found.key), ...found };
     }
     return null;

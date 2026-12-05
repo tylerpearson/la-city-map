@@ -33,9 +33,17 @@ test("a bare key opens the first region in order that has it", async () => {
   assert.equal(await data.block("pine-st-100-odd-92397"), null);
 });
 
-test("a reference to a region the build lacks reads as a bare key", async () => {
+test("a reference to a region the build lacks names no block, and fetches nothing", async () => {
+  const before = asked.length;
   assert.equal(await data.block(`sf/${KEY}`), null);
-  assert.ok(!asked.some((url) => url.includes("blocks/sf/")));
+  assert.equal(asked.length, before);
+});
+
+test("a key whose last part isn't a ZIP fetches nothing", async () => {
+  const before = asked.length;
+  assert.equal(await data.block("la/elm-st-100-odd-..%2F..%2Fmeta"), null);
+  assert.equal(await data.block("elm-st-100-odd-9170"), null);
+  assert.equal(asked.length, before);
 });
 
 test("a block's houses are the entries of its own region", async () => {
