@@ -4,13 +4,13 @@
       "id": "la",
       "label": "Los Angeles",
       "home": [-118.944703, 33.7, -117.646386, 34.823304],
-      "attribution": "Parcels: LA County Assessor · Fire perimeters: CAL FIRE"
+      "attribution": "Parcels: LA County Assessor · Tax rates: LA County Auditor-Controller · Fire perimeters: CAL FIRE"
     },
     {
       "id": "sd",
       "label": "San Diego",
       "home": [-117.42, 32.53, -116.85, 33.27],
-      "attribution": "Parcels: derived from SanGIS data · Tax rates: San Diego County Auditor and Controller",
+      "attribution": "Parcels: derived from SanGIS data · Tax rates: San Diego County Auditor and Controller, 2025–26",
       "scales": {
         "year": {
           "breaks": [2001, 2006, 2011, 2016, 2021],
@@ -26,7 +26,7 @@
       "id": "sb",
       "label": "San Bernardino",
       "home": [-117.8, 33.87, -116.8, 34.55],
-      "attribution": "Parcels: San Bernardino County Assessor and GIS · Tax rates: San Bernardino County Auditor-Controller/Treasurer/Tax Collector"
+      "attribution": "Parcels: San Bernardino County Assessor and GIS · Tax rates: San Bernardino County Auditor-Controller/Treasurer/Tax Collector, 2025–26"
     },
     {
       "id": "sf",

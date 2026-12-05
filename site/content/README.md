@@ -41,11 +41,12 @@ color.
 - **San Francisco, Year tax set.** Its base years are estimated back to 2007 only, so the parcel
   steps are 2008, 2012, 2016, 2020, 2023 (LA: 1980 … 2020). Over grid cells the share of parcels
   with tax set 2007 or earlier runs much higher than LA's share before 1990; deciles of cell `pre`
-  at z10 (`data/build/sf/validation.json`, build 20261130T231400Z): 29, 42, 48, 53, 57, 60, 64, 67,
-  71. Steps 40, 50, 57, 63, 70 split them about evenly.
+  at z10 (`data/build/sf/validation.json`, build 20261205T023931Z): 27, 40, 47, 51, 55, 59, 62, 66,
+  71. On the shared steps 86% of z10 cells take the top one; steps 40, 50, 57, 63, 70 put 12% to
+  19% in each.
 - **San Francisco, no override for Tax break, Share and Tax per sq ft.** House deciles from the same
-  file: gap −677 … 22,828, share 7 … 104, tax per sq ft 0.84 … 14.36. No shared step holds more than
-  about 30% of the city's houses.
+  file: gap −725 … 22,442, share 7 … 104, tax per sq ft 0.84 … 14.35. No shared step holds more than
+  29% of the city's houses.
 - **San Francisco, Income.** On the shared steps 56% of the city's 195 tracts with a reliable
   income fall in the top one ($140k and up; LA: 12%). Tract income deciles (`validation.json`,
   `deciles.tractIncome`): 68,628, 96,146, 116,893, 130,538, 150,522, 161,612, 179,461, 200,545,
@@ -53,36 +54,40 @@ color.
 - **San Francisco, no override for Owners 65+, Owners <1990 and Renters.** On the shared steps no
   step holds more than 35% of the city's tracts (from `site/data/tracts.geojson`).
 - **San Diego County, Year tax set.** Its base years are estimated with a floor of 2000, so on the
-  shared steps every house is in the three lightest and 55% in one. Parcel steps 2001, 2006, 2011,
-  2016, 2021 put 32% in the darkest (2000 or earlier, the floor) and 10% to 16% in each of the
+  shared steps every house is in the three lightest and 53% in one. Parcel steps 2001, 2006, 2011,
+  2016, 2021 put 31% in the darkest (2000 or earlier, the floor) and 10% to 18% in each of the
   others. Over grid cells the share with tax set 2000 or earlier at z10 (deciles of cell `pre`,
-  `data/build/sd/validation.json`, build 20261204T231631Z): 0, 0, 0, 14, 23, 31, 37, 45, 54. On
-  the shared 10 … 35% steps 69% of z10 cells fall in the two end steps; steps 10, 20, 30, 40, 50
-  leave 36% in the lightest (mostly cells at 0%, newer tracts no step can split) and 9% to 17% in
-  each of the others (z9: 11% to 16%).
+  `data/build/sd/validation.json`, build 20261205T023153Z): 0, 0, 0, 11, 21, 29, 35, 43, 51. On
+  the shared 10 … 35% steps 68% of z10 cells fall in the two end steps; steps 10, 20, 30, 40, 50
+  leave 38% in the lightest (mostly cells at 0%, newer tracts no step can split) and 9% to 15% in
+  each of the others (z9: 10% to 17%).
 - **San Diego County, no other overrides.** House deciles (`validation.json`, build
-  20261204T201014Z): gap 451 … 15,645, share 18 … 96, tax per sq ft 1.37 … 7.14; tract income
+  20261205T023153Z): gap 311 … 15,526, share 18 … 97, tax per sq ft 1.37 … 7.14; tract income
   64,464 … 175,965. On the shared steps no step holds more than 28% of the county's houses or
   tracts with a reliable income, and no tract mode puts more than 42% of its tracts in one step
-  (Owners <1990, 22–30%).
+  (Owners <1990, 15–22%).
 
 - **Contra Costa County, Income.** Tract income deciles (`data/build/cc/validation.json`, build
-  20261204T224711Z): 75,083, 86,456, 100,439, 116,269, 134,302, 146,361, 160,717, 182,674,
-  230,657: on the shared steps about 45% of tracts fall in the top one ($140k and up). SF's steps,
-  $100k … $200k, split them about evenly. No other override: house base-year deciles run 1981 …
-  2024 and z10 cell `pre` 0 … 33, inside the shared steps.
+  20261205T022918Z): 75,083, 86,456, 100,439, 116,269, 134,302, 146,361, 160,717, 182,674,
+  230,657: on the shared steps 40% of the 219 tracts with a reliable income fall in the top one
+  ($140k and up). SF's steps, $100k … $200k, put 8% to 32% in each. No other override: house
+  base-year deciles run 1983 … 2024 and z10 cell `pre` 0 … 32, inside the shared steps.
 - **Sonoma County, Year tax set over cells.** Deciles of cell `pre` (before 1990;
-  `data/build/son/validation.json`, build 20261204T224235Z): z10 0, 0, 0, 20, 33, 50, 83, 100, 100;
-  z6 16, 27, 33, 40, 47, 52, 67, 80, 100. On the shared 10 … 35% steps most cells take the end
-  colors; steps 15, 25, 35, 50, 70 spread them. Houses' years (1988 … 2022) need no parcel override.
-- **San Joaquin County, Year tax set.** Its base years are read back to a floor of 2008, so 40% of
+  `data/build/son/validation.json`, build 20261205T024231Z): z10 0, 0, 0, 20, 33, 50, 80, 100, 100;
+  z6 16, 27, 33, 40, 47, 52, 67, 82, 100. On the shared 10 … 35% steps 81% of z10 cells take the
+  end colors; steps 15, 25, 35, 50, 70 spread them (z10: 5% to 36% in each). Houses' years (1988 …
+  2022) need no parcel override.
+- **San Joaquin County, Year tax set.** Its base years are read back to a floor of 2008, so 38% of
   houses sit at the floor and on the shared steps every house falls in the three lightest. House
-  year deciles (`data/build/sj/validation.json`, build 20261204T225835Z): 2008 (four deciles),
+  year deciles (`data/build/sj/validation.json`, build 20261205T024323Z): 2008 (four deciles),
   2011, 2014, 2017, 2020, 2022; parcel steps 2009, 2012, 2016, 2020, 2023. Cell `pre` (2008 or
   earlier) at z10: 0, 39, 50, 67, then 100 for half the cells; steps 40, 50, 60, 75, 90. No other
-  override: house gap −38 … 4,569 and tax per sq ft 1.01 … 3.60 leave at most about half the
-  county's houses in one shared step.
-- **San Bernardino County.** No overrides: its base years are on the roll, as LA's are.
+  override: house gap −62 … 4,531 and tax per sq ft 1.01 … 3.60 leave at most half the county's
+  houses in one shared step.
+- **San Bernardino County.** No overrides: its base years are on the roll, as LA's are. House
+  deciles (`data/build/sb/validation.json`, build 20261205T024044Z) put at most 49% of houses in
+  one shared step (tax per sq ft, $1 to $2.50), and only 10% of its houses were set before 1990, so 65% of z10 cells take
+  the lightest cell step (under 10%).
 
 ## states.json, fetched 2026-11-29
 

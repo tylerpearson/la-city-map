@@ -1,7 +1,8 @@
 # Multi-region build: data contract
 
-The site covers every parcel of LA County (about 2.43M on the roll), San Diego County (about 1.09M
-on the parcel layer) and San Francisco (City and County), on one map. This file is the contract between the county adapters
+The site covers seven California counties on one map: LA (about 2.43M parcels on the roll), San
+Diego (about 1.09M on the parcel layer), San Bernardino, San Francisco (City and County), Contra
+Costa, Sonoma and San Joaquin. This file is the contract between the county adapters
 (`pipeline/counties/<id>/`), the shared pipeline (`pipeline/`), the site (`site/`) and hosting.
 Field names here are exact. `DATA_VERSION` 6 is the first multi-region contract.
 
@@ -241,22 +242,27 @@ levels by year). Then:
   era's `SALE_FIT` (0.85 from 2001, 0.85 from 2008, 0.95 from 2013, 1.2 from 2020, 1.05 from 2024);
 - `priced`: a non-sale document (a quitclaim) priced for its year and at least its era's
   `TRANSFER_FIT` (0.85 from 2008, 0.75 from 2020, 0.65 from 2024); never a comp;
+- `trail`: otherwise, a whole-$5,000 price carried along one run of adjacent `PRICED_YEARS` before
+  the document, each within `TRAIL_FIT` of its year's curve (an earlier sale, then a transfer that
+  didn't reassess it): the run's latest year; never a comp;
 - `old`: a document dated 2000 or earlier, `base_year` 2000 ("2000 or earlier");
-- `value`: otherwise, the nearest curve year before the document.
+- `value`: otherwise, the nearest value-curve year before the document.
 
 Every threshold comes from one bar, the lowest level band where at least 80% of deeds sold, and
 `validate.py` checks each constant against what it derives (`baseYear.priced`), along with each
 factor against the layer. `market_reset` is a `doc` sale of the whole parcel (`FRACTINT`), priced
-where its year can be tested, so every comp is priced. Measured (`validation.json` `baseYear`): 40.0%
-of houses are dated by a document; deed-dated houses that really sold 96.2% (2008–12 90.6%,
-2024–25 98.9%); value-dated houses exact 15.7%, within 3 years 55.8%; at most 49.4% of shown years
-exactly right. `baseYear.display` is false (under the 50% bar): whether the site shows SD's years is
-an open decision.
+where its year can be tested, so every comp is priced. Measured (`validation.json` `baseYear`, stage
+20261205T023153Z): 48.6% of houses are dated by a document (39.8%) or a price trail (8.8%; 8.3% of
+trail matches are chance); deed-dated houses that really sold 96.4% (2008–12 90.7%, 2024–25 99.1%);
+value-dated houses exact 12.1%, within 3 years 47.2% (`bounded`); at most 54.1% of shown years
+exactly right. `baseYear.display` is false (48.6% dated, under the 50% bar): whether the site shows
+SD's years is an open decision.
 
 ### SB adapter (`counties/sb/`)
 
 `config.py`, `adapter.py`, `sources.py` (raw-file readers), `fetch.py` (targets `roll`,
-`characteristics`, `parcels`, `rates`, `areas`) and `areas.py`. No `validate.py` yet.
+`characteristics`, `parcels`, `rates`, `areas`), `areas.py`, `base_year.py` and `validate.py`
+(`data/build/sb/validation.json`).
 
 **Sources.** The Assessor's 2026 annual secured roll (values, exemptions, use code, tax rate area,
 `VAL BASE YR`) and property characteristics file (size, year built, rooms, units, the owner's value
@@ -265,16 +271,23 @@ withhold addresses); the Auditor-Controller/Treasurer/Tax Collector's FY2025-26 
 area, applied to the 2026 values (`fiscal_year` 2025-26 until the 2026-27 rates are posted); the
 county's Cities and Communities. Records come in roll order (book, page, line), shapes in APN order.
 
-- **Base year** is on the roll, as LA's is: `VAL BASE YR` is the first 1 January roll carrying the
-  value, one year after it was set (`config.ROLL_BASE_YEAR_LAG`), so the adapter subtracts one; when
-  it is blank, the characteristics file's owner value year. Transfer dates are never used.
-  `market_reset` is always true, as in LA.
+- **Base year** (`base_year.py`) is on the roll, as LA's is: `VAL BASE YR` is the first 1 January
+  roll carrying the value, one year after it was set (`config.ROLL_BASE_YEAR_LAG`); when it is
+  blank, the characteristics file's owner value year. In the roll-year convention a value that is a
+  round price enrolled unfactored was set from July to December and reads that roll's year; one
+  factored once reads the year before; one that is neither keeps the calendar year (`how`
+  "priced" or "value"; `validation.json` `baseYear.cases`). A base year later than the July 2020
+  prior layer's is `excluded` (or `unsettled` for roll year − 1) when the value is still that
+  layer's carried by the factors: a transfer recorded without reassessment keeps the prior year. A
+  live-layer value more than 1.2 times the roll's is `pending`. `market_reset` is a round price
+  (`Year.market`) with none of those cases.
 - **Parcels.** Only the parcel itself (type 0, sequence 000) has a polygon: manufactured homes in
   parks, timeshares and other interests on the same APN are left out.
 - **Houses**: single-family residence, a house in a planned development with little common area, or
   a zero-lot-line house, with one house on the parcel.
 - **Tax.** Most of the High Desert levies one water bond on land only, charged on the land's share
   of the value. 389 rows in 8 rate areas newer than the rate book take the nearest known area's rate.
+  A partly exempt parcel (a disabled veteran's) keeps its real tax.
 - **ZIP.** A missing situs ZIP is filled from the most common ZIP on the same street, direction and
   hundred.
 - **Areas**: cities, and "Near <City>" for the layer's "<CITY> AREA" communities, as in LA.
@@ -288,8 +301,10 @@ the county hides its fields), `sources.py`, `fetch.py` (targets `snapshot`, `rat
 
 **Sources.** The Assessor's public parcel layer, saved in full on 2026-12-04: values, use codes,
 exemptions, living area, tax rate area and the latest deed date. The Auditor-Controller's FY2024-25
-Detail of Tax Rates (the 2025-26 and 2026-27 books can't be read automatically); an area missing
-from the book takes its nearest neighbors' rate. Areas: city limits and Census designated places.
+Detail of Tax Rates (the 2025-26 and 2026-27 books can't be read automatically), with two bonds the
+book shows ending in 2025-26 dropped and two November 2024 school bonds (Martinez Unified Measure
+O, Pittsburg Unified Measure P) added at their ballot estimates (`validation.json` `rates.revisions`);
+an area missing from the book takes the most common rate among its 15 nearest listed-area parcels. Areas: city limits and Census designated places.
 Rows with no use code (placeholder parcel numbers for roads and slivers) are left out.
 
 **Price test** (`deeds.py`). A sale enrolls its price, and each roll multiplies it by its factor
@@ -299,15 +314,18 @@ was set by the deed ("priced"). Fitted on the snapshot back to deeds of July 199
 `validation.json` `priceTest`: 30-47% of each half-year's deeds since 2009 match, 3-12% with the
 sale moved a year).
 
-**Base year** (`base_year.py`), each house labeled: `old` (a deed at or before 1975), `none`, `new`
-and `built` (deeded around the year built), `deed` (the deed set it), `prior` (deeded after the
-1 January lien date and the value doesn't show the price: dated from value), `decline` (a round
-value at least a roll after its deed: likely Prop 8; the deed year shows, never a comp),
-`transfer` (a deed under 0.75 of its neighbors' level without its price, in years where such deeds
-show their price much less often than those above; the screen runs separately for houses and
-condos) and `value` (dated by its level against each year's sales curve, before the deed and never
-before the year built). `market_reset` is a price-confirmed deed or new construction at a level of
-0.75 or more.
+**Base year** (`base_year.py`; deed years in the roll-year convention), each house labeled: `old`
+(a deed at or before 1975), `none`, `new` and `built` (deeded around the year built), `deed` (the
+deed set it), `price` (a deed failing the level test whose value shows its price), `prior` (deeded
+after the 1 January lien date and the value doesn't show the price: no year, `pending`), `decline`
+(a round value at least a roll after its deed: likely Prop 8; the deed year shows, never a comp),
+`earlier` (a passing deed without its price whose value shows one earlier year's whole-$5,000 price:
+that year), `transfer` (a deed under 0.75 of its neighbors' level without its price, in years where
+such deeds show their price much less often than those above; the screen runs separately for
+houses and condos) and `value` (dated by its level against each year's sales curve, before the deed
+and never before the year built). A value-dated house whose one whole-$5,000 price falls in 2008-13
+is `crash` (that year); one whose level fits both a 1990s year and a 2008-13 one is `unsure` (no
+year). `market_reset` is a price-confirmed deed or new construction at a level of 0.75 or more.
 
 ### SON adapter (`counties/son/`)
 
@@ -329,9 +347,11 @@ the cities are named by `POCity`; across the county line, "Near X".
 one-parcel sale whose price, trended by `boe.FACTORS` from its base year (a January-June sale is that
 year, July-December the next), is the roll value within 0.5%); `fit-prior`; `sale` (no fit and no
 reset sign: the last sale's year); `reset` (no year) when the land alone is over the trended price,
-the roll is under 0.6 times the price of a sale after 2012, or the roll is 1.25 times it or more with
-no construction since and a later document before the lien date; `floor` (no priced sale: "1988 or
-earlier"). `market_reset` is `fit` or `fit-prior`.
+the roll is under 0.6 times the price with no Prop 8 or calamity reduction on record, the roll is
+1.25 times it or more with no construction since and a later document before the lien date, or an
+unpriced ($0) transfer revalued the parcel; `floor` (no transfer since 1988: "1988 or earlier"),
+reset when the house is assessed at 0.78 or more of its comps' market value. A partly exempt parcel
+keeps its real tax. `market_reset` is `fit` or `fit-prior`.
 
 ### SJ adapter (`counties/sj/`)
 
