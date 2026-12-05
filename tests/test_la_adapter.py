@@ -45,6 +45,15 @@ class BaseYears(unittest.TestCase):
         self.assertEqual((rec.base_year, rec.imp_base_year), (1975, 2019))
 
 
+class ReasonCodes(unittest.TestCase):
+    def test_a_reset_no_sale_set_is_no_comp(self):
+        recent = {"Roll_LandBaseYear": "2025", "Roll_ImpBaseYear": "2025"}
+        self.assertIsNotNone(parcels.from_record(adapter.record(row(**recent), RATES, "T"), LA).sale_ppsf)
+        for code in ("3", "P"):
+            with self.subTest(code=code):
+                self.assertIsNone(parcels.from_record(adapter.record(row(**recent), RATES, code), LA).sale_ppsf)
+
+
 class Exemptions(unittest.TestCase):
     def test_zero_rate_areas_are_reported(self):
         err = io.StringIO()

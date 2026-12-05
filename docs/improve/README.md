@@ -26,7 +26,7 @@ are not duplicated: a 500 m middle cell layer, and tile-loading latency (pmtiles
 | [010](010-published-data-guards.md) | Deploy gate: plausible figures, allowlisted public keys | P1 | M | — | DONE (the parcel-number scan now checks each county's own shape, nested values and long integers) |
 | [011](011-estimate-and-display-correctness.md) | Minimum comps, one recent-sale value, counted rate-area fallbacks, block streets | P1 | M | — | DONE (`DATA_VERSION` 8; 9 after the seven-region merge) |
 | [012](012-shared-arcgis-snapshot.md) | One ArcGIS layer archive for CC, SJ and Sonoma | P3 | M | — | TODO |
-| [013](013-la-reset-reason-codes.md) | Keep LA's below-market resets (Prop 60/90/19, partial interest) out of the comps | P2 | M | — | TODO |
+| [013](013-la-reset-reason-codes.md) | Keep LA's below-market resets (Prop 60/90/19, partial interest) out of the comps | P2 | M | — | DONE |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (reason) | REJECTED (reason)
 

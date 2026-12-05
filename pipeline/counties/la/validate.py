@@ -20,9 +20,12 @@ What it measures from the roll itself:
   hoxSaving    the homeowner's exemption's $7,000 times each house's rate;
   nonMarket    the non-market histogram (validation.non_market_ratios) and, per 0.05 band, the
                share of recent sales that hold the homeowner's exemption: an owner who already
-               lived there, the mark of a transfer that is no sale.
+               lived there, the mark of a transfer that is no sale;
+  reasons      recent houses by the portal's land reason code, how many name no sale at market,
+               and how many of those the ratio test would have dropped anyway.
 """
 import argparse
+import dataclasses
 import json
 import statistics
 import sys
@@ -87,11 +90,37 @@ def hox_by_band(houses):
     return [{"from": round(b * 0.05, 2), "n": n, "hoxPct": pct(h, n)} for b, (n, h) in sorted(bands.items())]
 
 
+def reasons_report(houses, codes):
+    """The portal's land reason codes ({AIN: code}) of recent comparable houses, how many name no
+    sale at market (config.NON_MARKET_REASONS) and how many of those the ratio test
+    (MarketEstimator.is_non_market) would have dropped anyway, judging every recent house as the
+    build did before it read the codes. `ratioOnly`: houses the ratio test drops whose code names a
+    sale (a family transfer the portal codes as one, or a sale at a low price)."""
+    before = (parcel_records.from_record(dataclasses.replace(r, market_reset=True), CFG) for r in houses)
+    candidates = [p for p in before if p.sale_ppsf is not None and p.center]
+    est = parcel_records.MarketEstimator([], CFG)
+    grid = est._grid(candidates)
+    by_code, flagged, caught, ratio_only = Counter(), 0, 0, 0
+    for p in candidates:
+        code = codes.get(p.pid)
+        by_code[code or "none"] += 1
+        dropped = est.is_non_market(est.ratio(grid, p), p.props.get("hox"))
+        if code in config.NON_MARKET_REASONS:
+            flagged += 1
+            caught += dropped
+        else:
+            ratio_only += dropped
+    return {"recent": len(candidates), "byCode": dict(by_code.most_common()),
+            "nonMarketCodes": sorted(config.NON_MARKET_REASONS), "flagged": flagged,
+            "alsoUnderRatio": caught, "ratioOnly": ratio_only}
+
+
 class Tally:
     """One pass over the roll: the figures that need the raw row as well as its record."""
 
-    def __init__(self, rates):
+    def __init__(self, rates, reasons):
         self.rates = rates
+        self.reasons = reasons
         self.c = Counter()
         self.zero_rate = Counter()
         self.partly_tax = 0
@@ -102,7 +131,7 @@ class Tally:
         self.pids = []
 
     def add(self, row):
-        rec = adapter.record(row, self.rates)
+        rec = adapter.record(row, self.rates, self.reasons.get(row["AIN"]))
         c = self.c
         self.pids.append(rec.pid)
         c["rows"] += 1
@@ -161,7 +190,7 @@ def main(argv=None):
     region = json.loads((OUT / "region.json").read_text())
 
     inputs = adapter.Inputs(ROOT / config.STORE)
-    tally = Tally(inputs.rates)
+    tally = Tally(inputs.rates, inputs.reasons)
     for row in inputs.store.roll():
         tally.add(row)
     inputs.close()
@@ -206,6 +235,7 @@ def main(argv=None):
         "recentSales": {"comps": region["comps"], "nonMarket": region["quality"]["nonMarket"],
                         "fewComps": region["quality"].get("fewComps")},
         "nonMarket": {**non_market_ratios(houses, CFG), "hoxByBand": hox_by_band(houses)},
+        "reasons": reasons_report(houses, tally.reasons),
         "quality": region["quality"],
         "zip": {"housesPct": pct(c["zip"], c["houses"])},
         "totals": region["totals"],

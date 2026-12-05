@@ -10,7 +10,7 @@ Each county has an adapter under `pipeline/counties/<id>/` (`la`, `sd`, `sb`, `s
 roll into region outputs under `data/build/<id>/`; the merge combines every region into `site/data/`.
 
 ```bash
-python3 -I pipeline/fetch.py --county la                # roll + parcel shapes -> data/raw/county.sqlite (resumes, then checks the counts)
+python3 -I pipeline/fetch.py --county la                # roll, parcel shapes, recent houses' reason codes -> data/raw/county.sqlite (resumes, then checks the counts)
 python3 -I pipeline/fetch.py --county la --only fires   # 2025 fire perimeters -> data/raw/fire/ (the LA stage needs them)
 python3 -I pipeline/fetch.py --county la --only areas   # statistical areas -> data/raw/areas/
 python3 -I pipeline/fetch.py --county sd --only TARGET  # SD sources -> data/raw/sd/ (parcels, rates, areas)
@@ -110,6 +110,7 @@ accepts a region's figures after checking them.
 ## Sources
 
 - LA County Assessor Parcel Data Roll 2026 and parcel boundaries (County of Los Angeles eGIS)
+- LA County Assessor Portal, land reason codes of houses with a base year since 2024 (`pipeline/fetch.py --county la --only reasons`)
 - LA County Auditor-Controller tax rates by tax rate area, FY 2026-27
 - American Community Survey 2020–24 (U.S. Census Bureau)
 - Fire perimeters: CAL FIRE FRAP, California Fire Perimeters (Eaton and Palisades, 2025), by IRWIN incident id (`pipeline/fetch.py --county la --only fires`)

@@ -11,7 +11,7 @@ import fire
 from county_store import Store
 from counties.base import RollRecord
 
-from . import areas, config, tra
+from . import areas, config, reasons, tra
 from . import fetch as la_fetch
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -68,8 +68,18 @@ def roll_center(row):
     return (lon, lat) if lon and lat else None
 
 
-def record(row, rates):
-    """One roll row (fetch.ROLL_FIELDS) as a RollRecord."""
+def wants_reason(row):
+    """Whether a roll row is a house whose land base year is recent enough to price its
+    neighbours, so its portal reason code decides whether a sale at market set it."""
+    year = base_year(row)
+    return (row["UseCode"] in config.HOUSE_CODES and year is not None
+            and config.COUNTY.recent_sale_from <= year <= config.ROLL_YEAR)
+
+
+def record(row, rates, reason=None):
+    """One roll row (fetch.ROLL_FIELDS) as a RollRecord. `reason` is the portal's land reason
+    code (reasons.py) when the row has one: a code in config.NON_MARKET_REASONS was set by no sale
+    at market."""
     return RollRecord(
         pid=row["AIN"],
         roll_year=roll_year(row),
@@ -89,7 +99,7 @@ def record(row, rates):
         baths=row["Bathrooms"],
         base_year=base_year(row),
         imp_base_year=imp_base_year(row),
-        market_reset=True,
+        market_reset=reason not in config.NON_MARKET_REASONS,
         house_no=row["SitusHouseNo"],
         fraction=row["SitusFraction"] or "",
         direction=row["SitusDirection"] or "",
@@ -148,18 +158,29 @@ class Inputs:
             self.store.close()
             raise SystemExit(f"{store_path} is not a finished, checked fetch ({'; '.join(problems)}): "
                              "run python3 -I pipeline/fetch.py --county la (it resumes, then checks the counts)")
+        try:
+            self.reasons = reasons.load(self.store.db)
+        except SystemExit:
+            self.store.close()
+            raise
 
     def records(self):
-        unknown, zero = Counter(), Counter()
+        unknown, zero, uncoded = Counter(), Counter(), 0
         for row in self.store.roll():
             area = row["TaxRateArea"]
             if area not in self.rates:
                 unknown[area] += 1
             elif self.rates[area] <= 0:
                 zero[area] += 1
-            yield record(row, self.rates)
+            reason = self.reasons.get(row["AIN"])
+            if reason is None and wants_reason(row):
+                uncoded += 1
+            yield record(row, self.rates, reason)
         check_rate_areas(unknown)
         report_zero_rate(zero)
+        if uncoded:
+            raise SystemExit(f"{uncoded:,} recent houses have no reason code in the store: "
+                             "run python3 -I pipeline/fetch.py --county la --only reasons")
 
     def shapes(self):
         return self.store.shapes()
@@ -168,12 +189,35 @@ class Inputs:
         self.store.close()
 
 
+def fetch_reasons(workers):
+    """Fetch the portal reason code of every house wants_reason picks from the stored roll."""
+    db = la_fetch.open_store()
+    try:
+        problems = la_fetch.store_problems(db)
+        if any(p.startswith("roll:") for p in problems):
+            raise SystemExit(f"the roll fetch is not finished and checked ({'; '.join(problems)}): "
+                             "run python3 -I pipeline/fetch.py --county la --only roll first")
+        roll = Store(la_fetch.STORE)
+        try:
+            ains = [row["AIN"] for row in roll.roll() if wants_reason(row)]
+        finally:
+            roll.close()
+        reasons.fetch(db, ains, workers)
+    finally:
+        db.close()
+
+
 class LACounty:
     config = config.COUNTY
-    fetch_targets = ("roll", "shapes", "fires", "dins", "areas")
+    fetch_targets = ("roll", "shapes", "reasons", "fires", "dins", "areas")
 
     def fetch(self, only, workers):
-        la_fetch.main(workers, only)
+        """The roll and shapes, then the reason codes of the roll's recent houses (with no --only);
+        or one target."""
+        if only != "reasons":
+            la_fetch.main(workers, only)
+        if only in (None, "reasons"):
+            fetch_reasons(workers)
 
     def open(self, store=None):
         return Inputs(Path(store) if store else ROOT / config.STORE)

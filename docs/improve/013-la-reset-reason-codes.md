@@ -1,6 +1,6 @@
 # 013: Keep LA's below-market resets out of the comps
 
-Status: TODO. Recorded 2026-12-05 against `2f3d8ad` (live build 20261205T025057Z, `DATA_VERSION` 10).
+Status: DONE 2026-12-05. Recorded 2026-12-05 against `2f3d8ad` (live build 20261205T025057Z, `DATA_VERSION` 10).
 
 ## Problem
 
@@ -38,6 +38,20 @@ parcel, but only one parcel at a time.
 
 ## Done when
 
-- `validation.json` reports the reset count and the gap before and after the change.
+- `validation.json` reports the reset count (`reasons`); the gap before and after is under Result.
 - No house flagged by a reason code is used as a comp.
 - `tools/test.sh` and `tools/check_build.py site/data <DATA_VERSION>` both pass.
+
+## Result
+
+The portal's land reason codes for all 104,036 recent houses (23 unknown to it), on the 2026 roll.
+Recent houses' $/sq ft over their neighbours' median, by code: "T" (86,359) 1.03, "P" (7,003)
+0.81, "3" (6,393) 0.43, "6" (278) 0.96; the rest under 100 houses each. `NON_MARKET_REASONS` is
+{"3", "P"}: 13,409 houses, of which the ratio test had caught 3,849.
+
+| LA | Before | After |
+|---|---|---|
+| Gap | $9.50B | $9.89B |
+| Comps | 96,825 | 87,200 |
+| Dropped by the ratio test | 4,107 | 299 |
+| Premium (new / old) | 7.51 / 1.25 | 7.70 / 1.25 |

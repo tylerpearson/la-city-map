@@ -12,6 +12,7 @@ from unittest.mock import patch
 from tests import _path  # noqa: F401
 from counties.la import adapter
 from counties.la import fetch
+from counties.la import reasons
 
 
 def roll_page(first, n, exceeded):
@@ -140,6 +141,26 @@ class AdapterRefuses(TempStore):
             with self.assertRaises(SystemExit) as err:
                 adapter.Inputs(self.path)
         self.assertIn("fetch.py --county la", str(err.exception))
+
+
+class ReasonCodes(TempStore):
+    def test_a_portal_on_another_roll_stops(self):
+        body = json.dumps({"Parcel": {"AIN": "1", "CurrentRoll_BaseYear": "2027",
+                                      "CurrentRoll_LandReasonCode": "T"}}).encode()
+        with self.assertRaises(SystemExit):
+            reasons.parse(body)
+
+    def test_an_unfinished_fetch_stops_the_stage(self):
+        reasons.ensure_table(self.db)
+        with self.assertRaises(SystemExit):
+            reasons.load(self.db)
+        self.db.execute("INSERT INTO reasons VALUES ('1', 'P', 'P', 2025)")
+        with self.assertRaises(SystemExit):
+            reasons.verify(self.db, ["1", "2"])
+        with self.assertRaises(SystemExit):
+            reasons.load(self.db)
+        reasons.verify(self.db, ["1"])
+        self.assertEqual(reasons.load(self.db), {"1": "P"})
 
 
 class CheckRateAreas(unittest.TestCase):

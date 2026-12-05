@@ -102,8 +102,9 @@ twice in the same order), `areas.at((lon, lat))` → area name or None, `perimet
 
 ### LA adapter (`counties/la/`)
 
-`config.py` (sources, `HOUSE_CODES`, `USE_GROUPS`, `FIRES`, `BUCKETS`, `COUNTY`), `adapter.py`
-(the field mapping), `fetch.py` (targets `roll`, `shapes`, `fires`, `dins`, `areas`), `areas.py`
+`config.py` (sources, `HOUSE_CODES`, `NON_MARKET_REASONS`, `USE_GROUPS`, `FIRES`, `BUCKETS`, `COUNTY`),
+`adapter.py` (the field mapping), `fetch.py` (targets `roll`, `shapes`, `fires`, `dins`, `areas`),
+`reasons.py` (target `reasons`: the Assessor portal's land reason code per recent house), `areas.py`
 (CSA names) and `tra.py` (rates by tax rate area). Mapping:
 
 | Field | LA source |
@@ -114,7 +115,7 @@ twice in the same order), `areas.at((lon, lat))` → area name or None, `perimet
 | `taxable`, `re_exempt`, `hox` | `isTaxableParcel == "Y"`, `Roll_RealEstateExemp` truthy, `Roll_HomeOwnersExemp > 0` |
 | `units`, `beds`, `baths` | `Units`, `Bedrooms`, `Bathrooms` |
 | `yb`, `eff_yb` | `YearBuilt`, `EffectiveYearBuilt` when all digits |
-| `base_year`, `market_reset` | `Roll_LandBaseYear`; always true |
+| `base_year`, `market_reset` | `Roll_LandBaseYear`; false when the portal's land reason code is in `NON_MARKET_REASONS` (a base-value or partial-interest transfer) |
 | `house_no`, `fraction`, `direction`, `street`, `unit` | `SitusHouseNo`, `SitusFraction`, `SitusDirection`, `SitusStreet`, `SitusUnit` (None → "") |
 | `city`, `zip5`, `center` | `SitusCity` in title case without "CA", `SitusZIP5`, `CENTER_LON`/`CENTER_LAT` |
 | `rate` | the `TaxRateArea`'s total rate / 100; a roll with more than `config.UNKNOWN_TRA_MAX` (0) rows whose area is missing from the TRA file, or a TRA row with an unreadable rate, stops the stage (`DEFAULT_TRA` 00004 for rows let through) |
@@ -125,9 +126,12 @@ twice in the same order), `areas.at((lon, lat))` → area name or None, `perimet
 `shapes(ain TEXT PK, oid INT, data BLOB)`, `data` zlib-compressed compact JSON (the `ROLL_FIELDS`
 dict; a GeoJSON geometry in EPSG:4326 with 6 decimals), `progress(source, stripe, hi, last, done)`
 (the fetch's OBJECTID stripes) and `store_meta(key, value)`: `roll_year`, and `verified_<source>` =
-`{service, stored, objectidMax, checked}`, the fetch's count check. `Inputs` refuses a store whose
-stripes are not all done, or that is unchecked or changed since its check. `county_store.py` reads
-it. LA raw files:
+`{service, stored, objectidMax, checked}`, the fetch's count check. `reasons(ain TEXT PK, land, imp,
+land_year)` holds the portal's reason codes for every house with `UseCode` 0100/0101 and a land base
+year from `recent_sale_from` to the roll year (about 104,000; "" when the portal doesn't know the
+AIN), one request each, 4 at a time; `verified_reasons` = `{wanted, stored, unknown, rollYear,
+checked}`. `Inputs` refuses a store whose stripes are not all done, that is unchecked or changed since
+its check, or whose reason codes are unchecked or for another roll. `county_store.py` reads it. LA raw files:
 `data/raw/fire/perimeters-2025.geojson`, `data/raw/fire/dins-2025.geojson`,
 `data/raw/areas/csa.geojson`, `data/raw/tra/x/TRA-2026-2027.csv`, `data/raw/census/`.
 

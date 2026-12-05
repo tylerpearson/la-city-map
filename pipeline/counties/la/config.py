@@ -20,6 +20,17 @@ SHAPE_WHERE = "1=1"
 # Downloaded roll rows and shapes (counties/la/fetch.py).
 STORE = "data/raw/county.sqlite"
 
+# The Assessor portal's land reason codes (counties/la/reasons.py) for a base year no sale at market
+# set: an older value carried to this house, or only the share transferred reassessed. These houses
+# are not comps and not new buyers (RollRecord.market_reset); the portal's other codes are.
+# On the 2026 roll, recent houses' $/sq ft over their neighbours' median: "T" (86,359) 1.03,
+# "P" (7,003) 0.81, "3" (6,393) 0.43, "6" (278) 0.96; the ratio test alone dropped 5% of "P"
+# and 55% of "3".
+NON_MARKET_REASONS = {
+    "3": "Propositions 3, 50, 60, 90, 110",  # a base-value transfer
+    "P": "Partial Interest Transfer",
+}
+
 # Single-family houses that can be compared side by side. Other 01xx codes include
 # condos (010C) and variants the Assessor hasn't documented publicly.
 HOUSE_CODES = {"0100", "0101"}
