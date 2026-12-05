@@ -1,4 +1,4 @@
-// The Prop 13 Gap on Cloudflare at prop13.typearson.dev. Deploy with tools/deploy.sh.
+// The Tax Next Door: The Prop 13 Gap on Cloudflare at prop13.typearson.dev. Deploy with tools/deploy.sh.
 // site/ (code, blocks, search, tracts) is served as static assets. The PMTiles archives are read
 // by byte range, which static assets cannot serve, so archive paths run the Worker
 // (worker/index.js) first and come from the R2 bucket prop13-map-data under the same key:

@@ -1,4 +1,4 @@
-# The Prop 13 Gap
+# The Tax Next Door: The Prop 13 Gap
 
 Prop 13 property tax across seven California counties (LA, San Diego, San Bernardino, San Francisco,
 Contra Costa, Sonoma and San Joaquin), house by house:

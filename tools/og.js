@@ -8,15 +8,15 @@ async ({ center, zoom }) => {
     .og {
       position: fixed; inset: 0; z-index: 10; pointer-events: none;
       display: flex; flex-direction: column; justify-content: center; padding: 0 64px;
-      background: linear-gradient(90deg, var(--surface) 0%, var(--surface) 56%, rgb(252 252 251 / 0) 78%);
+      background: linear-gradient(90deg, var(--surface) 0%, var(--surface) 62%, rgb(252 252 251 / 0) 82%);
     }
-    .og h1 { margin: 0; font: 400 80px/0.98 var(--serif); letter-spacing: -0.025em; color: var(--ink); }
+    .og h1 { margin: 0; font: 400 72px/1.02 var(--serif); letter-spacing: -0.025em; color: var(--ink); }
     .og .ramp { display: flex; width: 300px; height: 14px; margin-top: 36px; border-radius: 2px; overflow: hidden; }
     .og .ramp i { flex: 1; }`;
   const ramp = ["#dfa03a", "#dc7b3b", "#c95148", "#a2355f", "#6f286c", "#3a1f5c"]; // site/js/scales.js RAMP
   document.head.insertAdjacentHTML("beforeend", `<style>${css}</style>`);
   document.body.insertAdjacentHTML("beforeend",
-    `<div class="og"><h1>The Prop 13 Gap</h1><div class="ramp">${ramp.map((c) => `<i style="background:${c}"></i>`).join("")}</div></div>`);
+    `<div class="og"><h1>The Tax Next Door:<br>The Prop 13 Gap</h1><div class="ramp">${ramp.map((c) => `<i style="background:${c}"></i>`).join("")}</div></div>`);
 
   // The page keeps its map private: catch the instance on its next repaint, which the
   // layout change above (the rail gone, the map wider) brings about.
