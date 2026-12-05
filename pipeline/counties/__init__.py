@@ -3,7 +3,7 @@ COUNTY (counties.base.County). get() imports an adapter only when asked for it, 
 half-built adapter can't break another county's build."""
 import importlib
 
-REGISTRY = ("la", "sf")
+REGISTRY = ("la", "sd", "sf")
 
 
 def get(county_id):

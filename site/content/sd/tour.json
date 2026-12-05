@@ -1,0 +1,14 @@
+{
+  "stops": [
+    { "block": "moraga-ave-4100-odd-92117",
+      "line": "Four houses of the same size on this block pay tax bills that differ more than tenfold." },
+    { "block": "jackson-dr-6100-even-91942",
+      "line": "Houses of nearly the same size on this block pay tax bills more than ten times apart." },
+    { "block": "beaumont-ave-5600-odd-92037",
+      "line": "A long-held house on this block pays a small fraction of what a smaller house bought recently pays." },
+    { "block": "date-st-300-odd-91911",
+      "line": "A house half the size of the largest ones here pays more tax than any of them." },
+    { "block": "avenida-amorosa-3500-even-92029",
+      "line": "Three houses of identical size on this block pay tax bills ranging from modest to very large." }
+  ]
+}

@@ -21,8 +21,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import net
+import xlsx
 
-from . import config, xlsx
+from . import config
 
 ROOT = Path(__file__).resolve().parents[3]
 PAGE = 50_000

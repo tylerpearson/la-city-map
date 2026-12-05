@@ -4,11 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Method · Same Street, Different Bill</title>
-  <meta name="description" content="How the map computes each parcel's tax, a new buyer's tax and the tax break from the 2026 rolls of LA County and San Francisco." />
+  <meta name="description" content="How the map computes each parcel's tax, a new buyer's tax and the tax break from the 2026 rolls of LA County, San Diego County and San Francisco." />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="Same Street, Different Bill" />
   <meta property="og:title" content="Method · Same Street, Different Bill" />
-  <meta property="og:description" content="How the map computes each parcel's tax, a new buyer's tax and the tax break from the 2026 rolls of LA County and San Francisco." />
+  <meta property="og:description" content="How the map computes each parcel's tax, a new buyer's tax and the tax break from the 2026 rolls of LA County, San Diego County and San Francisco." />
   <meta property="og:url" content="https://prop13.typearson.dev/method" />
   <meta property="og:image" content="https://prop13.typearson.dev/og.jpg" />
   <meta property="og:image:width" content="1200" />
@@ -31,24 +31,30 @@
   <h2>Area</h2>
   <p>All of Los Angeles County: every parcel on the Assessor's 2026 roll, about 2.4 million, across the 88 cities and the unincorporated county. Addresses show the mailing city the roll gives, which can differ from the city the parcel is in.</p>
   <p>In San Francisco, every parcel on the Assessor-Recorder's 2026–27 secured roll, about 212,000. Condo units share their building's lot, so the map draws about 154,000 lots and puts the units of one lot together. ZIP codes come from the city's address database.</p>
+  <p>In San Diego County, every parcel on SanGIS's public parcel layer as of December 1, 2026, about 1.09 million: the Assessor's 2026 roll for 2026–27, plus changes the Assessor has processed since January, mostly 2026 sales. Condo units share their building's lot, so the map draws about 748,000 lots. Addresses and ZIP codes come from the same layer.</p>
 
   <h2>Zoomed out</h2>
   <p>Below street level the map shows squares instead of parcels: about 2 km across for the whole county, halving with each zoom step down to about 60 m, and parcels from neighborhood zoom on. Each square takes the median of the parcels inside it: the tax break over single-family houses and tax per square foot over parcels with a building. For year tax set, a square shows the share of its non-exempt parcels whose tax was set before 1990, since a median year flattens every square into the 1990s and 2000s. For share of a new buyer's tax, a square shows the median share over its houses with an estimate, on its own color steps, since the medians bunch around 50%. Every measure leaves out burned lots (see Burned lots).</p>
-  <p>In San Francisco, a square shows the share of its non-exempt parcels whose tax was set in 2007 or earlier (see Year tax set), on its own color steps: about half of the city's parcels are in that group, so the county's steps would color nearly every square the same.</p>
+  <p>In San Francisco, a square shows the share of its non-exempt parcels whose tax was set in 2007 or earlier (see Year tax set), on its own color steps: about half of the city's parcels are in that group, so LA's steps would color nearly every square the same.</p>
+  <p>In San Diego County, a square shows the share of its non-exempt parcels whose tax was set in 2000 or earlier (see Year tax set), on its own color steps: on LA's, most squares would fall in the lightest or darkest color.</p>
 
   <h2>Tax on value</h2>
   <p>Net taxable value from the LA County Assessor's 2026 roll, times the 2026–27 rate for the parcel's tax rate area from the Auditor-Controller: the 1% Prop 13 levy plus voter-approved debt, which varies by area (1.185825% for most of the City of Los Angeles). It is not the whole bill: flat charges such as sewer, lighting and parcel taxes add a few hundred dollars or more.</p>
   <p>In San Francisco, net taxable value from the Assessor-Recorder's 2026–27 secured roll, times the city's one rate for 2026–27, 1.18162182%, set by the Board of Supervisors in Resolution No. 524-26. It applies to every parcel in the city.</p>
+  <p>In San Diego County, taxable value is land plus improvements, less the $7,000 homeowner's exemption on homes the layer marks owner-occupied, times the combined rate of the parcel's tax rate area from the Auditor and Controller's 2025–26 rate book, the newest published. So 2026–27 values are taxed at 2025–26 rates. Exemptions other than the homeowner's are not on the layer: a partly exempt parcel is taxed at its full value. Fixed charges and Mello-Roos taxes are not included, so real bills run higher.</p>
 
   <h2>Year tax set</h2>
-  <p>The year the value the tax is based on was set: the assessment base year for the land, when the parcel was last reassessed at market value. It is not always the year the current owner bought. Prop 13 reset every property to its 1975 value, so 1975 means 1975 or earlier. Base years can also pass to heirs or move with some owners to a new home.</p>
+  <p>The year the value the tax is based on was set: the assessment base year for the land, when the parcel was last reassessed at market value. It is not always the year the current owner bought. Prop 13 reset every property to its 1975 value, so 1975 means 1975 or earlier. Base years can also pass to heirs or move with some owners to a new home. A few properties are valued below their Prop 13 value: historic houses under a Mills Act contract and farmland under a Williamson Act contract are valued by the rent or crops they could bring in, so their tax can be far lower than their year implies.</p>
   <p>In San Francisco, the roll doesn't list base years, so the map estimates them, and every year after 2007 reads "about". The city has published its secured roll for every year since 2007. Under Prop 13 a parcel's land value rises each year by at most the inflation factor the State Board of Equalization sets (2% or less). When it rises by more than that, the parcel was reassessed: its base year is the year of a recorded sale near that roll, or, with no such sale, the year before the roll. A parcel number that first appears after 2007, such as a new condo unit, is dated the same way from its first roll. A drop below that path under Prop 8, and its return later, is not a reassessment. A parcel that was never reassessed after 2007 reads "2007 or earlier": about half of the city's parcels, and 62% of its houses.</p>
   <p>Of the 86,853 parcels with a recorded sale from 2007 to 2024, the estimate gives the year of the latest sale for 93.5% (94.0% of houses), and 2.1% still read "2007 or earlier". Those sales feed the estimate, so this checks the rule's consistency, not its accuracy. With their dates hidden, the land values alone give the exact year for 57.8% of these parcels and a year within one for 70.2%. Parcels with no recorded sale have nothing to check against.</p>
+  <p>In San Diego County, the parcel layer doesn't list base years either, and it has no history of past rolls, so every year reads "about" and the estimate is rougher. The one date the layer carries is the parcel's latest recorded ownership document. A sale sets the value at a round price, and each year since has raised it by that year's inflation factor, so for documents from 2008 on the map checks whether the value is a round price from the document's year. A deed counts as the sale that set the tax when its value passes that check and is broadly in line with what houses nearby sold for that year, or when the value sits well up with that year's nearby sales; another document, such as a quitclaim, counts only when its value passes the check and sits up with that year's sales. Otherwise the year comes from how the value compares with what houses sold for in each year, which is rough. A house whose latest document is from 2000 or earlier reads "2000 or earlier": 32% of houses.</p>
+  <p>40% of houses are dated by a document. Where the price check can tell, about 96% of the deeds dated this way were real sales (91% for 2008–12 deeds, 99% for 2024–25). The other 60% are dated from their value alone: tested on houses whose sale year is known, that gives the exact year about one time in six and a year within three a little over half the time. At most about half of the years the map shows for San Diego County are exactly right.</p>
 
   <h2>New buyer's tax</h2>
   <p>What the house would be taxed if it sold today: square footage times the median assessed value per square foot of the 15 nearest houses reassessed since 2024, less the house's own exemptions such as the homeowner's $7,000, taxed at the house's own rate. It's a rough guide, not an appraisal: it doesn't adjust for condition or lot, so a single house can be off by a lot even when the area total holds up. The site rounds it to the nearest $100.</p>
   <p>A house whose tax was set in 2024 or later is taxed at about a new buyer's level, so its new buyer's tax is its tax on value, unless its assessed value per square foot is under a quarter of the median of the 15 nearest such houses. A base year that low was most likely not set by a sale at market, so the house is left out of the sales and estimated like any other house. A house with fewer than 15 such houses nearby is not tested.</p>
   <p>In San Francisco, a base year since 2024 counts as a sale at market only when a reassessment set it and one owner of record holds the whole parcel: 3,136 houses, 3,113 after the test above. The roll gives a sale date for 1,277 of them; the other 1,859 are dated from the reassessment alone, and the check against recorded sales under Year tax set reaches only 2024.</p>
+  <p>In San Diego County, a base year since 2024 counts as a sale at market only when the house's value is a round sale price from that year carried forward by the inflation factors, the mark of a real sale rather than a transfer into a trust or within a family: 21,852 houses, none of which fail the test above.</p>
 
   <h2>Taxable value and estimated worth</h2>
   <p>Taxable value is the value on the roll that the rate is applied to: the assessed value after exemptions such as the homeowner's $7,000, so taxable value times the rate is the tax on value. Under Prop 13 it starts at the value when the tax was set and rises at most 2% a year, unless a market drop lowers it. Estimated worth is the value behind the new buyer's tax: the house's square footage times the median assessed value per square foot of the 15 nearest houses reassessed since 2024, or, for a house whose tax was set by such a sale, its own assessed value. It knows size and location, not views, condition, lot or remodels: on houses sold since 2024 it lands within 20% about 6 times in 10, less often in the hills and for very large houses, and it can come in below a house's taxable value. The site rounds it and shows none for houses with no estimate.</p>
@@ -68,10 +74,12 @@
   <h2>Tax break</h2>
   <p>A house's new buyer's tax minus its tax on value. The county total adds it up over every single-family house with an estimate, and it is net: houses that pay more than their estimate count against it. There is no estimate for apartments or commercial parcels.</p>
   <p>In San Francisco, the city total adds up the same way over its houses: $993 million a year, against $1.17 billion they pay.</p>
+  <p>In San Diego County, the county total adds up the same way over its houses: $4.21 billion a year, against $4.36 billion they pay.</p>
 
   <h2>Share of a new buyer's tax</h2>
   <p>A house's tax on value divided by its new buyer's tax. 100% means it pays about what a new buyer would; a house whose tax was set in 2024 or later at market is at 100%. Above 100% means it pays more than its estimate. Houses with no estimate (see No estimate) have none. Across the county the typical house pays 50% of what a new buyer would; in the poorest fifth of neighborhoods by median household income it pays 44%, in the richest 54%.</p>
   <p>In San Francisco, the typical house pays 44%; in the poorest fifth of the city's neighborhoods it pays 41%, in the richest 52%.</p>
+  <p>In San Diego County, the typical house pays 49%; in the poorest fifth of the county's neighborhoods it pays 45%, in the richest 50%.</p>
 
   <h2>N×</h2>
   <p>The number between a block's two receipts. The receipts are the houses with the lowest and highest tax per square foot on that side of the block, and N× is how many times more the second pays per square foot. Comparing per square foot keeps a big house from being set against a small one on size alone. Each receipt works from the house's taxable value times its rate to its tax on value, then divides by its size, so the figure can be checked. Houses whose size on record is left out (see No estimate) are not compared.</p>
@@ -79,11 +87,13 @@
   <h2>Tax set since 2024</h2>
   <p>On a block, the median tax per square foot of houses whose tax was set by a sale at market in 2024 or later, beside the median of houses whose tax was set before 1990. Base years from 2024 on that were not set by a sale at market (see New buyer's tax) are left out. It shows only on blocks with at least three of each, so no one sale sets it. Across the county: $7.45 against $1.27 per square foot, 5.9 times as much.</p>
   <p>In San Francisco, the second group is houses whose tax was set in 2007 or earlier. Across the city: $13.08 against $3.30 per square foot, 4.0 times as much.</p>
+  <p>In San Diego County, the second group is houses whose tax was set in 2000 or earlier. Across the county: $7.10 against $1.82 per square foot, 3.9 times as much.</p>
 
   <h2>Homeowner's exemption</h2>
   <p>Yes means the 2026 roll gives the house California's homeowner's exemption. An owner can claim it on the home they live in. It takes $7,000 off the assessed value, which saves about $70 to $85 a year.</p>
   <p>Because it saves so little and takes a form, many owners who live in their homes never file, and recent buyers often haven't yet: 75% of houses whose tax was set in 1975 have it, against 6% of those set in 2025. So "No" means no exemption claimed, not that no owner lives there. Prop 13 applies either way.</p>
   <p>In San Francisco, the exemption comes from the 2026–27 roll's exemption type.</p>
+  <p>In San Diego County, the parcel layer marks owner-occupied homes but not which exemption each one claims, so the map gives each the homeowner's exemption. About 22,800 of them are disabled veterans' homes, whose much larger exemption isn't shown, so their tax here runs about $2,000 too high.</p>
 
   <h2>3D height</h2>
   <p>In 3D, each parcel's height is its tax per square foot of building, capped at the area's 98th percentile so a few outliers don't flatten the rest. Turning 3D on switches the color to the tax break, so height and color show different things. On the open block, a faint outline shows each house's height at a new buyer's tax.</p>
@@ -91,24 +101,29 @@
   <h2>Which houses are compared</h2>
   <p>Single-family houses only (Assessor use codes 0100 and 0101), on one side of one hundred-block, in address order. Condos and exempt properties are left out of the block view; burned lots show in their block but are not compared; other lots without a building are left out.</p>
   <p>In San Francisco, a house is a single-family dwelling in the Assessor-Recorder's 2025 property class that the 2026 roll lists as a single-family residence, not part of a condo, co-op, tenancy in common or town house, and not a price-restricted (below-market-rate) home: about 94,400 houses.</p>
+  <p>In San Diego County, a house is a parcel the layer codes as a single-family residence (generic, standard, gated, detached planned development, on a shared water system or with farm buildings), not one with a second unit, attached, or age-restricted, and not a unit of a condo plan: about 541,800 houses.</p>
 
   <h2>Houses, apartments, commercial</h2>
   <p>Houses are the single-family parcels above. Apartments are the Assessor's residential-income use type, commercial its commercial and industrial type. Exempt parcels are left out. Tax per square foot uses each parcel's main building area.</p>
   <p>In San Francisco, apartments are multi-family residences, tenancies in common and residential mixed-use buildings (flats over stores), and commercial is retail, office, industrial, commercial mixed-use, hotel and parking property.</p>
+  <p>In San Diego County, apartments are the layer's multi-family residential uses and commercial its commercial and industrial uses.</p>
 
 
   <h2>Where the money would go</h2>
   <p>The part of the county's tax break that comes from the 1% Prop 13 levy (voter-approved debt rates left out), split the way the LA County Auditor-Controller allocated the 1% levy county-wide in 2025–26. Each tax rate area splits it differently, so this is a county-wide approximation, never a figure for one place.</p>
   <p>In San Francisco, the split follows the 1% levy's rates by agency in Resolution No. 524-26. The City's share there includes the part the state shifts to schools (ERAF), which the resolution doesn't size; the map counts it under schools at the amount Ordinance No. 217-19 gave for 2019–20. The tax increment paid to the successor of the city's redevelopment agency is not broken out; it stays in the City's share.</p>
+  <p>In San Diego County, the split is the Auditor and Controller's county-wide allocation of the 1% levy in its 2025–26 rate book. The cities' and the county's shares include what they receive in lieu of the vehicle license fee.</p>
 
   <h2>Neighborhoods</h2>
   <p>Census tracts from the American Community Survey 2020–2024 five-year estimates: renters as a share of occupied homes (table B25003), owners who moved in before 1990 as a share of owner-occupied homes (B25038), owner householders 65 and over as a share of owner-occupied homes (B25007), and median household income (B19013). "Break per house by neighborhood" groups tracts with at least 20 houses into five equal-size groups and shows each group's median break per house. A tract is gray when its margin of error is too wide to trust (coefficient of variation above 30%) or it has fewer than 50 households. Tract figures describe an area, never a particular house.</p>
   <p>In San Francisco, the same measures for the city's tracts, grouped within the city.</p>
+  <p>In San Diego County, the same measures for the county's tracts, grouped within the county.</p>
 
 
   <h2>Sources</h2>
   <p>LA County Assessor parcel data and parcel boundaries (County of Los Angeles eGIS). Tax rates: LA County Auditor-Controller, TRA rates 2026–27. U.S. Census Bureau, American Community Survey 2020–2024, via Census Reporter; tract boundaries from TIGERweb. Fire perimeters: CAL FIRE FRAP, California Fire Perimeters (Eaton and Palisades, 2025). Damage inspections: CAL FIRE DINS, Eaton and Palisades 2025. Neighborhood and area names: LA County Countywide Statistical Areas (County of Los Angeles Registrar-Recorder/County Clerk, via eGIS).</p>
   <p>San Francisco: Assessor-Recorder secured roll 2026–27; DataSF (Public Domain Dedication and License): Assessor Historical Secured Property Tax Rolls 2007–2025, Parcels, Enterprise Addressing System addresses and Analysis Neighborhoods. Rate and levy split: Board of Supervisors Resolution No. 524-26 and Ordinance No. 217-19. Inflation factors: State Board of Equalization, Letter to Assessors No. 2026/002.</p>
+  <p>San Diego County: parcels, assessed values, recorded document dates, land use, tax rate areas, cities and community plan areas derived from SanGIS data (SanGIS PARCELS_ALL, as hosted by SANDAG; used under the SanGIS end user agreement). Tax rates and levy split: San Diego County Auditor and Controller, Tax Rate Book 2025–26. Inflation factors: State Board of Equalization. Checks: the Assessor's 2026 roll release.</p>
   <p>Basemap © OpenStreetMap contributors, OpenFreeMap. Owner names are not used.</p>
 </body>
 </html>

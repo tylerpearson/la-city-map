@@ -1,6 +1,6 @@
-// Two regions for the site's tests: LA County as the build describes it (meta.regions[0]'s
-// year and cap fields) and a synthetic San Francisco with the contract's SF years, joined with
-// the real site/content/regions.json the way the site joins them.
+// Three regions for the site's tests: LA County as the build describes it (meta.regions[0]'s
+// year and cap fields), and a synthetic San Diego and San Francisco with the contract's years,
+// joined with the real site/content/regions.json the way the site joins them.
 import { readFileSync } from "node:fs";
 import { createRegions } from "../../site/js/regions.js";
 
@@ -13,6 +13,14 @@ const LA = {
     median: [1000, 1500, 2500], count: [10, 20, 30] },
 };
 
+const SD = {
+  id: "sd", name: "San Diego County", rollYear: 2026, fiscalYear: "2026-27", recentSaleFrom: 2024,
+  preYear: 2001, yearFloor: 2000, baseYearEstimated: true, bbox: [-117.5911, 32.5346, -116.082, 33.5047],
+  parcels: 748136, burned: 0, tpsfCap: 9.5,
+  totals: { houses: 541781, gap: 4210840301, gapLevy: 3625543594 },
+  billByYear: { labels: ["≤2000", "2001–07"], ranges: [[0, 2000], [2001, 2007]], median: [2999, 7212], count: [5, 6] },
+};
+
 const SF = {
   id: "sf", name: "San Francisco", rollYear: 2026, fiscalYear: "2026-27", recentSaleFrom: 2024,
   preYear: 2008, yearFloor: 2007, baseYearEstimated: true, bbox: [-122.5149, 37.7081, -122.357, 37.8324],
@@ -21,7 +29,7 @@ const SF = {
   billByYear: { labels: ["≤2007", "2008–11"], ranges: [[0, 2007], [2008, 2011]], median: [3000, 6000], count: [5, 6] },
 };
 
-export const META = { build: { id: "test" }, regions: [LA, SF] };
+export const META = { build: { id: "test" }, regions: [LA, SD, SF] };
 export const LA_ONLY = { build: { id: "test" }, regions: [LA] };
 export const REGIONS_JSON = JSON.parse(readFileSync(new URL("../../site/content/regions.json", import.meta.url)));
 
@@ -30,4 +38,5 @@ export const regions = createRegions(META, REGIONS_JSON, {
   sf: { tour: { stops: [{ block: "b-st-100-even-94110" }] } },
 });
 export const la = regions.byId("la");
+export const sd = regions.byId("sd");
 export const sf = regions.byId("sf");

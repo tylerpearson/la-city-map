@@ -1,8 +1,9 @@
-// The map's regions (LA County, San Francisco). A region joins its data, `meta.regions[i]` from the
-// pipeline (docs/county-architecture.md), with its presentation, `content/regions.json`: `home`
-// (the bounds the switch flies to), `attribution` and `scales` (per-mode break overrides, see
-// scales.js). Its per-region content (`tour`, `revenue`, `fairness`) rides along. Every difference
-// the site draws between regions comes from these fields; no view tests a region's id.
+// The map's regions (LA County, San Diego County, San Francisco). A region joins its data,
+// `meta.regions[i]` from the pipeline (docs/county-architecture.md), with its presentation,
+// `content/regions.json`: `label` (the switch's short name), `home` (the bounds the switch flies
+// to), `attribution` and `scales` (per-mode break overrides, see scales.js). Its per-region content
+// (`tour`, `revenue`, `fairness`) rides along. Every difference the site draws between regions
+// comes from these fields; no view tests a region's id.
 
 // `meta` is data/meta.json, `regionsJson` content/regions.json (null when missing), `perRegion`
 // { [id]: { tour, revenue, fairness } }. Regions come in meta's order and only when meta has them,
@@ -11,7 +12,8 @@ export function createRegions(meta, regionsJson, perRegion = {}) {
   const shown = new Map((regionsJson?.regions ?? []).map((r) => [r.id, r]));
   const list = (meta.regions ?? []).map((data) => {
     const look = shown.get(data.id) ?? {};
-    return { ...data, home: look.home ?? data.bbox, attribution: look.attribution ?? "", scales: look.scales ?? {},
+    return { ...data, label: look.label ?? data.name, home: look.home ?? data.bbox,
+      attribution: look.attribution ?? "", scales: look.scales ?? {},
       tour: null, revenue: null, fairness: null, ...perRegion[data.id] };
   });
   if (!list.length) throw new Error("meta.json lists no regions");

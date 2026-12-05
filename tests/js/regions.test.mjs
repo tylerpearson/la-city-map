@@ -4,7 +4,7 @@ import { createRegions, followRegion, yearLabels } from "../../site/js/regions.j
 import { META, LA_ONLY, REGIONS_JSON, regions, la, sf } from "./region_fixture.mjs";
 
 test("regions come in meta's order, the first being the default", () => {
-  assert.deepEqual(regions.ids, ["la", "sf"]);
+  assert.deepEqual(regions.ids, ["la", "sd", "sf"]);
   assert.equal(regions.default, "la");
   assert.equal(regions.list[0], la);
 });
@@ -16,6 +16,20 @@ test("a region joins its data, its presentation and its content", () => {
   assert.equal(sf.tour.stops.length, 1);
   assert.equal(sf.revenue, null);
   assert.deepEqual(la.scales, {});
+});
+
+test("each region has a short label for the switch", () => {
+  assert.deepEqual(regions.list.map((r) => r.label), ["LA", "San Diego", "SF"]);
+});
+
+test("San Diego's attribution credits SanGIS", () => {
+  assert.match(regions.byId("sd").attribution, /derived from SanGIS data/);
+});
+
+test("the regions' boxes are disjoint, so a point names one region", () => {
+  assert.equal(regions.at([-117.16, 32.72]), "sd");
+  assert.equal(regions.at([-118.24, 34.05]), "la");
+  assert.equal(regions.at([-122.42, 37.77]), "sf");
 });
 
 test("LA's home is the mainland county the page opened on before regions", () => {
@@ -35,8 +49,9 @@ test("a build with one region has only that region, and content for others is ig
 
 test("a region missing from regions.json gets its bbox as home", () => {
   const bare = createRegions(META, null);
-  assert.deepEqual(bare.byId("sf").home, META.regions[1].bbox);
+  assert.deepEqual(bare.byId("sf").home, META.regions[2].bbox);
   assert.equal(bare.byId("sf").attribution, "");
+  assert.equal(bare.byId("sf").label, "San Francisco");
 });
 
 test("at: the region whose box holds a point, exactly", () => {

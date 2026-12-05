@@ -28,3 +28,19 @@ test("the chart tip's shift follows its anchor and stays within 0-1", () => {
   assert.equal(anchorShift(-0.2), 0);
   assert.equal(anchorShift(1.3), 1);
 });
+
+import { coverOf } from "../../site/js/place.js";
+
+const map = { top: 100, bottom: 900 };
+const legend = { top: 100, bottom: 160, height: 60 };
+const panel = { top: 600, bottom: 900, height: 300 };
+
+test("overlays over the map's upper half cover its top, the rest its bottom", () => {
+  assert.deepEqual(coverOf(map, [legend, panel]), { top: 60, bottom: 300 });
+});
+
+test("a hidden, flat or outside overlay covers nothing", () => {
+  assert.deepEqual(coverOf(map, [legend, null]), { top: 60, bottom: 0 });
+  assert.deepEqual(coverOf(map, [{ top: 0, bottom: 0, height: 0 }]), { top: 0, bottom: 0 });
+  assert.deepEqual(coverOf(map, [{ top: 900, bottom: 1000, height: 100 }]), { top: 0, bottom: 0 });
+});

@@ -1,0 +1,16 @@
+{
+  "title": "Who gets San Bernardino County's 1% property tax",
+  "fiscalYear": "2025-26",
+  "shares": [
+    { "key": "schools", "label": "Schools and colleges", "pct": 38 },
+    { "key": "rda", "label": "Redevelopment and financing districts", "pct": 35 },
+    { "key": "special", "label": "Special districts", "pct": 10 },
+    { "key": "county", "label": "San Bernardino County", "pct": 9 },
+    { "key": "cities", "label": "Cities", "pct": 8 }
+  ],
+  "note": "County-wide split of the 1% general levy before the property tax in lieu of vehicle license fees moves money from schools to the county and cities, from the Tax Rate Book's chart 'Base 1% Allocation' (whole percents). County is County Government 8% plus County Library 1%. Each tax rate area splits it differently, so apply it to county-wide totals only.",
+  "source": {
+    "name": "San Bernardino County Auditor-Controller/Treasurer/Tax Collector, Code Area Tax Rates 2025-2026",
+    "url": "https://downloads.ctfassets.net/wrl7z79vuuk1/3jjPtwSNSeRzsObPJySmgq/4d41f949f1bf79c030c00ad06b45fbff/FY2025-26_Tax_Rate_Book_-_Print_Proof_v2_ADS.pdf"
+  }
+}
