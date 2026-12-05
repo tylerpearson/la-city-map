@@ -1,0 +1,12 @@
+{
+ "source": "synthetic",
+ "rows": 4,
+ "pages": [
+  {
+   "file": "oid-0000001.json.gz",
+   "oid_from": 1,
+   "oid_to": 4,
+   "rows": 4
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+{
+  "title": "Who gets Contra Costa's 1% property tax",
+  "fiscalYear": "undated",
+  "levy": 3008000000,
+  "shares": [
+    { "key": "schools", "label": "Schools and colleges", "pct": 48 },
+    { "key": "special", "label": "Special districts", "pct": 20 },
+    { "key": "county", "label": "Contra Costa County", "pct": 13 },
+    { "key": "rda", "label": "Former redevelopment agencies", "pct": 11 },
+    { "key": "cities", "label": "Cities", "pct": 8 }
+  ],
+  "note": "County-wide split of the 1% general levy, rounded to whole percents as the Auditor-Controller's Where Your Taxes Go page charts it (\"approximately\"; the chart names no fiscal year; page as archived 2025-06-25, since contracosta.ca.gov blocks automated reading). Each tax rate area splits it differently, so apply it to county-wide totals only. levy is 1% of the $300.8 billion 2026-27 net roll (Assessor, July 2026), which includes the unsecured roll.",
+  "source": {
+    "name": "Contra Costa County Auditor-Controller, Where Your Taxes Go",
+    "url": "https://www.contracosta.ca.gov/6581/Where-Your-Taxes-Go"
+  }
+}
