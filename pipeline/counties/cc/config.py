@@ -40,6 +40,26 @@ RATES_URL = f"https://web.archive.org/web/20250312003218id_/{RATES_SOURCE}"
 RATES_PDF = f"{RAW}/tra/detail-of-tax-rates-2024-25.pdf"
 RATES_TRAS = 1_112  # areas in the book's "Tax rates by tax rate area" table (its detail confirms 1,100)
 
+# The book brought forward to the roll's fiscal year (tra.revise). Bonds its district schedule shows
+# maturing in 2025-26 come off the areas whose detail carries them: {detail line: schedule name}. A
+# book with another bond maturing before the roll's year stops the stage (tra.matured).
+RATE_DROPS = {
+    "ACALANES BOND 2002": "Acalanes Union 2002",   # 0.0022
+    "CITY OF LAFAYETTE": "Lafayette, City of",     # 0.0040
+}
+# Bonds voters approved in November 2024, after the book, first levied in 2025-26: each goes on the
+# areas whose detail carries its district's newest bond line, at the ballot's estimate (a levied
+# rate depends on what is issued, so these are estimates, not the Auditor's rates). Byron Union's
+# Measure R (55.3% yes) states no rate and is left out.
+RATE_ADDS = (
+    {"name": "Martinez Unified Measure O (2024)", "line": "MTZ USD 2016 BOND", "rate": 0.0384,
+     # "$90 million ... approximately $38.40 per $100,000 of assessed valuation"; 56.1% yes
+     "source": "https://pastresults.contracostavote.gov/contests/view/2089"},
+    {"name": "Pittsburg Unified Measure P (2024)", "line": "PITTSB UNIF BD2018", "rate": 0.0600,
+     # "$140 million ... averaging $60 per $100,000 assessed value"; 71.6% yes
+     "source": "https://pastresults.contracostavote.gov/contests/view/2104"},
+)
+
 # areas: the county's City Limits (19 cities) and the Census Bureau's Census Designated Places
 # (TIGERweb, 1 Jan 2026 vintage) for the unincorporated communities, GeoJSON in EPSG:4326.
 CITIES_URL = "https://gis.cccounty.us/arcgis/rest/services/AUTHORATIVE/BASE_DATA_DCD_ArcPro/MapServer/3"
@@ -101,9 +121,10 @@ COUNTY = CountyConfig(
     # 8, so its public ids (800,000,001 on) can't read as a real parcel number (validate.py "idsAsApns").
     id_base=ID_BASE["cc"],
     buckets=BUCKETS,
-    # LA's and SF's value: a 2024+ base year under a quarter of its comps' median $/sq ft wasn't set
-    # by a sale at market. CC's recent base years are screened before this: only a deed whose value
-    # shows its price, or new construction, is a sale at market (base_year.market_reset).
+    # A 2024+ base year under a quarter of its comps' median $/sq ft wasn't set by a sale at market.
+    # CC's recent base years are screened before this: only a deed whose value shows its price, or
+    # new construction sold with its land, is a sale at market (base_year.market_reset), so the
+    # homeowner's-exemption test (non_market_hox_share) stays off.
     # validate.py writes CC's histogram of the ratio ("nonMarket").
     non_market_share=0.25,
     census=CensusSource(state="06", county="013",

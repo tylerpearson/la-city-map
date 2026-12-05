@@ -92,7 +92,7 @@ def record(pid, row, *, est, rate, center):
         imp=imp,
         net_taxable=max(0, land + imp + personal - sum(a for _, a in exempt)),
         taxable=use_code(row) not in config.NOT_TAXABLE and land + imp + personal > 0,
-        re_exempt=any(code != config.HOX for code, _ in exempt),
+        re_exempt=any(code != config.HOX for code, _ in exempt),  # a fact: net_taxable decides
         hox=any(code == config.HOX for code, _ in exempt),
         units=config.UNITS.get(use_code(row)),
         yb=year_built(row),
@@ -100,6 +100,7 @@ def record(pid, row, *, est, rate, center):
         beds=None,   # the layer has no bedrooms or bathrooms
         baths=None,
         base_year=base_year.base_year(est),
+        imp_base_year=base_year.imp_base_year(est),
         market_reset=base_year.market_reset(est),
         house_no=number(row.get("S_STR_NBR")) or None,
         fraction=fraction if "/" in fraction else "",  # the field mostly holds stray digits
@@ -134,13 +135,16 @@ def deed_of(row):
 
 
 def curves_of(rows, level):
-    """{peer group: market curve} from every deeded house, and every deeded condo
-    (base_year.market_curve): each group's levels are against its own peers, so each has its own."""
+    """{peer group: market curve} from every house, and every condo, deeded before the lien date, by
+    the base year its deed would set (base_year.market_curve): each group's levels are against its
+    own peers, so each has its own."""
     deeds_by = {"house": [], "condo": []}
     for apn, row in rows.items():
         group = peer_group(row)
         if group and level.get(apn):
-            deeds_by[group].append((sources.deed_year(row), level[apn]))
+            deed = deed_of(row)
+            if not deed.after_lien:
+                deeds_by[group].append((deed.year, level[apn]))
     return {group: base_year.market_curve(d) for group, d in deeds_by.items()}
 
 
@@ -169,7 +173,18 @@ def estimate_of(row, level, curves, screens):
     if group is None:
         return base_year.Estimate(None, "none")
     screened = frozenset(y for y, s in screens[group].items() if s["screened"])
-    return base_year.estimate(deed_of(row), level, curves[group], year_built(row), screened)
+    return base_year.estimate(deed_of(row), level, curves[group], year_built(row), screened,
+                              deeds.price_years(assessed(row), config.ROLL_YEAR))
+
+
+def book_rates(path):
+    """({area: rate} from the rate book, brought forward to the roll's year; the changes made)."""
+    rates, lines, districts = tra.load_book(path, config.RATES_TRAS)
+    unnamed = sorted(set(tra.matured(districts, config.FISCAL_YEAR)) - set(config.RATE_DROPS.values()))
+    if unnamed:
+        raise SystemExit(f"{path.name}: bonds maturing before {config.FISCAL_YEAR} that config.RATE_DROPS "
+                         f"doesn't name: {unnamed}")
+    return tra.revise(rates, lines, config.RATE_DROPS, config.RATE_ADDS)
 
 
 def _require(relative, target):
@@ -191,7 +206,7 @@ class Inputs:
     def __init__(self):
         start = time.monotonic()
         snap = _require(f"{config.SNAPSHOT_DIR}/manifest.json", "snapshot").parent
-        rates = tra.load_rates(_require(config.RATES_PDF, "rates"), config.RATES_TRAS)
+        rates, self.rate_changes = book_rates(_require(config.RATES_PDF, "rates"))
         self.areas = areas.Areas.load(_require(config.CITIES_FILE, "areas"), _require(config.CDP_FILE, "areas"))
         parcels = sources.parcels(snap, keep=lambda a: a.get("APN") and use_code(a) is not None)
         log(start, f"snapshot: {len(parcels):,} parcels on the roll")

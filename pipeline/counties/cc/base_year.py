@@ -3,39 +3,61 @@ snapshot of values, so no jump between rolls can be seen as in San Francisco.
 
 Each parcel has one date: its latest recorded deed (C_DED_DT), with no deed type or price. That is
 when the base year was set only when the deed reassessed the parcel, which a sale does and a
-transfer into a trust, between spouses or from parent to child mostly does not. Two things in the
-value tell them apart:
+transfer into a trust, between spouses or from parent to child mostly does not. A deed's year is
+the base year it would set (deeds.base_year: July to December counts toward the next year). Two
+things in the value tell a sale from a transfer:
 
   price  deeds.py: whether the value is a whole-thousand price carried from the deed's date by
-         Prop 13's factors (testable for deeds from July 1994; a sale at an odd price fails it too)
+         Prop 13's factors (testable for deeds from July 1994; a sale at an odd price fails it
+         too), and which earlier years' whole-$5,000 price it shows (deeds.price_years)
   level  a parcel's assessed $/sq ft over the median of its LOCAL_K nearest peers (houses, or condos
          and townhouses) deeded in LEVEL_YEARS. The market curve is the most common level (log
-         mode) of each year's deeds: where a year's sales sit today after Prop 13's 2%/yr
+         mode) of each base year's deeds before the lien date: where a year's sales sit today
+         after Prop 13's 2%/yr
 
 Then, in order:
 
   old      a deed at or before FLOOR on a house built by then: "1975 or earlier"
   none     no level (no size or no value, or too few peers): no base year
   new      a deed no later than the year after the house was built, whose level is at least FIT of
-           its year's curve point: new construction, assessed when finished; max(deed, built)
+           its year's curve point: new construction, assessed when finished; max(deed, built). A
+           lot deeded more than a year before the house went up keeps the deed's year for its
+           land, and the house's year is the improvements' (imp_base_year)
   built    the same deed failing FIT: the year built
   prior    a deed on or after the lien date (1 January of the roll year) whose value doesn't show
-           its price: the roll still holds the previous owner's value, dated by value
+           its price: the roll still holds the previous owner's value, which the next roll is
+           likely to replace. No base year: the house is neither long-held nor recently bought
   decline  a deed passing FIT on a parcel whose value is itself a round figure at least a roll after
            it (deeds.Deed.decline): likely a Prop 8 value, which says nothing of the base year;
            the deed year is shown
+  earlier  a deed passing FIT without its price, whose value shows a whole-$5,000 price in exactly
+           one base year from FIRST_BASE to EARLIER_GAP years before the deed: that sale's year
+           (the later deed was a transfer)
   transfer a deed passing FIT, under MARKET, without its price, in a deed year whose deeds under
            MARKET show their price far less often than those above it (screen): most such deeds
            are transfers, so it is dated by value
   deed     any other deed passing FIT: the deed year ("about" that year on the site)
-  value    a deed failing FIT (or no deed): the year whose curve is nearest the level, before the
-           deed year and no earlier than the house was built
+  price    a deed failing FIT whose value shows its whole-$5,000 price: the deed year (a price
+           match is stronger evidence than the county-wide curve), but no sale at market
+  value    a deed failing FIT (or no deed): dated by value, before the deed year and no earlier
+           than the house was built
+
+Dated by value (transfer, value) means, in order:
+
+  crash    the value shows a whole-$5,000 price in exactly one base year it could have been set
+           in, and that year is in CRASH: a purchase in the 2008-13 trough, when local prices fell
+           well below the county curve's mode and read as a 1970s-80s value. Elsewhere a single
+           match is little better than chance, so it is not used
+  unsure   the curve year nearest the level is before EARLY_END, but a CRASH year's point is
+           within AMBIGUOUS of it as well: the value can't tell a 1990s base from a 2008-13
+           purchase, so no year
+  (src)    else the year whose curve point is nearest the level
 
 Houses and condos each have their own curve and screen (adapter): condos fell further in 2008-12.
 
 A recent base year is a sale at market (market_reset: a comparable sale paying the full new-buyer
-tax) only when the value shows the deed's price, or for new construction at MARKET or more: an
-odd-price sale is left out of the comps rather than let transfers in.
+tax) only when the value shows the deed's price, or for new construction at MARKET or more on land
+deeded with it: an odd-price sale is left out of the comps rather than let transfers in.
 
 The curve is not monotone (the 1990 and 2005 peaks sit where 1999 and 2009-12 do), so a value-fit
 year is coarse. validate.py holds the deed-dated houses out and measures how often the value alone
@@ -49,10 +71,12 @@ from typing import NamedTuple
 from .config import ROLL_YEAR
 
 FLOOR = 1975            # a base year at or before this reads "1975 or earlier" (Prop 13's base)
-LAST = ROLL_YEAR - 1    # the last deed year wholly in the values: deeds after the lien date
-                        # (1 January ROLL_YEAR) mostly still carry the previous owner's value
-                        # (validation.json "afterLien"), so they make no curve point
-LEVEL_YEARS = (2024, 2025)  # the peers' deeds: the last full years, all of them in the values
+LAST = ROLL_YEAR        # the last base year with a curve point: its deeds from July to December
+                        # are in the values; deeds after the lien date (1 January ROLL_YEAR) mostly
+                        # still carry the previous owner's value (validation.json "afterLien"), so
+                        # they make no curve point (adapter.curves_of)
+LEVEL_YEARS = (2024, 2025)  # the peers' deeds, by calendar year: the last two before the lien date,
+                            # all of them in the values
 LOCAL_K = 15            # peers that set a parcel's local level
 MIN_PEERS = 5           # fewer within reach: no level
 CELL = 0.01             # degrees, the neighbor grid
@@ -66,13 +90,22 @@ MARKET = 0.75           # a local level under this is far below the neighborhood
                         # it, or less (validation.json "priceByLevel")
 MIN_SCREEN = 50         # deeds needed on each side of MARKET for a year's screen
 BIN = 0.15              # log half-width of the mode's window
+EARLIER_GAP = 2         # an earlier price at least this many years before the deed (a year or two
+                        # apart is mostly the same sale's rounding)
+CRASH = range(2008, 2014)  # base years whose single whole-$5,000 price matches beat chance several
+                           # times over (validation.json "crashPrice"): fiscal 2007-08 to 2012-13
+EARLY_END = 1999        # a value year before this can be confused with a CRASH year (curve 0.5-0.6)
+AMBIGUOUS = 0.03        # log distance within which a CRASH point is as near the level as the
+                        # nearest one
 
 
 class Estimate(NamedTuple):
-    by: int | None      # None: no level to test the deed with
-    src: str            # old | none | new | built | prior | decline | transfer | deed | value
+    by: int | None      # the land's base year; None: unknown (none, prior, unsure)
+    src: str            # old | none | new | built | prior | decline | earlier | transfer | deed |
+                        # price | value | crash | unsure
     level: float | None = None  # the parcel's local value level, when known
     priced: bool | None = None  # the value shows the deed's price (deeds.priced)
+    imp_by: int | None = None   # the improvements' base year, when later than the land's (new)
 
 
 def log_mode(values):
@@ -143,9 +176,31 @@ def fits(level, year, curve):
     return year in curve and math.log(level) >= curve[year] + math.log(FIT)
 
 
-def estimate(deed, level, curve, built=None, screened=frozenset()):
+def single(years):
+    return years[0] if len(years) == 1 else None
+
+
+def by_value(level, curve, latest, earliest, prices, src):
+    """An Estimate dated by value, `src` ("transfer" or "value") when the curve decides: a single
+    whole-$5,000 price in CRASH from `earliest` (the year built) to `latest` (crash), else the curve
+    year nearest the level, unless a CRASH year is as near (unsure)."""
+    lo = max(earliest, FLOOR) if earliest is not None else FLOOR
+    match = single([y for y in prices if lo <= y <= latest])
+    if match in CRASH:
+        return Estimate(match, "crash", level)
+    year = value_year(level, curve, latest, earliest)
+    if year < EARLY_END and year in curve:
+        lv = math.log(level)
+        crash = [abs(curve[y] - lv) for y in CRASH if y in curve and lo <= y <= latest]
+        if crash and min(crash) <= abs(curve[year] - lv) + AMBIGUOUS:
+            return Estimate(None, "unsure", level)
+    return Estimate(year, src, level)
+
+
+def estimate(deed, level, curve, built=None, screened=frozenset(), prices=()):
     """One parcel's Estimate from its deed (deeds.Deed), its level (None when unknown), its group's
-    curve, its year built and its group's screened deed years."""
+    curve, its year built, its group's screened deed years and the base years whose whole-$5,000
+    price its value shows (deeds.price_years)."""
     year, priced = deed.year, deed.priced
     if year is not None and year <= FLOOR and (built is None or built <= FLOOR):
         return Estimate(FLOOR, "old", level, priced)
@@ -154,32 +209,44 @@ def estimate(deed, level, curve, built=None, screened=frozenset()):
     if year is not None and built is not None and year <= built + 1:
         # new construction: the base is set when the house is finished, not before
         first = min(max(year, built), ROLL_YEAR)
-        if fits(level, min(first, LAST), curve):
-            return Estimate(first, "new", level, priced)
-        return Estimate(min(built, ROLL_YEAR), "built", level, priced)
+        if not fits(level, min(first, LAST), curve):
+            return Estimate(min(built, ROLL_YEAR), "built", level, priced)
+        if year < built - 1:  # the lot's deed set the land's base; the house added its own
+            return Estimate(max(year, FLOOR), "new", level, priced, imp_by=first)
+        return Estimate(first, "new", level, priced)
     if deed.after_lien and not priced:
-        return Estimate(value_year(level, curve, LAST, built), "prior", level, priced)
+        return Estimate(None, "prior", level, priced)
     if year is not None and fits(level, min(year, LAST), curve):
         if deed.decline:
             return Estimate(year, "decline", level, priced)
-        if priced is False and level < MARKET and year in screened:
-            return Estimate(value_year(level, curve, year - 1, built), "transfer", level, priced)
+        if priced is False:
+            earlier = single([y for y in prices if y <= year - EARLIER_GAP])
+            if earlier is not None:
+                return Estimate(earlier, "earlier", level, priced)
+            if level < MARKET and year in screened:
+                return by_value(level, curve, year - 1, built, prices, "transfer")._replace(priced=priced)
         return Estimate(year, "deed", level, priced)
+    if year is not None and year in prices:
+        return Estimate(year, "price", level, priced)
     latest = min(year - 1, LAST) if year is not None else LAST
-    return Estimate(value_year(level, curve, latest, built), "value", level, priced)
+    return by_value(level, curve, latest, built, prices, "value")._replace(priced=priced)
 
 
 def base_year(est):
     return None if est.by is None else max(est.by, FLOOR)
 
 
+def imp_base_year(est):
+    return est.imp_by
+
+
 def market_reset(est):
     """A base year a sale at market set: the value shows the deed's price, or new construction at
-    MARKET of its neighbors or more (builders' prices are seldom whole thousands). The layer
-    doesn't say how much of the parcel a deed conveyed."""
+    MARKET of its neighbors or more, sold with its land (builders' prices are seldom whole
+    thousands). The layer doesn't say how much of the parcel a deed conveyed."""
     if est.src == "deed":
         return est.priced is True
-    return est.src == "new" and est.level >= MARKET
+    return est.src == "new" and est.imp_by is None and est.level >= MARKET
 
 
 class LocalLevel:

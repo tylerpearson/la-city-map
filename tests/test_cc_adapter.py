@@ -18,8 +18,10 @@ DEED = base_year.Estimate(2015, "deed", 1.0)
 SALE = base_year.Estimate(2024, "deed", 1.0, True)
 
 
-def deeds_factor(date):
-    return deeds.factor(date, config.ROLL_YEAR)[1]
+def on_roll(price, date):
+    """A price set on `date` as the roll carries it: factored, and truncated a little each roll."""
+    k, f = deeds.factor(date, config.ROLL_YEAR)
+    return round(price * f - deeds.DRIFT * k)
 
 
 def row(**over):
@@ -111,7 +113,7 @@ class Mapping(unittest.TestCase):
     def test_estimates_only_houses_and_condos_each_on_its_curve(self):
         curves = {"house": {2015: math.log(0.8)}, "condo": {2015: math.log(2.0)}}
         screens = {"house": {}, "condo": {}}
-        sold = row(LAND_VALUE=round(500_000 * deeds_factor((2015, 3, 18))) - 200_000)
+        sold = row(LAND_VALUE=on_roll(500_000, (2015, 3, 18)) - 200_000)
         self.assertEqual(adapter.estimate_of(sold, 0.8, curves, screens), base_year.Estimate(2015, "deed", 0.8, True))
         self.assertEqual(adapter.estimate_of(row(), 0.8, curves, screens).src, "decline")
         self.assertEqual(adapter.estimate_of(row(USE_CODE=29), 0.8, curves, screens).src, "value")
@@ -121,14 +123,24 @@ class Mapping(unittest.TestCase):
         r = rec(est=SALE)
         self.assertTrue(r.market_reset)
 
+    def test_house_on_an_earlier_lot_has_two_base_years(self):
+        r = rec(est=base_year.Estimate(2015, "new", 1.0, imp_by=2024))
+        self.assertEqual((r.base_year, r.imp_base_year, r.market_reset), (2015, 2024, False))
+        self.assertIsNone(rec().imp_base_year)
+
+    def test_curves_leave_out_deeds_after_the_lien_date(self):
+        rows = {f"h{i}": row(C_DED_DT="20260210") for i in range(base_year.MIN_SALES)}
+        self.assertEqual(adapter.curves_of(rows, {apn: 0.8 for apn in rows})["house"], {})
+
     def test_deed_is_read_against_the_value(self):
         # 2015-03-18: fiscal 2014-15, so the factors of roll years 2016-17 .. 2026-27
         price = 500_000
-        value = round(price * deeds_factor((2015, 3, 18)))
+        value = on_roll(price, (2015, 3, 18))
         d = adapter.deed_of(row(LAND_VALUE=value - 200_000, IMP_VAL=200_000))
         self.assertEqual((d.year, d.priced, d.decline, d.after_lien), (2015, True, False, False))
         self.assertTrue(adapter.deed_of(row()).decline)  # 500,000 even, a decade after the deed
         self.assertTrue(adapter.deed_of(row(C_DED_DT="20260210")).after_lien)
+        self.assertEqual(adapter.deed_of(row(C_DED_DT="20150918")).year, 2016)  # July on: the next year
 
     def test_screens_use_priced_deeds_that_pass(self):
         rows = {f"h{i}": row(C_DED_DT="20230510", LAND_VALUE=300_001 + i) for i in range(base_year.MIN_SCREEN)}
@@ -226,6 +238,36 @@ class RateBook(unittest.TestCase):
             tra.load_rates(self.write([TABLE, bad]))
         with self.assertRaises(SystemExit):
             tra.load_rates(self.write([TABLE, DETAIL]), expected=5)
+
+    def test_detail_lines_and_schedule(self):
+        lines = [(60, 680, "01001"), (110, 680, "1.0505"), (180, 680, "COUNTYWIDE TAX"), (300, 680, "1.0000"),
+                 (60, 666, "CITY OF EXAMPLE"), (110, 666, "0.0040"), (60, 652, "BART"), (110, 652, "0.0465"),
+                 (60, 600, "01006"), (110, 600, "1.1180"), (180, 600, "COUNTYWIDE TAX"),
+                 (60, 586, "BART"), (110, 586, "0.1180")]
+        sched = [(60, 700, "District"), (200, 700, "2024/25 Tax Rate"), (300, 700, "Maturity"),
+                 (60, 680, "Example, City of"), (200, 680, "0.0040"), (300, 680, "2025-26"),
+                 (60, 666, "Old Bond"), (200, 666, "0.0000"), (300, 666, "2024-25"),
+                 (60, 652, "BART 2016"), (200, 652, "0.0101"), (300, 652, "TBD")]
+        pages = list(pdftext.pages(pdf([sched, lines])))
+        got = tra.area_lines(pages)
+        self.assertEqual(got, {"01001": {"CITY OF EXAMPLE": 0.004, "BART": 0.0465}, "01006": {"BART": 0.118}})
+        districts = tra.schedule(pages)
+        self.assertEqual(len(districts), 3)
+        self.assertEqual(tra.matured(districts, "2026-27"), ["Example, City of"])  # a zero rate levies nothing
+        self.assertEqual(tra.matured(districts, "2025-26"), [])
+
+    def test_revise_drops_matured_and_adds_new_bonds(self):
+        rates = {"01001": 0.010505, "01006": 0.01118}
+        lines = {"01001": {"CITY OF EXAMPLE": 0.004}, "01006": {"EX USD 2016": 0.05}}
+        adds = [{"name": "Ex Measure Z", "line": "EX USD 2016", "rate": 0.06, "source": "https://example.org"}]
+        got, report = tra.revise(rates, lines, {"CITY OF EXAMPLE": "Example, City of"}, adds)
+        self.assertEqual(got, {"01001": 0.010465, "01006": 0.01178})
+        self.assertEqual(report["Example, City of"]["areas"], 1)
+        self.assertEqual(report["Ex Measure Z"]["areas"], 1)
+
+    def test_config_names_every_bond_the_book_shows_maturing(self):
+        self.assertLessEqual(set(config.RATE_DROPS.values()), {"Acalanes Union 2002", "Lafayette, City of"})
+        self.assertTrue(all(a["source"].startswith("https://") for a in config.RATE_ADDS))
 
     def test_unlisted_area_takes_its_neighbors_rate(self):
         rates = {"07001": 0.011114, "07002": 0.010992}

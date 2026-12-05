@@ -19,7 +19,7 @@ class Config(unittest.TestCase):
         self.assertEqual(COUNTY.year_floor, by.FLOOR)
         self.assertEqual(BUCKETS[0][2], by.FLOOR)
         self.assertTrue(COUNTY.base_year_estimated)
-        self.assertEqual(COUNTY.roll_year, by.LAST + 1)
+        self.assertEqual(COUNTY.roll_year, by.LAST)
 
 
 class Curve(unittest.TestCase):
@@ -64,13 +64,49 @@ class Estimate(unittest.TestCase):
         self.assertEqual(est, by.Estimate(2020, "decline", 0.9, False))
         self.assertFalse(by.market_reset(est))
 
-    def test_deed_after_the_lien_date_without_its_price_is_the_previous_owners(self):
-        est = by.estimate(Deed(by.LAST + 1, priced=False, after_lien=True), 0.96, CURVE)
-        self.assertEqual(est, by.Estimate(2020, "prior", 0.96, False))
+    def test_deed_after_the_lien_date_without_its_price_has_no_year(self):
+        # the roll still holds the previous owner's value, which the next roll likely replaces
+        est = by.estimate(Deed(by.LAST, priced=False, after_lien=True), 0.96, CURVE, prices=(2020,))
+        self.assertEqual(est, by.Estimate(None, "prior", 0.96, False))
+        self.assertIsNone(by.base_year(est))
         self.assertFalse(by.market_reset(est))
         est = by.estimate(Deed(by.LAST + 1, priced=True, after_lien=True), 1.1, {**CURVE, by.LAST: math.log(1.1)})
         self.assertEqual((est.by, est.src), (by.LAST + 1, "deed"))
         self.assertTrue(by.market_reset(est))
+
+    def test_unpriced_deed_showing_one_earlier_price_is_that_sale(self):
+        est = by.estimate(Deed(2020, priced=False), 0.9, CURVE, prices=(2006,))
+        self.assertEqual(est, by.Estimate(2006, "earlier", 0.9, False))
+        self.assertFalse(by.market_reset(est))
+        # before the transfer screen, at any level
+        self.assertEqual(by.estimate(Deed(2024, priced=False), 0.7, CURVE, screened={2024}, prices=(2011,)).src, "earlier")
+        # several, or none at least EARLIER_GAP before the deed: still the deed
+        self.assertEqual(by.estimate(Deed(2020, priced=False), 0.9, CURVE, prices=(2006, 2012)).src, "deed")
+        self.assertEqual(by.estimate(Deed(2020, priced=False), 0.9, CURVE, prices=(2019,)).src, "deed")
+        # a priced deed or one that can't be priced is not searched
+        self.assertEqual(by.estimate(Deed(2020, priced=True), 0.9, CURVE, prices=(2006,)).src, "deed")
+        self.assertEqual(by.estimate(Deed(2020), 0.9, CURVE, prices=(2006,)).src, "deed")
+
+    def test_deed_failing_fit_with_its_whole_price_is_its_year_but_no_sale(self):
+        est = by.estimate(Deed(2024, priced=True), 0.40, CURVE, prices=(2024,))
+        self.assertEqual(est, by.Estimate(2024, "price", 0.40, True))
+        self.assertFalse(by.market_reset(est))
+
+    def test_value_showing_one_crash_era_price_is_dated_there(self):
+        est = by.estimate(Deed(2024), 0.30, CURVE, prices=(2011,))
+        self.assertEqual(est, by.Estimate(2011, "crash", 0.30))
+        self.assertEqual(by.estimate(Deed(None), 0.30, CURVE, prices=(2011,)).src, "crash")
+        # outside the trough, or with a second match, or before the house: the curve
+        self.assertEqual(by.estimate(Deed(2024), 0.30, CURVE, prices=(2001,)), by.Estimate(1985, "value", 0.30))
+        self.assertEqual(by.estimate(Deed(2024), 0.30, CURVE, prices=(2001, 2011)).src, "value")
+        self.assertEqual(by.estimate(Deed(2024), 0.30, CURVE, built=2015, prices=(2011,)).src, "value")
+
+    def test_level_as_near_a_crash_year_as_an_early_one_has_no_year(self):
+        est = by.estimate(Deed(None), 0.56, CURVE)  # 1990 (0.57) and 2011 (0.55) alike
+        self.assertEqual(est, by.Estimate(None, "unsure", 0.56))
+        self.assertIsNone(by.base_year(est))
+        self.assertEqual(by.estimate(Deed(None), 0.56, CURVE, built=1995).by, 2011)  # no early year to confuse
+        self.assertEqual(by.estimate(Deed(2000), 0.56, CURVE).by, 1990)  # no crash year before the deed
 
     def test_fit_is_a_floor_not_a_window(self):
         self.assertEqual(by.estimate(Deed(2011), 2.0, CURVE).src, "deed")  # a remodel or a big lot: still its sale
@@ -100,8 +136,12 @@ class Estimate(unittest.TestCase):
         self.assertFalse(by.market_reset(est))
         self.assertEqual(by.estimate(Deed(2021), 0.30, CURVE, built=2020).by, 2020)  # the year after: still new
 
-    def test_deed_before_the_year_built_shows_the_year_built(self):
-        self.assertEqual(by.estimate(Deed(2015), 1.11, CURVE, built=2024), by.Estimate(2024, "new", 1.11))
+    def test_lot_deeded_before_the_house_keeps_its_year_for_the_land(self):
+        est = by.estimate(Deed(2015), 1.11, CURVE, built=2024)
+        self.assertEqual(est, by.Estimate(2015, "new", 1.11, imp_by=2024))
+        self.assertEqual(by.imp_base_year(est), 2024)
+        self.assertFalse(by.market_reset(est))  # the land's value is no 2024 price
+        self.assertEqual(by.estimate(Deed(1968), 1.11, CURVE, built=2024), by.Estimate(by.FLOOR, "new", 1.11, imp_by=2024))
         self.assertEqual(by.estimate(Deed(2015), 0.30, CURVE, built=2024), by.Estimate(2024, "built", 0.30))
         self.assertEqual(by.estimate(Deed(1968), 0.30, CURVE, built=1990).by, 1990)  # land deeded before 1975
 

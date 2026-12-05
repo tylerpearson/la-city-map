@@ -4,9 +4,14 @@ The book lists each area in the "Tax rates by tax rate area" table (area, rate p
 and again as the first line of its detail, beside COUNTYWIDE TAX. load_rates reads the table and
 refuses a book whose detail disagrees with it (the 2024-25 book's detail stops at 98089; the table
 runs to 98102). Rates are percent of taxable value (1.0505 is 1.0505%): the 1% countywide tax plus
-voter-approved debt. An area the book doesn't list takes its neighbors' rate (nearest_rates). The land-only "CC WTR LEVY LAND" special rate (0.0019% in most areas) is
-outside the area's rate in the book, and fixed charges and assessments are on the bill only; neither
-is included.
+voter-approved debt. An area the book doesn't list takes its neighbors' rate (nearest_rates). The
+land-only "CC WTR LEVY LAND" special rate (0.0019% in most areas) is outside the area's rate in the
+book, and fixed charges and assessments are on the bill only; neither is included.
+
+A book older than the roll's fiscal year is brought forward by revise: a bond its district schedule
+shows maturing before that year comes off each area whose detail carries it (matured() refuses a
+book with such a bond that the county's config doesn't name), and a bond approved after the book
+goes on each area whose detail carries its district's lines.
 """
 import re
 from collections import Counter
@@ -43,9 +48,68 @@ def detail_rates(pages):
     return out
 
 
+def schedule(pages):
+    """[(district, rate, maturity)] from the book's district schedule ("District", "2024/25 Tax Rate",
+    "Maturity"): rate in percent, maturity a fiscal year ("2025-26") or "TBD"."""
+    out = []
+    for page in pages:
+        if not page or page[0][:1] != ["District"] or "Maturity" not in page[0]:
+            continue
+        for line in page[1:]:
+            if len(line) == 3 and RATE.fullmatch(line[1]):
+                out.append((line[0], float(line[1]), line[2]))
+    return out
+
+
+def area_lines(pages):
+    """{area: {detail line: rate in percent}}: each area's detail, from its COUNTYWIDE TAX line to
+    the next area's (a page break doesn't end it). A line's first rate is its own; a group's total
+    line ("MARTINEZ UNIFIED") is kept too, but no line is both."""
+    out, current = {}, None
+    for page in pages:
+        for line in page:
+            if len(line) >= 3 and AREA.fullmatch(line[0]) and RATE.fullmatch(line[1]) and line[2] == "COUNTYWIDE TAX":
+                current = out.setdefault(line[0], {})
+            elif current is not None and len(line) >= 2 and not AREA.fullmatch(line[0]) and RATE.fullmatch(line[1]):
+                current[line[0]] = float(line[1])
+    return out
+
+
+def matured(districts, fiscal_year):
+    """District bonds with a rate that the schedule shows maturing before `fiscal_year` ("2026-27"):
+    the book levies them, the roll's year doesn't."""
+    first = int(fiscal_year[:4])
+    return sorted(name for name, rate, maturity in districts
+                  if rate > 0 and maturity[:4].isdigit() and int(maturity[:4]) < first)
+
+
+def revise(rates, lines, drops, adds):
+    """(rates, report): `rates` ({area: fraction}) less each `drops` line ({detail line: district})
+    where an area's `lines` carry it, plus each of `adds` ([{"line", "rate" (percent), ...}]) on the
+    areas whose lines carry its "line". report: per change, the areas it touched."""
+    out, report = dict(rates), {}
+    for line, district in drops.items():
+        hit = [a for a in out if line in lines.get(a, {})]
+        for a in hit:
+            out[a] = round(out[a] - lines[a][line] / 100, 8)
+        report[district] = {"change": "matured", "line": line, "areas": len(hit)}
+    for add in adds:
+        hit = [a for a in out if add["line"] in lines.get(a, {})]
+        for a in hit:
+            out[a] = round(out[a] + add["rate"] / 100, 8)
+        report[add["name"]] = {"change": "added", "ratePct": add["rate"], "areas": len(hit),
+                               "source": add["source"]}
+    return out, report
+
+
 def load_rates(path, expected=None):
     """{five-digit area: rate as a fraction} from the book's PDF; SystemExit when the table and the
     detail pages disagree, or the table doesn't hold `expected` areas."""
+    return load_book(path, expected)[0]
+
+
+def load_book(path, expected=None):
+    """(rates as load_rates gives them, area_lines, schedule) from the book's PDF."""
     pages = list(pdftext.pages(path.read_bytes()))
     table, detail = table_rates(pages), detail_rates(pages)
     diff = sorted(area for area, rate in detail.items() if table.get(area) != rate)
@@ -54,7 +118,7 @@ def load_rates(path, expected=None):
                          f" table, {len(detail):,} in the detail; e.g. {diff[:5]})")
     if expected is not None and len(table) != expected:
         raise SystemExit(f"{path.name}: {len(table):,} tax rate areas, expected {expected:,}")
-    return {area: round(rate / 100, 8) for area, rate in table.items()}
+    return {area: round(rate / 100, 8) for area, rate in table.items()}, area_lines(pages), schedule(pages)
 
 
 def nearest_rates(rates, area_of, centers, kx, k=NEAR_K):

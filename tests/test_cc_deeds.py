@@ -7,6 +7,20 @@ import boe
 from counties.cc import deeds
 
 
+def on_roll(price, date):
+    """A price set on `date` as the 2026 roll carries it: factored, and truncated a little each roll."""
+    k, f = deeds.factor(date, 2026)
+    return round(price * f - deeds.DRIFT * k)
+
+
+class BaseYear(unittest.TestCase):
+    def test_july_to_december_counts_toward_the_next_year(self):
+        self.assertEqual(deeds.base_year((2025, 6, 30)), 2025)
+        self.assertEqual(deeds.base_year((2025, 7, 1)), 2026)
+        self.assertEqual(deeds.deed((2025, 10, 1), 905_000, 2026).year, 2026)
+        self.assertEqual(deeds.deed((2025, 3, 1), 905_000, 2026).year, 2025)
+
+
 class Factor(unittest.TestCase):
     def test_sale_carries_the_factors_from_two_rolls_after_its_fiscal_year(self):
         self.assertEqual(deeds.factor((2025, 8, 1), 2026), (0, 1))
@@ -27,15 +41,32 @@ class Factor(unittest.TestCase):
 
 class Priced(unittest.TestCase):
     def test_factored_whole_thousand_is_priced(self):
-        f = deeds.factor((2023, 5, 1), 2026)[1]
-        self.assertTrue(deeds.priced(round(812_000 * f), (2023, 5, 1), 2026))
-        self.assertTrue(deeds.priced(round(812_000 * f) + 2, (2023, 5, 1), 2026))  # rounding per roll
-        self.assertFalse(deeds.priced(round(812_000 * f) + 40, (2023, 5, 1), 2026))
+        value = on_roll(812_000, (2023, 5, 1))
+        self.assertTrue(deeds.priced(value, (2023, 5, 1), 2026))
+        self.assertTrue(deeds.priced(value - 4, (2023, 5, 1), 2026))  # truncated a little more
+        self.assertFalse(deeds.priced(value + 40, (2023, 5, 1), 2026))
         self.assertFalse(deeds.priced(812_000, (2023, 5, 1), 2026))
+
+    def test_window_follows_the_truncation_drift(self):
+        date = (2009, 3, 1)  # 17 rolls on: the value sits about $13 under its factored price
+        f = deeds.factor(date, 2026)[1]
+        self.assertTrue(deeds.priced(on_roll(500_000, date), date, 2026))
+        self.assertTrue(deeds.priced(round(500_000 * f - 18), date, 2026))
+        self.assertFalse(deeds.priced(round(500_000 * f), date, 2026))  # above the drift: chance
+        self.assertFalse(deeds.priced(round(500_000 * f - 30), date, 2026))
 
     def test_unfactored_sale_must_be_whole(self):
         self.assertTrue(deeds.priced(905_000, (2025, 10, 1), 2026))
         self.assertFalse(deeds.priced(905_003, (2025, 10, 1), 2026))
+
+
+class PriceYears(unittest.TestCase):
+    def test_years_whose_whole_5000_price_the_value_shows(self):
+        value = on_roll(650_000, (2005, 9, 1))  # base year 2006
+        self.assertIn(2006, deeds.price_years(value, 2026))
+        self.assertNotIn(2006, deeds.price_years(value + 2_500, 2026))
+        self.assertNotIn(2006, deeds.price_years(on_roll(651_000, (2005, 9, 1)), 2026))  # a whole thousand only
+        self.assertEqual(deeds.price_years(0, 2026), ())
 
 
 class Deed(unittest.TestCase):
@@ -53,8 +84,8 @@ class Deed(unittest.TestCase):
         self.assertEqual(deeds.deed(None, 500_000, 2026), deeds.Deed(None))
 
     def test_factors_cover_every_roll_the_test_reaches(self):
-        self.assertLessEqual(set(range(deeds.FIRST_FY + 2, 2027)), set(boe.FACTORS))
-        self.assertLess(abs(boe.growth(deeds.FIRST_FY + 2, 2026) - 1.713), 0.001)
+        self.assertLessEqual(set(range(deeds.FIRST_BASE + 1, 2027)), set(boe.FACTORS))
+        self.assertLess(abs(boe.growth(deeds.FIRST_BASE + 1, 2026) - 1.713), 0.001)
 
 
 if __name__ == "__main__":

@@ -18,9 +18,16 @@ The base year has no ground truth in Contra Costa, so the estimate is checked th
   price          the price test itself (deeds.py): the factor table against the same shifted a year
                  ("priceTest"), how often passing deeds show their price by era and level
                  ("priceByLevel"), the screen per deed year, and deeds after the lien date;
+  earlierPrice   unpriced deeds passing FIT whose value shows a single earlier whole-$5,000 price
+                 (src "earlier"), against the same with the value moved $2,500 (chance), by deed
+                 year and level;
+  crashPrice     the same for the houses dated by value, in the 2008-13 trough and outside it;
   acs            owner-occupied homes with a homeowner's exemption and a base year before 1990,
                  against the ACS share of owners who moved in 1989 or earlier, county-wide and by
                  tract (a move-in year is not a base year: a check of scale, not of each house).
+
+Years are base years in the roll-year convention (a deed from July to December counts toward the
+next year), as the site shows them.
 Exit 1 when a target is missed (the report still lists every figure).
 """
 import argparse
@@ -59,9 +66,16 @@ TARGETS = {
     "areaPct": 98.0,            # parcels inside a city or a Census place, minimum
     "acsPre1990Points": 5.0,    # homeowner-exempt homes based before 1990 vs ACS owners moved in
                                 # before 1990, percentage points apart, maximum
+    "acsTractsOver10Pct": 10.0,  # tracts whose pre-1990 share runs 10+ points over ACS's, maximum
+    "earlierPrecisionPct": 75.0,  # "earlier" matches not explained by chance, minimum
+    "crashPrecisionPct": 75.0,    # "crash" matches not explained by chance, minimum
 }
 GAPS = (2, 5, 10, 15, 20, 25, 30)
-DEED_SOURCES = ("deed", "new", "decline", "built", "old")  # the shown year is the deed's or the house's
+DEED_SOURCES = ("deed", "new", "decline", "built", "old", "price")  # the shown year is the deed's or the house's
+PRICE_SOURCES = ("earlier", "crash")  # an earlier sale's price in the value
+VALUE_SOURCES = ("value", "transfer")  # the market curve
+NO_YEAR_SOURCES = ("prior", "unsure", "none")
+CHANCE_SHIFT = 2500  # dollars: a value moved half a WHOLE step shows a price only by chance
 
 
 def half(pid):
@@ -91,12 +105,12 @@ def held_out(inputs, houses):
     train = {apn: row for apn, row in rows.items() if half(apn) == 0}
     curve = adapter.curves_of(train, level)["house"]
     test = [r for r in houses if half(r.pid) == 1 and inputs.estimates[r.pid].src == "deed"
-            and base_year.FLOOR < sources.deed_year(rows[r.pid]) <= base_year.LAST]
+            and not (d := adapter.deed_of(rows[r.pid])).after_lien and base_year.FLOOR < d.year <= base_year.LAST]
     diffs, priced_diffs, bucket_same = [], [], 0
     by_decade, by_level = {}, {}
     later = {g: Counter() for g in GAPS}
     for r in test:
-        year, lv = sources.deed_year(rows[r.pid]), level[r.pid]
+        year, lv = adapter.deed_of(rows[r.pid]).year, level[r.pid]
         guess = base_year.value_year(lv, curve, base_year.LAST, adapter.year_built(rows[r.pid]))
         diffs.append(abs(guess - year))
         if inputs.estimates[r.pid].priced:
@@ -110,7 +124,7 @@ def held_out(inputs, houses):
                 later[g]["accepted"] += base_year.estimate(deeds.Deed(year + g), lv, curve).src == "deed"
     # weighted to the houses dated by value: each level bin's within-5 share, by how many of them
     fitted = Counter(level_bin(e.level) for r in houses
-                     if (e := inputs.estimates[r.pid]).src in ("value", "transfer", "prior"))
+                     if (e := inputs.estimates[r.pid]).src in VALUE_SOURCES)
     weighted = {key: 0.0 for key in ("exactPct", "within2Pct", "within5Pct")}
     covered = sum(n for b, n in fitted.items() if b in by_level)
     for b, n in fitted.items():
@@ -209,21 +223,119 @@ def recent_levels(inputs, houses):
 def gap_range(records, estimates, cfg):
     """The house totals (summaries.gap_totals) with the published comps, and with every 2024+ deed
     passing FIT at MARKET or more taken as a sale, priced or not (the rule before the price test,
-    which lets in transfers: a lower bound on the gap). Recomputed here the way stage.py does it,
-    so the first matches region.json's totals."""
-    def totals(reset):
+    which lets in transfers: a lower bound on the gap), and with the houses deeded after the lien
+    date left out. Recomputed here the way stage.py does it, so the first matches region.json's
+    totals."""
+    def totals(reset, keep=lambda p: True):
         houses = [parcel_records.from_record(dataclasses.replace(r, market_reset=reset(r)), cfg)
                   for r in records if parcel_records.is_comparable_house(r)]
         market = parcel_records.MarketEstimator(houses, cfg)
         for p in houses:
             market.apply(p)
-        t = summaries.gap_totals(houses)
-        return {"comps": market.count, "gap": t["gap"], "marketValue": t["marketValue"], "atMarket": t["atMarket"]}
+        t = summaries.gap_totals([p for p in houses if keep(p)])
+        return {"comps": market.count, "houses": t["houses"], "gap": t["gap"], "marketValue": t["marketValue"],
+                "atMarket": t["atMarket"], "paid": t["paid"]}
 
     def unpriced_too(r):
         e = estimates[r.pid]
         return base_year.market_reset(e) or (e.src == "deed" and e.level >= base_year.MARKET)
-    return {"published": totals(lambda r: r.market_reset), "unpricedDeedsToo": totals(unpriced_too)}
+    return {"published": totals(lambda r: r.market_reset), "unpricedDeedsToo": totals(unpriced_too),
+            # houses deeded after the lien date whose value is still the previous owner's left out:
+            # a lower bound, since some of those deeds are transfers whose gap is real
+            "withoutAfterLien": totals(lambda r: r.market_reset, lambda p: estimates[p.pid].src != "prior")}
+
+
+def price_drift(houses, rows):
+    """Per rolls since the sale: how far deed-dated values sit from their factored whole-thousand
+    price (deeds.DRIFT), as the median and 10th-90th percentile of the signed offset of those
+    within $40 of one."""
+    offs = {}
+    for r in houses:
+        date = sources.deed_date(rows[r.pid])
+        kf = date and deeds.factor(date, CFG.roll_year)
+        if not kf:
+            continue
+        x = (r.land + r.imp) / kf[1]
+        off = x - round(x / deeds.ROUND) * deeds.ROUND
+        if abs(off) <= 40:
+            offs.setdefault(kf[0], []).append(off)
+    out = {}
+    for k, v in sorted(offs.items()):
+        q = statistics.quantiles(v, n=10) if len(v) > 10 else None
+        out[str(k)] = {"n": len(v), "median": round(statistics.median(v), 1),
+                       "p10": q and round(q[0], 1), "p90": q and round(q[-1], 1),
+                       "window": [round(-(deeds.DRIFT * k + deeds.SLACK), 2),
+                                  round(min(-deeds.DRIFT * k + deeds.SLACK, 1), 2)]}
+    return out
+
+
+def single(years):
+    return years[0] if len(years) == 1 else None
+
+
+def precision(hits, chance):
+    return None if not hits else round(100 * max(0, hits - chance) / hits, 1)
+
+
+def earlier_price(inputs, houses):
+    """Unpriced deeds that pass FIT (not a decline or after the lien date): how many show a single
+    earlier whole-$5,000 price (the "earlier" rule) against the value moved CHANCE_SHIFT, overall,
+    by deed year and by level band; and among the houses still shown at the deed year, how many
+    show a single earlier whole-thousand price within 12 years, against chance (it should be near
+    chance once the rule has run)."""
+    roll = CFG.roll_year
+    total, by_year, by_level, rest = Counter(), {}, {}, Counter()
+    for r in houses:
+        e, d = inputs.estimates[r.pid], adapter.deed_of(inputs.rows[r.pid])
+        group = adapter.peer_group(inputs.rows[r.pid])
+        if (d.year is None or d.priced is not False or d.decline or d.after_lien or e.level is None
+                or e.src in ("new", "built", "old")
+                or not base_year.fits(e.level, min(d.year, base_year.LAST), inputs.curves[group])):
+            continue
+        value = r.land + r.imp
+        hit = single([y for y in deeds.price_years(value, roll) if y <= d.year - base_year.EARLIER_GAP]) is not None
+        chance = single([y for y in deeds.price_years(value + CHANCE_SHIFT, roll)
+                         if y <= d.year - base_year.EARLIER_GAP]) is not None
+        band = next((b for b in reversed(LEVEL_BANDS) if e.level >= b), 0)
+        for c in (total, by_year.setdefault(d.year // 5 * 5, Counter()), by_level.setdefault(band, Counter())):
+            c["n"] += 1
+            c["hits"] += hit
+            c["chance"] += chance
+        if e.src == "deed":
+            window = range(max(deeds.FIRST_BASE, d.year - 12), d.year - base_year.EARLIER_GAP + 1)
+            rest["n"] += 1
+            rest["hits"] += single([y for y in window if deeds.shows_price(value, y, roll)]) is not None
+            rest["chance"] += single([y for y in window if deeds.shows_price(value + 500, y, roll)]) is not None
+
+    def stats(c):
+        return {"n": c["n"], "hits": c["hits"], "chance": c["chance"], "precisionPct": precision(c["hits"], c["chance"])}
+    return {**stats(total), "byDeedYear": {f"{y}-{y + 4}": stats(c) for y, c in sorted(by_year.items())},
+            "byLevel": [{"from": b, **stats(c)} for b, c in sorted(by_level.items())],
+            "stillDeedThousand": {**stats(rest), "hitPct": pct(rest["hits"], rest["n"]),
+                                  "chancePct": pct(rest["chance"], rest["n"])}}
+
+
+def crash_price(inputs, houses):
+    """The houses the curve would date (value, transfer, crash, unsure): how many show a single
+    whole-$5,000 price in a base year they could have been set in, in base_year.CRASH and outside
+    it, against the value moved CHANCE_SHIFT; and how many of the curve's years before 1999 the
+    ambiguity rule withholds."""
+    roll, c = CFG.roll_year, Counter()
+    for r in houses:
+        e = inputs.estimates[r.pid]
+        if e.src not in VALUE_SOURCES + ("crash", "unsure"):
+            continue
+        d, built = adapter.deed_of(inputs.rows[r.pid]), adapter.year_built(inputs.rows[r.pid])
+        latest = min(d.year - 1, base_year.LAST) if d.year is not None else base_year.LAST
+        lo = max(built or base_year.FLOOR, base_year.FLOOR)
+        for key, value in (("hits", r.land + r.imp), ("chance", r.land + r.imp + CHANCE_SHIFT)):
+            m = single([y for y in deeds.price_years(value, roll) if lo <= y <= latest])
+            c[key + ("Crash" if m in base_year.CRASH else "Other")] += m is not None
+        c["n"] += 1
+    return {"n": c["n"], "crash": {"hits": c["hitsCrash"], "chance": c["chanceCrash"],
+                                   "precisionPct": precision(c["hitsCrash"], c["chanceCrash"])},
+            "otherYears": {"hits": c["hitsOther"], "chance": c["chanceOther"],
+                           "precisionPct": precision(c["hitsOther"], c["chanceOther"])}}
 
 
 def ids_as_apns(count, apns):
@@ -242,7 +354,7 @@ def fit_by_year(inputs, houses):
     value shows the deed's price."""
     out = {}
     for r in houses:
-        year = sources.deed_year(inputs.rows[r.pid])
+        year = adapter.deed_of(inputs.rows[r.pid]).year
         est = inputs.estimates[r.pid]
         if year is None or year <= base_year.FLOOR or est.src in ("none", "old"):
             continue
@@ -251,6 +363,8 @@ def fit_by_year(inputs, houses):
         c[est.src] += 1
         c["priced"] += bool(est.priced)
     return {str(y): {"n": c["n"], "valuePct": pct(c["value"], c["n"]), "transferPct": pct(c["transfer"], c["n"]),
+                     "earlierPct": pct(c["earlier"], c["n"]), "crashPct": pct(c["crash"], c["n"]),
+                     "unsurePct": pct(c["unsure"], c["n"]), "pricePct": pct(c["price"], c["n"]),
                      "priorPct": pct(c["prior"], c["n"]), "builtPct": pct(c["built"], c["n"]),
                      "declinePct": pct(c["decline"], c["n"]), "pricedPct": pct(c["priced"], c["n"])}
             for y, c in sorted(out.items())}
@@ -279,25 +393,31 @@ def acs_check(records, rows):
     index = shapes.RegionIndex([shapes.Region(f["properties"]["geoid"], f["geometry"]) for f in tracts])
     props = {f["properties"]["geoid"]: f["properties"] for f in tracts}
     homes = [r for r in records if r.hox and r.base_year is not None and r.use_group in ("sfr", "condo")]
+    held = {r.pid: parcel_records.held_year(r) for r in homes}
+    deed_year = {r.pid: adapter.deed_of(rows[r.pid]).year for r in homes}
     per = {}
     for r in homes:
         geoid = index.find(r.center) if r.center else None
         if geoid:
             c = per.setdefault(geoid, Counter())
             c["n"] += 1
-            c["pre"] += r.base_year < CFG.pre_year
+            c["pre"] += held[r.pid] < CFG.pre_year
     pairs = [(100 * c["pre"] / c["n"], props[g]["prePct"]) for g, c in per.items()
              if c["n"] >= 50 and props[g]["preOk"] and props[g]["prePct"] is not None]
-    deed_pre = sum((sources.deed_year(rows[r.pid]) or 9999) < CFG.pre_year for r in homes)
+    over = [a - b for a, b in pairs]
+    deed_pre = sum((deed_year[r.pid] or 9999) < CFG.pre_year for r in homes)
     return {"acsOwnersMovedInBefore1990Pct": pct(moved, owners),
             "acsMovedIn": {f"{lo}-{hi}": pct(total[col], owners) for col, lo, hi in MOVED_IN},
-            "hoxBaseYear": periods(r.base_year for r in homes),
-            "hoxDeedYear": periods(sources.deed_year(rows[r.pid]) for r in homes),
-            "hoxHomesBasePre1990Pct": pct(sum(r.base_year < CFG.pre_year for r in homes), len(homes)),
+            "hoxBaseYear": periods(held.values()),
+            "hoxDeedYear": periods(deed_year.values()),
+            "hoxHomesBasePre1990Pct": pct(sum(y < CFG.pre_year for y in held.values()), len(homes)),
             "hoxHomesDeedPre1990Pct": pct(deed_pre, len(homes)),  # the latest deed's year, untested
             "hoxHomes": len(homes), "tracts": len(pairs),
             "tractCorrelation": round(statistics.correlation(*zip(*pairs)), 3) if len(pairs) > 2 else None,
-            "tractMeanDiff": round(statistics.fmean(a - b for a, b in pairs), 1) if pairs else None}
+            "tractMeanDiff": round(statistics.fmean(over), 1) if pairs else None,
+            "tractsOver10": sum(d > 10 for d in over), "tractsOver20": sum(d > 20 for d in over),
+            "tractsUnder10": sum(d < -10 for d in over),
+            "tractsOver10Pct": pct(sum(d > 10 for d in over), len(over))}
 
 
 SCAN_SHAPE = CFG.pid_shape
@@ -319,9 +439,8 @@ def main(argv=None):
     houses = [r for r in records if parcel_records.is_comparable_house(r)]
     est = inputs.estimates
     house_src = Counter(est[r.pid].src for r in houses)
-    by_bucket = Counter(bucket(r.base_year) for r in houses if r.base_year is not None)
-    deed_bucket = Counter(bucket(sources.deed_year(inputs.rows[r.pid])) for r in houses
-                          if sources.deed_year(inputs.rows[r.pid]))
+    by_bucket = Counter(bucket(parcel_records.held_year(r)) for r in houses if r.base_year is not None)
+    deed_bucket = Counter(bucket(d.year) for r in houses if (d := adapter.deed_of(inputs.rows[r.pid])).year)
     checks_by = held_out(inputs, houses)
 
     tiles = list(read_ndjson(OUT / "parcels.ndjson"))
@@ -350,7 +469,19 @@ def main(argv=None):
         "baseYear": {
             "curves": {g: {str(y): round(math.exp(v), 3) for y, v in c.items()} for g, c in inputs.curves.items()},
             "houseSources": dict(house_src.most_common()),
+            "convention": "base years by roll year: a deed from July to December counts toward the next year",
             "deedSharePct": pct(sum(house_src[k] for k in DEED_SOURCES), len(houses)),
+            "priceDatedSharePct": pct(sum(house_src[k] for k in PRICE_SOURCES), len(houses)),
+            "noYearSharePct": pct(sum(house_src[k] for k in NO_YEAR_SOURCES), len(houses)),
+            "noYear": {k: house_src[k] for k in NO_YEAR_SOURCES},
+            "aboveRollYear": sum(r.base_year is not None and r.base_year > CFG.roll_year for r in houses),
+            "newOnEarlierLot": sum(est[r.pid].imp_by is not None for r in houses),
+            # comps whose deed came after the lien date: the layer already shows their price, a
+            # value the 2026-27 regular roll doesn't hold
+            "compsAfterLien": sum(r.market_reset and adapter.deed_of(inputs.rows[r.pid]).after_lien for r in houses),
+            "earlierPrice": earlier_price(inputs, houses),
+            "crashPrice": crash_price(inputs, houses),
+            "priceDrift": price_drift(houses, inputs.rows),
             "pricedDeedSharePct": pct(sum(est[r.pid].src in ("deed", "new") and bool(est[r.pid].priced)
                                           for r in houses), len(houses)),
             "screens": {g: {str(y): v for y, v in sc.items()} for g, sc in inputs.screens.items()},
@@ -362,15 +493,17 @@ def main(argv=None):
             "builtBeforeBase": sum(r.base_year is not None and r.yb is not None and r.base_year < r.yb - 1
                                    and r.yb > CFG.year_floor + 1 for r in houses),
             "recentLevels": recent_levels(inputs, houses),
-            "valueSharePct": pct(sum(house_src[k] for k in ("value", "transfer", "prior")), len(houses)),
-            "houseBuckets": {k: pct(by_bucket[k], len(houses)) for k, _, _ in CFG.buckets},
+            "valueSharePct": pct(sum(house_src[k] for k in VALUE_SOURCES), len(houses)),
+            "houseBuckets": {k: pct(by_bucket[k], sum(by_bucket.values())) for k, _, _ in CFG.buckets},
+            "houseBucketsOf": "houses with a year",
             "deedYearBuckets": {k: pct(deed_bucket[k], len(houses)) for k, _, _ in CFG.buckets},
             "byDeedYear": fit_by_year(inputs, houses),
             **checks_by,
             "acs": acs_check(records, inputs.rows),
         },
         "nonMarket": non_market_ratios(records, CFG),
-        "rates": {"fiscalYear": config.RATES_FISCAL_YEAR, "source": config.RATES_SOURCE,
+        "rates": {"fiscalYear": config.RATES_FISCAL_YEAR, "rollFiscalYear": CFG.fiscal_year,
+                  "source": config.RATES_SOURCE, "revisions": inputs.rate_changes,
                   "fallbackMethod": "an area the book doesn't list takes the most common rate among the "
                                     f"{tra.NEAR_K} nearest listed-area parcels of each of its parcels",
                   "fallbackParcels": sum(f["parcels"] for f in inputs.rate_fallbacks.values()),
@@ -396,9 +529,19 @@ def main(argv=None):
         },
         "cells": {str(z): n for z, n in sorted(cells.items())},
         "premium": region["premium"],
+        "exemptions": {
+            "partlyExemptHouses": sum(r.re_exempt for r in houses),  # taxed on what is left
+            "fullyExempt": sum(parcel_records.exempt_state(r) is parcel_records.EXEMPT for r in records),
+            "mayBeExempt": sum(parcel_records.exempt_state(r) == parcel_records.MAY_BE_EXEMPT for r in records)},
         "gapRange": gap_range(records, est, CFG),
         "idsAsApns": ids_as_apns(with_shape, set(inputs.rows)),
     }
+    gaps = report["gapRange"]
+    # houses deeded after the lien date whose value is still the previous owner's (src "prior"):
+    # shown with no base year, their gap counted (some of the deeds are transfers)
+    report["afterLienHouses"] = {"houses": house_src["prior"],
+                                 "gap": gaps["published"]["gap"] - gaps["withoutAfterLien"]["gap"],
+                                 "gapPct": round(100 * (1 - gaps["withoutAfterLien"]["gap"] / gaps["published"]["gap"]), 1)}
     report["pidScan"] = pid_scan(OUT, ROOT, inputs.rows.keys(), args.seed, spellings, SCAN_SHAPE)
 
     checks = {
@@ -408,6 +551,9 @@ def main(argv=None):
         "areaPct": pct(with_shape - report["parcels"]["outsideAreas"], with_shape) >= TARGETS["areaPct"],
         "acsPre1990": abs(report["baseYear"]["acs"]["hoxHomesBasePre1990Pct"]
                           - report["baseYear"]["acs"]["acsOwnersMovedInBefore1990Pct"]) <= TARGETS["acsPre1990Points"],
+        "acsTractsOver10": report["baseYear"]["acs"]["tractsOver10Pct"] <= TARGETS["acsTractsOver10Pct"],
+        "earlierPrecision": (report["baseYear"]["earlierPrice"]["precisionPct"] or 0) >= TARGETS["earlierPrecisionPct"],
+        "crashPrecision": (report["baseYear"]["crashPrice"]["crash"]["precisionPct"] or 0) >= TARGETS["crashPrecisionPct"],
         "pidScanClean": not report["pidScan"]["hits"],
         "idsAreNoApns": report["idsAsApns"] == 0,
         "gapRecomputed": abs(report["gapRange"]["published"]["gap"] - region["totals"]["gap"]) <= 0.005 * region["totals"]["gap"],
