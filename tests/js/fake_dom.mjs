@@ -1,5 +1,5 @@
 // The least DOM that site/js/dom.js's h() needs, for testing what a renderer builds without a
-// browser: elements with attributes, children and text.
+// browser: elements with attributes, children and text, and listeners a test can fire (dispatch).
 class Node {
   constructor() { this.childNodes = []; }
   append(...nodes) { this.childNodes.push(...nodes); }
@@ -18,7 +18,8 @@ class Element extends Node {
   removeAttribute(k) { delete this.attributes[k]; }
   replaceChildren(...nodes) { this.childNodes = nodes; }
   contains(node) { return node === this || this.childNodes.some((c) => c.contains?.(node)); }
-  addEventListener() {}
+  addEventListener(type, listener) { (this.listeners ??= {})[type] = [...(this.listeners[type] ?? []), listener]; }
+  dispatch(type) { (this.listeners?.[type] ?? []).forEach((listener) => listener({ type, target: this })); }
 }
 
 globalThis.Node = Node;

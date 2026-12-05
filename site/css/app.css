@@ -142,10 +142,15 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
   font: 500 12px var(--sans); color: var(--ink-2); cursor: pointer; white-space: nowrap;
 }
 .seg button[aria-selected="true"], .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
-/* Equal segments while every label fits on one line; a label that can't fit claims its width, and
-   the row wraps rather than overflow. */
-.seg.region { margin: 0; flex-wrap: wrap; }
-.seg.region button { flex: 1 1 0; min-width: max-content; height: 32px; padding: 0 10px; font-size: 13px; }
+/* The region switch: one compact select for any number of regions, sized to its longest label. */
+.region {
+  align-self: flex-start; max-width: 100%; height: 36px; padding: 0 34px 0 12px; margin: 0;
+  border: 0; border-radius: 8px; appearance: none; cursor: pointer;
+  font: 500 14px var(--sans); color: var(--ink); background: var(--wash)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2357534c' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
+}
+.region:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
 .scale {
   display: grid; grid-template-columns: 240px 132px; align-items: center; column-gap: 12px;
   font-size: 11px; color: var(--ink-2); white-space: nowrap;
@@ -307,7 +312,7 @@ body { font: 14px/1.4 var(--sans); color: var(--ink); background: var(--surface)
   .rail-head h1 { font-size: 24px; }
   .tour { min-height: 44px; scroll-margin-top: 16px; }
   .tour-start, .tour-bar { height: 44px; }
-  .seg.region button { height: 40px; }
+  .region { height: 44px; font-size: 16px; } /* 16px: iOS zooms into a smaller field */
   .tour-step { width: 44px; height: 44px; }
   .tour-stop { padding-right: 0; }
   .stage { height: auto; display: flex; flex-direction: column; }
