@@ -4,6 +4,7 @@ import math
 import unittest
 
 from tests import _path  # noqa: F401
+import boe
 from counties.sd import base_year as by
 from counties.sd.config import COUNTY
 
@@ -38,7 +39,7 @@ def trended(price, year, skip=0):
     """A price paid in `year` as the layer carries it: each lien date's factor, truncated."""
     value = price
     for lien in range(year + 1 + skip, by.ROLL_LIEN + 1):
-        value = math.floor(value * by.FACTORS[lien])
+        value = math.floor(value * boe.FACTORS[lien])
     return value
 
 
@@ -66,7 +67,7 @@ class Priced(unittest.TestCase):
         self.assertFalse(by.priced(0, 2024))
 
     def test_factors_cover_the_chain(self):
-        self.assertEqual(set(range(by.FLOOR + 1, by.ROLL_LIEN + 1)), set(by.FACTORS))
+        self.assertLessEqual(set(range(by.FLOOR + 1, by.ROLL_LIEN + 1)), set(boe.FACTORS))
         self.assertEqual(by.chain(2025), [(1, 1.02), (0, 1.0)])
 
 

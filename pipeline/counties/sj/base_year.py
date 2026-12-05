@@ -56,18 +56,8 @@ built or FLOOR. validate.py measures all of this against the two older copies of
 import math
 from typing import NamedTuple
 
-# BOE inflation factors by roll year (roll Y is fiscal year Y-(Y+1)): Letter to Assessors
-# No. 2026/002 (2026-01-13), https://www.boe.ca.gov/proptaxes/pdf/lta26002.pdf. Statewide: the same
-# table as counties/sf/config.INFLATION, which starts in 2008.
-FACTORS = {
-    1976: 1.02, 1977: 1.02, 1978: 1.02, 1979: 1.02, 1980: 1.02, 1981: 1.02, 1982: 1.02, 1983: 1.01,
-    1984: 1.02, 1985: 1.02, 1986: 1.02, 1987: 1.02, 1988: 1.02, 1989: 1.02, 1990: 1.02, 1991: 1.02,
-    1992: 1.02, 1993: 1.02, 1994: 1.02, 1995: 1.0119, 1996: 1.0111, 1997: 1.02, 1998: 1.02,
-    1999: 1.01853, 2000: 1.02, 2001: 1.02, 2002: 1.02, 2003: 1.02, 2004: 1.01867, 2005: 1.02,
-    2006: 1.02, 2007: 1.02, 2008: 1.02, 2009: 1.02, 2010: 0.99763, 2011: 1.00753, 2012: 1.02,
-    2013: 1.02, 2014: 1.00454, 2015: 1.01998, 2016: 1.01525, 2017: 1.02, 2018: 1.02, 2019: 1.02,
-    2020: 1.02, 2021: 1.01036, 2022: 1.02, 2023: 1.02, 2024: 1.02, 2025: 1.02, 2026: 1.02,
-}
+from boe import FACTORS  # the BOE's factors by roll year (roll Y is fiscal year Y-(Y+1))
+
 FIRST = 1975          # Prop 13's base year
 LAST = 2026           # the roll the layer holds
 RULE_FROM = 2018      # from this roll on, a value is floor(the last roll's value x the factor)

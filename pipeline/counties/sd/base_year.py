@@ -7,7 +7,7 @@ which a sale does and a transfer into a trust, between spouses or from parent to
 not, though many such transfers are recorded by grant deed too. Two tests tell a sale:
 
   price  a sale enrolls its price, a round number, and each lien date since has multiplied it by
-         that year's inflation factor (FACTORS) and truncated it to the dollar, so the value is
+         that year's inflation factor (boe.FACTORS) and truncated it to the dollar, so the value is
          the price carried along that chain (priced). Deeds of PRICED_YEARS can be tested; a
          transfer is priced by chance 1-3% of the time (validate.py "priced" chancePct).
   level  a parcel's level is its assessed $/sq ft over the median of its LOCAL_K nearest peers
@@ -40,6 +40,8 @@ import math
 import statistics
 from typing import NamedTuple
 
+import boe
+
 FLOOR = 2000            # a base year at or before this reads "2000 or earlier"
 LAST = 2025             # the last year whose sales the values hold (lien date 1 Jan 2026)
 LEVEL_YEARS = (2024, 2025)
@@ -66,12 +68,9 @@ SOLD_BAR = 0.8
 TRANSFER_FIT = {2008: 0.85, 2020: 0.75, 2024: 0.65}
 PRICE_UNIT = 1000       # a price is a multiple of this
 ROLL_LIEN = LAST + 1    # the lien date of the values
-# Each lien date's inflation factor (State Board of Equalization, R&T Code 51(a)(1)(C)): 2% unless
-# the California CPI rose less. Every factor from 2001 on is confirmed by the layer itself: the
-# ratio between the round-price peaks of consecutive deed years (validate.py "factors").
-FACTORS = {**{y: 1.02 for y in range(FLOOR + 1, ROLL_LIEN + 1)},
-           2004: 1.01867, 2010: 0.99763, 2011: 1.00753, 2014: 1.00454, 2015: 1.01998, 2016: 1.01525,
-           2021: 1.01036}
+# Each lien date's inflation factor is boe.FACTORS. Every factor from 2001 on is confirmed by the
+# layer itself: the ratio between the round-price peaks of consecutive deed years (validate.py
+# "factors").
 # Each lien date truncates the factored land and improvements to the dollar, so a trended price
 # lands below price x factors by STEP_LOSS dollars per factor, give or take SLACK.
 STEP_LOSS = (0.25, 1.25)
@@ -100,9 +99,7 @@ def chain(year):
     the change of ownership can fall either side of a lien date)."""
     out = []
     for first in (year + 1, year + 2):
-        mult = 1.0
-        for lien in range(first, ROLL_LIEN + 1):
-            mult *= FACTORS[lien]
+        mult = boe.growth(first, ROLL_LIEN)
         out.append((max(0, ROLL_LIEN + 1 - first), mult))
     return out
 

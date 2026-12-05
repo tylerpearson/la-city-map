@@ -35,15 +35,16 @@ A sale recorded on or after 1 January of the roll year is ignored: the roll is v
 date, so no value on it reflects that sale.
 """
 from datetime import date
-from math import prod
 from typing import NamedTuple
+
+import boe
 
 FLOOR = 1988        # the first year of the layer's sales: no priced sale since means "1988 or earlier"
 FIT_TOL = 0.005     # relative: a fit is the roll value to within 0.5% (DTT prices round to ~$500-900)
 RESET_RATIO = 1.25  # the roll over the trended sale price that, with a later document, marks a reset
 FAR_UNDER = 0.6     # the roll under this share of the trended price of a sale after DOWNTURN_END: a reset
 DOWNTURN_END = 2012 # Sonoma's last market decline (2008-2012): a later sale's price has not fallen since
-PROP13_BASE = 1975  # Prop 13's base year: an older date (a few typos, 1920-1972) trends from it
+PROP13_BASE = boe.PROP13_BASE  # an older date (a few typos, 1920-1972) trends from it
 FULL_VALUE = "FV"   # SaleTranserType: transfer tax on the full value ("LL": less liens, a lower price)
 
 
@@ -64,19 +65,19 @@ def sale_base_year(on):
     return on.year + (on.month >= 7)
 
 
-def trend(base, roll_year, factors):
+def trend(base, roll_year):
     """The compounded inflation factor from a base year (1975 at the earliest) to the roll year."""
-    return prod(factors[y] for y in range(max(base, PROP13_BASE) + 1, roll_year + 1))
+    return boe.growth(max(base, PROP13_BASE) + 1, roll_year)
 
 
-def trended(sale, roll_year, factors):
-    return sale.price * trend(sale_base_year(sale.on), roll_year, factors)
+def trended(sale, roll_year):
+    return sale.price * trend(sale_base_year(sale.on), roll_year)
 
 
-def fits(sale, value, roll_year, factors):
+def fits(sale, value, roll_year):
     """True when the sale is a full-value sale of one parcel whose trended price is `value`."""
     return (sale.kind == FULL_VALUE and not sale.multi
-            and abs(value / trended(sale, roll_year, factors) - 1) <= FIT_TOL)
+            and abs(value / trended(sale, roll_year) - 1) <= FIT_TOL)
 
 
 class Building(NamedTuple):
@@ -86,40 +87,39 @@ class Building(NamedTuple):
     doc: date | None = None        # the latest recorded document of any kind (CurrentDocDate)
 
 
-def unpriced_transfer(last, value, roll_year, factors, building):
+def unpriced_transfer(last, value, roll_year, building):
     """True when the roll is RESET_RATIO times the last sale's trended price or more, the building
     stood before the sale and wasn't renovated since, and a later document came before the lien
     date: a revaluation with no price, not an addition."""
     built, effective, doc = building
-    return (value >= RESET_RATIO * trended(last, roll_year, factors)
+    return (value >= RESET_RATIO * trended(last, roll_year)
             and built is not None and built < last.on.year
             and not (effective is not None and effective > last.on.year)
             and doc is not None and last.on < doc < date(roll_year, 1, 1))
 
 
-def far_under(last, value, roll_year, factors):
+def far_under(last, value, roll_year):
     """True when the last sale came after the last downturn and the roll is under FAR_UNDER times
     its trended price: the price didn't set the base value (a partial interest), or something reset
     it since."""
     return (sale_base_year(last.on) > DOWNTURN_END
-            and value < FAR_UNDER * trended(last, roll_year, factors))
+            and value < FAR_UNDER * trended(last, roll_year))
 
 
-def estimate(sales, land, value, roll_year, factors, building=Building()):
+def estimate(sales, land, value, roll_year, building=Building()):
     """One parcel's Estimate. `sales`: its priced sales, latest first; `land` and `value` (land plus
-    improvements) from the roll; `factors`: {roll year: BOE inflation factor}; `building`: a
-    Building."""
+    improvements) from the roll; `building`: a Building."""
     sales = [s for s in sales if s.on < date(roll_year, 1, 1) and s.price > 0]
     if not sales:
         return Estimate(FLOOR, "floor")
     for i, s in enumerate(sales):
-        if value > 0 and fits(s, value, roll_year, factors):
+        if value > 0 and fits(s, value, roll_year):
             return Estimate(sale_base_year(s.on), "fit" if i == 0 else "fit-prior")
     last = sales[0]
     if last.kind == FULL_VALUE and not last.multi and (
-            land > trended(last, roll_year, factors) * (1 + FIT_TOL)
-            or far_under(last, value, roll_year, factors)
-            or unpriced_transfer(last, value, roll_year, factors, building)):
+            land > trended(last, roll_year) * (1 + FIT_TOL)
+            or far_under(last, value, roll_year)
+            or unpriced_transfer(last, value, roll_year, building)):
         return Estimate(None, "reset")
     return Estimate(sale_base_year(last.on), "sale")
 

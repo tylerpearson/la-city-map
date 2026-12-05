@@ -24,7 +24,7 @@ The base year has no published truth to test against. What can be measured:
               SALE_FIT and estimates how many deed-dated houses really sold; "transfers" does the
               same for other documents (quitclaims and the like) and sets TRANSFER_FIT.
   factors     the inflation factor each lien date applied, read off the layer: the ratio between
-              the round-price peaks of consecutive deed years, against base_year.FACTORS.
+              the round-price peaks of consecutive deed years, against boe.FACTORS.
 """
 import argparse
 import json
@@ -37,6 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "pipeline"))
+import boe  # noqa: E402
 import config as shared  # noqa: E402
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
@@ -63,7 +64,7 @@ PUBLISHED = {
 TARGETS = {"hoxPct": 1.0, "landImprPct": 3.0, "zipPct": 98.0, "docSoldPct": 90.0,
            "transferSoldPct": 80.0}
 # Every lien date after the first priced year: its factor read off the layer is within this of
-# base_year.FACTORS.
+# boe.FACTORS.
 FACTOR_TOLERANCE = 2e-5
 # Under this share of houses dated by a document, the year view would mislead (baseYear "display").
 DISPLAY_DATED_PCT = 50.0
@@ -364,7 +365,7 @@ def main(argv=None):
             "condoPriced": condo_priced,
             "condoDocSoldPct": sold_pct(condo_priced),
             "transferSoldPct": sold_pct(priced, "transfers"),
-            "factors": {str(k): {"layer": v, "used": base_year.FACTORS[k]} for k, v in factors.items()},
+            "factors": {str(k): {"layer": v, "used": boe.FACTORS[k]} for k, v in factors.items()},
             "heldOut": masked, "heldOutByEra": by_era, "bounded": bounded,
             "condos": {"heldOut": condo_masked, "bounded": condo_bounded},
             # The shown year is right at most this often: every deed-dated and old-document house

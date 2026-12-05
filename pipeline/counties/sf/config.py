@@ -69,16 +69,6 @@ AREAS_COUNT = 41
 # Fiscal Year (FY) ending June 30, 2027".
 RATE = 0.0118162182
 
-# BOE inflation factors keyed by roll (lien) year: Letter to Assessors No. 2026/002 (2026-01-13),
-# "Final inflation factors for current and prior years", https://www.boe.ca.gov/proptaxes/pdf/lta26002.pdf
-# (roll Y is the letter's fiscal year Y-(Y+1)). Every value checked against the letter's table and
-# against the modal year-over-year land ratio on SF's rolls.
-INFLATION = {
-    2008: 1.02, 2009: 1.02, 2010: 0.99763, 2011: 1.00753, 2012: 1.02, 2013: 1.02, 2014: 1.00454,
-    2015: 1.01998, 2016: 1.01525, 2017: 1.02, 2018: 1.02, 2019: 1.02, 2020: 1.02, 2021: 1.01036,
-    2022: 1.02, 2023: 1.02, 2024: 1.02, 2025: 1.02, 2026: 1.02,
-}
-
 # ---------- use ----------
 
 # (PropertyUse, PropertyType, ComplexType) of the FY2026-27 roll -> counties.base.RollRecord.use_group.

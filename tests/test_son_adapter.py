@@ -63,7 +63,7 @@ class Mapping(unittest.TestCase):
         self.assertEqual(parcels.block_key(r), "example-st-100-even-95404")
 
     def test_fit_sale(self):
-        r = rec(row(SaleRecordingDate=JAN_2016, SaleSalesPrice=round(500000 / base_year.trend(2016, 2026, config.INFLATION)),
+        r = rec(row(SaleRecordingDate=JAN_2016, SaleSalesPrice=round(500000 / base_year.trend(2016, 2026)),
                     SaleTranserType="fv", SaleMultiParcel=0))
         self.assertEqual((r.base_year, r.market_reset), (2016, True))
 
@@ -78,12 +78,12 @@ class Mapping(unittest.TestCase):
         self.assertEqual(str(sources.day(942220800000)), "1999-11-10")  # 08:00 UTC
         self.assertEqual(str(sources.day(1583568000000)), "2020-03-07")  # before the switch, 08:00
         self.assertEqual(str(sources.day(1583737200000)), "2020-03-09")  # after it, 07:00
-        r = rec(row(SaleRecordingDate=JUL_2020, SaleSalesPrice=round(500000 / base_year.trend(2021, 2026, config.INFLATION)),
+        r = rec(row(SaleRecordingDate=JUL_2020, SaleSalesPrice=round(500000 / base_year.trend(2021, 2026)),
                     SaleTranserType="FV", SaleMultiParcel=0))
         self.assertEqual(r.base_year, 2021)
 
     def test_unpriced_transfer_is_a_reset(self):
-        price = round(500000 / base_year.trend(2016, 2026, config.INFLATION) / 1.4)  # the roll is 1.4x it, the land under it
+        price = round(500000 / base_year.trend(2016, 2026) / 1.4)  # the roll is 1.4x it, the land under it
         sold = dict(SaleRecordingDate=JAN_2016, SaleSalesPrice=price, SaleTranserType="FV", SaleMultiParcel=0)
         self.assertEqual(rec(row(**sold)).base_year, 2016)  # no later document: an addition, say
         r = rec(row(**sold, CurrentDocDate=JUL_2020))

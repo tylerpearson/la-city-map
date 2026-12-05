@@ -23,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "pipeline"))
+import boe  # noqa: E402
 import parcels as parcel_records  # noqa: E402
 import stage  # noqa: E402
 from counties.sf.validate import deciles, non_market_ratios, pct  # noqa: E402  (generic helpers)
@@ -58,7 +59,7 @@ NULL_OFFSET = 37  # index_null's target: $37 past a multiple of $100
 def chain(value, year):
     """value on roll `year` floor-trended to roll base_year.LAST."""
     for roll in range(year + 1, base_year.LAST + 1):
-        value = math.floor(value * base_year.FACTORS[roll])
+        value = math.floor(value * boe.FACTORS[roll])
     return value
 
 
@@ -72,7 +73,7 @@ def history_check(year, folder, rows, estimates, house_pids):
             continue
         land2, imp2 = adapter.number(row["LAND_VALUE"]), adapter.number(row["STRUCTURE_VALUE"])
         same_land, same_imp = land2 == chain(land, year), imp2 == chain(imp, year)
-        growth = math.prod(base_year.FACTORS[r] for r in range(year + 1, base_year.LAST + 1))
+        growth = boe.growth(year + 1, base_year.LAST)
         if abs(land2 - land * growth) <= max(3, 2e-4 * land):  # on its trend: does the rule reproduce it?
             rule["n"] += 1
             rule["exact"] += same_land

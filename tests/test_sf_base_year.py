@@ -4,7 +4,7 @@ import unittest
 
 from tests import _path  # noqa: F401
 from counties.sf import base_year as by
-from counties.sf.config import INFLATION
+import boe
 
 IMP = 300_000
 
@@ -27,7 +27,7 @@ def reassess(h, roll, factor):
 
 class Estimate(unittest.TestCase):
     def test_factors_cover_every_roll(self):
-        self.assertEqual(sorted(INFLATION), list(range(by.FIRST + 1, by.LAST + 1)))
+        self.assertLessEqual(set(range(by.FIRST + 1, by.LAST + 1)), set(boe.FACTORS))
 
     def test_no_event_is_the_floor(self):
         est = by.estimate(trended())

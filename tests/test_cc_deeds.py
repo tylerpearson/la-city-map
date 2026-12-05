@@ -1,9 +1,9 @@
 """Contra Costa's price test (pipeline/counties/cc/deeds.py): which inflation factors a sale carries
 onto the roll, and whether a value shows the deed's price, on synthetic values."""
-import math
 import unittest
 
 from tests import _path  # noqa: F401
+import boe
 from counties.cc import deeds
 
 
@@ -52,10 +52,9 @@ class Deed(unittest.TestCase):
     def test_no_deed(self):
         self.assertEqual(deeds.deed(None, 500_000, 2026), deeds.Deed(None))
 
-    def test_factor_table_has_every_roll_year(self):
-        self.assertEqual(sorted(deeds.FACTORS), list(range(min(deeds.FACTORS), max(deeds.FACTORS) + 1)))
-        self.assertTrue(all(0.99 < f <= 1.02 for f in deeds.FACTORS.values()))
-        self.assertLess(abs(math.prod(deeds.FACTORS.values()) - 1.713), 0.001)
+    def test_factors_cover_every_roll_the_test_reaches(self):
+        self.assertLessEqual(set(range(deeds.FIRST_FY + 2, 2027)), set(boe.FACTORS))
+        self.assertLess(abs(boe.growth(deeds.FIRST_FY + 2, 2026) - 1.713), 0.001)
 
 
 if __name__ == "__main__":

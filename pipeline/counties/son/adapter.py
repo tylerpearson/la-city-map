@@ -74,7 +74,7 @@ def estimate(a, priced=None):
     """The row's base_year.Estimate, from its priced sales or from `priced` in their place."""
     land = number(a.get("Value601Land"))
     return base_year.estimate(sales(a) if priced is None else priced, land, land + improvements(a),
-                              config.ROLL_YEAR, config.INFLATION, building(a))
+                              config.ROLL_YEAR, building(a))
 
 
 def units(a):

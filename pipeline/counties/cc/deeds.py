@@ -8,23 +8,17 @@ A value that is itself a whole thousand on a deed at least one roll old is the A
 figure: most often a Prop 8 decline-in-value, which tracks the market instead of the base year.
 
 Which factors apply was fitted on the snapshot (validate.py, "priceTest"): a sale in fiscal year F
-(July F to June F+1) carries the factors of roll years F+2 through the roll year, so a sale from
+(July F to June F+1) carries the factors (boe.FACTORS) of roll years F+2 through the roll year, so a sale from
 July 2025 to June 2026 is on the 2026-27 roll at its price, and one from January to June 2025 at
 1.02 times it. Shifting that by a year drops the match from 30-50% of a half-year's deeds to 5-10%.
 """
-import math
 from typing import NamedTuple
 
-# The Board of Equalization's California Consumer Price Index factors (Letters To Assessors), by
-# the year a roll year starts. FIRST_FY is the earliest sale fiscal year they cover.
-FACTORS = {
-    1996: 1.01110, 1997: 1.02, 1998: 1.02, 1999: 1.01853, 2000: 1.02, 2001: 1.02, 2002: 1.02,
-    2003: 1.02, 2004: 1.01867, 2005: 1.02, 2006: 1.02, 2007: 1.02, 2008: 1.02, 2009: 1.02,
-    2010: 0.99763, 2011: 1.00753, 2012: 1.02, 2013: 1.02, 2014: 1.00454, 2015: 1.01998,
-    2016: 1.01525, 2017: 1.02, 2018: 1.02, 2019: 1.02, 2020: 1.02, 2021: 1.01036, 2022: 1.02,
-    2023: 1.02, 2024: 1.02, 2025: 1.02, 2026: 1.02,
-}
-FIRST_FY = min(FACTORS) - 2
+import boe
+
+# The earliest sale fiscal year the test is fitted back to (validate.py "priceTest"): its first
+# factor is the 1996 roll's.
+FIRST_FY = 1994
 ROUND = 1000            # prices are whole thousands far more often than anything else
 
 
@@ -47,7 +41,7 @@ def factor(date, roll_year):
     if fy < FIRST_FY:
         return None
     years = range(fy + 2, roll_year + 1)
-    return len(years), math.prod(FACTORS[y] for y in years)
+    return len(years), boe.growth(fy + 2, roll_year)
 
 
 def is_round(value):

@@ -94,7 +94,7 @@ def value_of(a):
 def sale_detail(a, est):
     """Why a "sale" estimate didn't fit: below or above the trended price, and what explains it."""
     s = lien_sales(a)[0]
-    ratio = value_of(a) / base_year.trended(s, CFG.roll_year, config.INFLATION)
+    ratio = value_of(a) / base_year.trended(s, CFG.roll_year)
     if s.multi:
         return "multi-parcel sale"
     if s.kind != base_year.FULL_VALUE:
@@ -120,9 +120,9 @@ def reset_detail(a):
     since the downturn, or an unpriced transfer (base_year.estimate's order)."""
     s = lien_sales(a)[0]
     land = adapter.number(a.get("Value601Land"))
-    if land > base_year.trended(s, CFG.roll_year, config.INFLATION) * (1 + base_year.FIT_TOL):
+    if land > base_year.trended(s, CFG.roll_year) * (1 + base_year.FIT_TOL):
         return "land over the price"
-    if base_year.far_under(s, value_of(a), CFG.roll_year, config.INFLATION):
+    if base_year.far_under(s, value_of(a), CFG.roll_year):
         return "far under a recent price"
     return "unpriced transfer"
 
@@ -163,7 +163,7 @@ def chance_fit(houses, inputs):
         if len(sales) < 2:
             continue
         n += 1
-        both += base_year.fits(sales[1], value_of(inputs.rows[r.pid]), CFG.roll_year, config.INFLATION)
+        both += base_year.fits(sales[1], value_of(inputs.rows[r.pid]), CFG.roll_year)
     return {"withPrior": n, "priorAlsoFits": both, "pct": pct(both, n)}
 
 

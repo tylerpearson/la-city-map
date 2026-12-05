@@ -4,6 +4,7 @@ import math
 import unittest
 
 from tests import _path  # noqa: F401
+import boe
 from counties.sj import base_year as by
 
 
@@ -22,9 +23,8 @@ class Factors(unittest.TestCase):
     def test_every_roll_since_prop_13(self):
         self.assertEqual(sorted(by.FACTORS), list(range(by.FIRST + 1, by.LAST + 1)))
 
-    def test_sf_table_agrees(self):
-        from counties.sf.config import INFLATION
-        self.assertEqual({y: f for y, f in by.FACTORS.items() if y in INFLATION}, INFLATION)
+    def test_the_statewide_table(self):
+        self.assertIs(by.FACTORS, boe.FACTORS)
 
 
 class Walk(unittest.TestCase):

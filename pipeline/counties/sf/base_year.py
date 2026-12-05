@@ -1,6 +1,6 @@
 """San Francisco's base year, estimated from its secured rolls (the rolls publish no base year).
 
-A parcel's land value rises by the BOE inflation factor every year (config.INFLATION) until a change
+A parcel's land value rises by the BOE inflation factor every year (boe.FACTORS) until a change
 in ownership reassesses it, so a land value that jumps off that trend marks a reassessment. The
 year comes from a recorded sale near the jump when there is one, and otherwise is the roll year of
 the jump minus 1. Prop 8 declines and their recapture are not events. Parcels with no event since
@@ -14,10 +14,9 @@ which writes data/build/sf/validation.json.
 A history is {roll_year: (land, imp, sale)} for one parcel number, sale a yyyymmdd int (0: none).
 """
 from itertools import pairwise
-from math import prod
 from typing import NamedTuple
 
-from .config import INFLATION
+import boe
 
 FIRST, LAST = 2007, 2026  # the rolls the estimate reads: DataSF 2007-2025, the FY2026-27 XLSX
 TOL = 0.005            # relative off-trend threshold; roll rounding is < 0.05% (2026: +0.01-0.03%)
@@ -46,7 +45,7 @@ class Estimate(NamedTuple):
 
 def trend(p, y):
     """The compounded inflation factor from roll p to roll y."""
-    return prod(INFLATION[t] for t in range(p + 1, y + 1))
+    return boe.growth(p + 1, y)
 
 
 def sale_year(d):
