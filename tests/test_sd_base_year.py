@@ -152,7 +152,7 @@ class Estimate(unittest.TestCase):
         self.assertEqual(est, by.Estimate(by.RECORDED, "doc"))
         self.assertEqual(by.shown_year(est, by.DocDate(2026, 3), 1_400_000), 2026)
         self.assertEqual(by.shown_year(est, by.DocDate(2026, 8), 1_400_000), 2027)  # July on: the next
-        self.assertTrue(by.market_reset(est, 1, 1_400_000, "1"))
+        self.assertFalse(by.market_reset(est, 1, 1_400_000, "1"))  # after the lien date: no comp
         # Not a sale deed: a 2025 sale enrolled unfactored, then a transfer: its trail, capped.
         self.assertEqual(by.estimate(2026, "2", 1.15, CURVE, 1_400_000, CURVE), by.Estimate(by.LAST, "trail"))
         self.assertFalse(by.market_reset(by.estimate(2026, "2", 1.15, CURVE, 1_401_000, CURVE), 1, 1_401_000, "2"))

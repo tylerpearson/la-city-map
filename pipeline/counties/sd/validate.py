@@ -76,8 +76,11 @@ PUBLISHED = {
     "release": "https://www.sdarcc.gov/content/arcc/home/newsroom/newsarticle.1782947681573.html",
     "table3": "https://www.sandiegocounty.gov/content/dam/sdc/auditor/trb2526/av_county.pdf",
 }
+# trailFalsePct: the price trail's false-match rate, maximum. Measured 8.3% (12.3% on sale deeds
+# accepted on level alone) on the 2026 layer: about 3,900 of 47,000 trail years are wrong, so a
+# trail dates a house but never prices its neighbors (base_year.market_reset).
 TARGETS = {"hoxPct": 1.0, "landImprPct": 3.0, "zipPct": 98.0, "docSoldPct": 90.0,
-           "transferSoldPct": 80.0, "trailFalsePct": 15.0, "untaxedGapPct": 2.0}
+           "transferSoldPct": 80.0, "trailFalsePct": 10.0, "untaxedGapPct": 2.0}
 # Values nudged off any real price, keeping the level (module docstring: trail).
 NUDGES = ((1.0037, 0), (0.9971, 0), (1, 1234))
 # Every lien date after the first priced year: its factor read off the layer is within this of

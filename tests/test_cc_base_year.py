@@ -72,7 +72,7 @@ class Estimate(unittest.TestCase):
         self.assertFalse(by.market_reset(est))
         est = by.estimate(Deed(by.LAST + 1, priced=True, after_lien=True), 1.1, {**CURVE, by.LAST: math.log(1.1)})
         self.assertEqual((est.by, est.src), (by.LAST + 1, "deed"))
-        self.assertTrue(by.market_reset(est))
+        self.assertFalse(by.market_reset(est))  # after the lien date: no comp
 
     def test_unpriced_deed_showing_one_earlier_price_is_that_sale(self):
         est = by.estimate(Deed(2020, priced=False), 0.9, CURVE, prices=(2006,))
@@ -199,6 +199,15 @@ class Level(unittest.TestCase):
         local = by.LocalLevel(sales, 1.0)
         self.assertIsNone(local.level((-122.0, 37.9), 100.0, skip=sales[0]))
         self.assertAlmostEqual(local.level((-122.0, 37.9), 100.0), 100.0 / 400.0)
+
+
+class AfterLien(unittest.TestCase):
+    def test_a_priced_deed_after_the_lien_date_dates_the_house_but_is_no_comp(self):
+        curve = {y: 0.0 for y in range(1976, by.LAST + 1)}
+        est = by.estimate(Deed(by.LAST, True, after_lien=True), 1.0, curve)
+        self.assertEqual((est.by, est.src, est.after_lien), (by.LAST, "deed", True))
+        self.assertFalse(by.market_reset(est))
+        self.assertTrue(by.market_reset(by.estimate(Deed(by.LAST, True), 1.0, curve)))
 
 
 if __name__ == "__main__":

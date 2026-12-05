@@ -299,8 +299,9 @@ def shown_year(est, date, assessed):
 def market_reset(est, fractint, assessed, doctype):
     """A sale of the whole parcel dated by its deed, priced when its year can be tested and not a
     foreclosure, can be a sale at market. A price trail can't: some match by chance (validate.py
-    "trail" falsePct), and a false one would price its neighbors."""
-    if fractint not in WHOLE:
+    "trail" falsePct), and a false one would price its neighbors. Nor can a sale recorded after the
+    lien date (RECORDED): the comps stop at the lien date in every region."""
+    if fractint not in WHOLE or est.by == RECORDED:
         return False
     return est.src == "doc" and doctype != FORECLOSURE and price_holds(assessed, est.by)
 

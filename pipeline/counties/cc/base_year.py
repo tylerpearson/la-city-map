@@ -107,6 +107,7 @@ class Estimate(NamedTuple):
     level: float | None = None  # the parcel's local value level, when known
     priced: bool | None = None  # the value shows the deed's price (deeds.priced)
     imp_by: int | None = None   # the improvements' base year, when later than the land's (new)
+    after_lien: bool = False    # dated by a deed on or after the lien date (deeds.Deed.after_lien)
 
 
 def log_mode(values):
@@ -214,10 +215,12 @@ def estimate(deed, level, curve, built=None, screened=frozenset(), prices=()):
             return Estimate(min(built, ROLL_YEAR), "built", level, priced)
         if year < built - 1:  # the lot's deed set the land's base; the house added its own
             return Estimate(max(year, FLOOR), "new", level, priced, imp_by=first)
-        return Estimate(first, "new", level, priced)
+        return Estimate(first, "new", level, priced, after_lien=deed.after_lien)
     if deed.after_lien and not priced:
         return Estimate(None, "prior", level, priced)
     if year is not None and fits(level, min(year, LAST), curve):
+        if deed.after_lien:  # its price is in the value: the year, but never a comp
+            return Estimate(year, "deed", level, priced, after_lien=True)
         if deed.decline:
             return Estimate(year, "decline", level, priced)
         if priced is False:
@@ -249,7 +252,10 @@ def pending(est):
 def market_reset(est):
     """A base year a sale at market set: the value shows the deed's price, or new construction at
     MARKET of its neighbors or more, sold with its land (builders' prices are seldom whole
-    thousands). The layer doesn't say how much of the parcel a deed conveyed."""
+    thousands). The layer doesn't say how much of the parcel a deed conveyed. A deed after the lien
+    date is none: the comps stop at the lien date in every region."""
+    if est.after_lien:
+        return False
     if est.src == "deed":
         return est.priced is True
     return est.src == "new" and est.imp_by is None and est.level >= MARKET
