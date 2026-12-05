@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests import _path  # noqa: F401
+import config
 import counties
 import merge
 import search_index
@@ -28,6 +29,15 @@ class Registry(unittest.TestCase):
     def test_unknown_county(self):
         with self.assertRaises(SystemExit):
             counties.get("nyc")
+        with self.assertRaises(SystemExit):
+            counties.config_of("nyc")
+
+    def test_registry_is_the_regions_and_each_has_an_id_range(self):
+        self.assertEqual(counties.REGISTRY, config.REGIONS)
+        self.assertEqual(set(counties.ID_BASE), set(counties.REGISTRY))
+
+    def test_config_of_reads_the_config_alone(self):
+        self.assertIs(counties.config_of("la"), LA)
 
     def test_config_is_frozen(self):
         with self.assertRaises(dataclasses.FrozenInstanceError):
